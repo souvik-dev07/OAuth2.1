@@ -16,7 +16,7 @@ const {
   extractCoarseDeviceSignals,
   parseCoarseIpPrefix,
   parseCoarseUaFamily,
-} = await import("../../src/identity/device-risk");
+} = await import("../../src/security/device/device-risk");
 
 describe("P8 Coarse Device Risk (Stolen Session Prevention)", () => {
   it("allows VPN/IP drift when device cookie matches and allows cookie reset on same browser/network", () => {

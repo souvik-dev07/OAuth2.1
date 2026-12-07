@@ -3,7 +3,7 @@ import { after, before, describe, it } from "node:test";
 import { Hono } from "hono";
 import { setupSuiteDatabase, type SuiteDatabaseContext } from "../fixtures/test-docker-mongo";
 import { isolateTestEnvironment } from "../fixtures/test-env-isolation";
-import { checkUsernameAvailability, UsernameBloomFilter } from "../../src/identity/username-bloom-filter";
+import { checkUsernameAvailability, UsernameBloomFilter } from "../../src/modules/authentication/registration/username-bloom-filter";
 
 function p95(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
@@ -27,20 +27,20 @@ describe("P6b/P8 Username Availability with Bloom Prefilter (Real Docker MongoDB
     process.env.IDENTITY_REGISTRATION_MODE = "verified";
 
     suiteCtx = await setupSuiteDatabase("p6b_username_bloom");
-    const mongoMod = await import("../../src/db/mongo");
+    const mongoMod = await import("../../src/infrastructure/database/mongo");
     db = await mongoMod.getDb();
-    const { ensureIdentityCollectionIndexes } = await import("../../src/db/indexes");
+    const { ensureIdentityCollectionIndexes } = await import("../../src/infrastructure/database/indexes");
     await ensureIdentityCollectionIndexes(db);
   });
 
   after(async () => {
-    const { closeDb } = await import("../../src/db/mongo");
+    const { closeDb } = await import("../../src/infrastructure/database/mongo");
     await closeDb();
     await suiteCtx?.cleanup();
   });
 
   it("confirms false positives against MongoDB and falls back to exact lookup when filter is stale or unavailable", async () => {
-    const { computeUsernameLookup } = await import("../../src/identity/registration-crypto");
+    const { computeUsernameLookup } = await import("../../src/modules/authentication/registration/registration-crypto");
 
     // Seed one taken username in MongoDB
     await db.collection("identity_lookup").insertOne({
@@ -98,9 +98,9 @@ describe("P6b/P8 Username Availability with Bloom Prefilter (Real Docker MongoDB
       computeUsernameLookup,
       digestToken,
       encryptContactEmail,
-    } = await import("../../src/identity/registration-crypto");
-    const { completeVerifiedRegistration } = await import("../../src/identity/registration-complete");
-    const { createUsernameCheckHandler } = await import("../../src/routes/identity-registration-complete");
+    } = await import("../../src/modules/authentication/registration/registration-crypto");
+    const { completeVerifiedRegistration } = await import("../../src/modules/authentication/registration/registration-complete");
+    const { createUsernameCheckHandler } = await import("../../src/modules/authentication/registration/registration-complete-route");
 
     const bloom = new UsernameBloomFilter({ expectedItems: 500, falsePositiveRate: 0.01, maxAgeMs: 60_000 });
     bloom.markFresh(Date.now());
@@ -194,7 +194,7 @@ describe("P6b/P8 Username Availability with Bloom Prefilter (Real Docker MongoDB
   });
 
   it("benchmarks indexed MongoDB alone versus Bloom prefilter path", async () => {
-    const { computeUsernameLookup } = await import("../../src/identity/registration-crypto");
+    const { computeUsernameLookup } = await import("../../src/modules/authentication/registration/registration-crypto");
     const bloom = new UsernameBloomFilter({ expectedItems: 1000, falsePositiveRate: 0.01, maxAgeMs: 60_000 });
     bloom.markFresh(Date.now());
 

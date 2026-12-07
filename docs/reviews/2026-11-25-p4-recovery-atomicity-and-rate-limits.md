@@ -6,7 +6,7 @@
 
 ## Review Findings & Security Assessment
 
-1. **Atomic Backup Code Consumption & Recovery Authority** ([identity-recovery.ts](../../backend/src/routes/identity-recovery.ts)):
+1. **Atomic Backup Code Consumption & Recovery Authority** ([identity-recovery.ts](../../backend/src/modules/authentication/recovery/recovery.ts)):
    * Verified that Better Auth stores encrypted backup codes in `twoFactor.backupCodes` using `symmetricEncrypt`/`symmetricDecrypt` with `ctx.secret`. Moved backup code verification, CAS consumption, old session deletion, `tokenVersion` increment, `twoFactorEnabled: false` reset, and restricted recovery session insertion into a single MongoDB replica set `session.withTransaction`.
    * If any step fails before commit, the transaction rolls back and the backup code remains preserved and retryable.
 2. **Shared Rate Limiting & Fail Closed Store**:

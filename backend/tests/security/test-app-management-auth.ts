@@ -20,8 +20,8 @@ import { ObjectId } from "mongodb";
 import { hashPassword } from "better-auth/crypto";
 
 const { default: app } = await import("../../src/app");
-const { getDb } = await import("../../src/db/mongo");
-const { authProvider } = await import("../../src/utils/auth");
+const { getDb } = await import("../../src/infrastructure/database/mongo");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
 const { enrollAndLoginAdminMfa } = await import("../fixtures/admin-mfa-fixture");
 
 console.log("================================================================");

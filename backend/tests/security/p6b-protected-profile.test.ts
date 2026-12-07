@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ObjectId } from "mongodb";
-import { AccountKeyAccessError, InMemoryAccountKeyProvider } from "../../src/identity/account-key-provider";
-import { prepareOwnerExport } from "../../src/identity/owner-export";
-import { openProtectedField, ProtectedFieldError } from "../../src/identity/protected-envelope";
+import { AccountKeyAccessError, InMemoryAccountKeyProvider } from "../../src/modules/identity/accounts/account-key-provider";
+import { prepareOwnerExport } from "../../src/modules/identity/privacy/owner-export";
+import { openProtectedField, ProtectedFieldError } from "../../src/modules/identity/profile/protected-envelope";
 import {
   InMemoryProfileCollection,
   readProtectedProfile,
   writeProtectedProfile,
-} from "../../src/identity/protected-profile-store";
+} from "../../src/modules/identity/profile/protected-profile-store";
 
 describe("P6b Protected Profile Path (Local First Slice)", () => {
   it("completes encrypted round trip for profile name and email without storing plaintext", async () => {

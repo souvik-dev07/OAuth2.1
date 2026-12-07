@@ -23,9 +23,9 @@ process.env.APP_ADMIN_TOTP_KEY = process.env.APP_ADMIN_TOTP_KEY || "c".repeat(32
 process.env.INTERNAL_GATEWAY_SECRET = process.env.INTERNAL_GATEWAY_SECRET || "g".repeat(32);
 
 const { default: app } = await import("../../src/app");
-const { getDb } = await import("../../src/db/mongo");
-const { authProvider } = await import("../../src/utils/auth");
-const stateModule = await import("../../src/db/state");
+const { getDb } = await import("../../src/infrastructure/database/mongo");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
+const stateModule = await import("../../src/infrastructure/database/state");
 const {
   BoundedEmergencyLimiter,
   emergencyRateLimiter,

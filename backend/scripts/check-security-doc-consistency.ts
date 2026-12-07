@@ -96,10 +96,10 @@ check("Route manifest aligns with backend route implementations", () => {
   assert.ok(Array.isArray(routeManifest.routes), "Route manifest must contain routes array");
 
   // Read backend route source files
-  const adminRoutesSrc = fs.readFileSync(path.join(backendRoot, "src/routes/admin.ts"), "utf-8");
-  const authRoutesSrc = fs.readFileSync(path.join(backendRoot, "src/routes/auth.ts"), "utf-8");
-  const authUtilSrc = fs.readFileSync(path.join(backendRoot, "src/utils/auth.ts"), "utf-8");
-  const appAdminSrc = fs.readFileSync(path.join(backendRoot, "src/routes/app-admin-auth.ts"), "utf-8");
+  const adminRoutesSrc = fs.readFileSync(path.join(backendRoot, "src/modules/admin/routes.ts"), "utf-8");
+  const authRoutesSrc = fs.readFileSync(path.join(backendRoot, "src/modules/oauth/routes.ts"), "utf-8");
+  const authUtilSrc = fs.readFileSync(path.join(backendRoot, "src/infrastructure/better-auth/auth.ts"), "utf-8");
+  const appAdminSrc = fs.readFileSync(path.join(backendRoot, "src/modules/authentication/credentials/app-admin-auth.ts"), "utf-8");
   const appSrc = fs.readFileSync(path.join(backendRoot, "src/app.ts"), "utf-8");
 
   for (const r of routeManifest.routes) {

@@ -24,7 +24,7 @@ describe("P5.2 Owner Profile API (GET/PATCH /api/identity/me)", { timeout: 60_00
     origin = process.env.FRONTEND_URL;
 
     await setupSuiteDatabase("p5_owner_profile");
-    const { getDb } = await import("../../src/db/mongo");
+    const { getDb } = await import("../../src/infrastructure/database/mongo");
     db = await getDb();
     const { default: appInstance } = await import("../../src/app");
     app = appInstance;
@@ -60,7 +60,7 @@ describe("P5.2 Owner Profile API (GET/PATCH /api/identity/me)", { timeout: 60_00
     const emailA = `p52_a_${Date.now()}@example.com`;
     const emailB = `p52_b_${Date.now()}@example.com`;
     const pass = "P52!Profile#Pass123";
-    const { getBrowserSessionCookieName } = await import("../../src/identity/browser-session-registry");
+    const { getBrowserSessionCookieName } = await import("../../src/modules/identity/sessions/browser-session-registry");
     const cookieName = getBrowserSessionCookieName();
 
     await app.request("/api/auth/sign-up/email", { method: "POST", headers: headers(), body: JSON.stringify({ email: emailA, password: pass, name: "Alpha User" }) });

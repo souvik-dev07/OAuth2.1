@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { getOwnerContextHandle } from "../lib/identityContext";
-import { getCsrfToken } from "../lib/csrf";
+import { getOwnerContextHandle } from "@/lib/identityContext";
+import { getCsrfToken } from "@/lib/csrf";
 
 function contextHeaders(): Record<string, string> {
   const h = getOwnerContextHandle();

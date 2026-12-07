@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { getDb, closeDb } from "../src/db/mongo";
+import { getDb, closeDb } from "../src/infrastructure/database/mongo";
 
 function hashSecret(secret: string): string {
   return crypto.createHash("sha256").update(secret).digest("base64url");

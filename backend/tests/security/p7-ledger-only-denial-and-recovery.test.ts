@@ -28,14 +28,14 @@ describe("P7.2 Ledger-First Denial Window and Reconciler Recovery", { timeout: 6
     origin = process.env.FRONTEND_URL;
 
     suiteCtx = await setupSuiteDatabase("p7_ledger_only_denial");
-    const { getDb } = await import("../../src/db/mongo");
+    const { getDb } = await import("../../src/infrastructure/database/mongo");
     db = await getDb();
     const { default: appInstance } = await import("../../src/app");
     app = appInstance;
   });
 
   after(async () => {
-    const { closeDb } = await import("../../src/db/mongo");
+    const { closeDb } = await import("../../src/infrastructure/database/mongo");
     await closeDb();
     await suiteCtx?.cleanup();
   });
@@ -80,12 +80,12 @@ describe("P7.2 Ledger-First Denial Window and Reconciler Recovery", { timeout: 6
     const emailA = `p72_led_a_${Date.now()}@example.com`;
     const emailB = `p72_led_b_${Date.now()}@example.com`;
     const pass = "P72!Ledger#Pass123";
-    const { getBrowserSessionCookieName } = await import("../../src/identity/browser-session-registry");
+    const { getBrowserSessionCookieName } = await import("../../src/modules/identity/sessions/browser-session-registry");
     const { runExportWorkerPass } = await import("../../src/workers/export");
-    const { createDeletionHandlers } = await import("../../src/routes/identity-deletion");
-    const { reconcilePendingLedgerDeletions } = await import("../../src/identity/deletion");
-    const { commitUserIssuanceLinearization } = await import("../../src/routes/auth-client-fence");
-    const { enqueueOwnerExportJob, processNextExportJob } = await import("../../src/identity/export-jobs");
+    const { createDeletionHandlers } = await import("../../src/modules/identity/privacy/deletion-route");
+    const { reconcilePendingLedgerDeletions } = await import("../../src/modules/identity/privacy/deletion");
+    const { commitUserIssuanceLinearization } = await import("../../src/modules/oauth/clients/client-fence");
+    const { enqueueOwnerExportJob, processNextExportJob } = await import("../../src/modules/identity/privacy/export-jobs");
     const cookieName = getBrowserSessionCookieName();
 
     // Create A and B in same browser

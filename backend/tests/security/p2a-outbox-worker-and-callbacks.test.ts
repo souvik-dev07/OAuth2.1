@@ -47,9 +47,9 @@ describe("OAuth V2 P2a: Transactional Outbox, Leased Worker, Retries & Suppressi
       IDENTITY_MAIL_WEBHOOK_KEY_REF: webhookSecret, IDENTITY_MAIL_TRANSPORT: "test_sink",
       IDENTITY_MAIL_FROM: "no-reply@swyra.test", IDENTITY_GLOBAL_MAIL_DAILY_BUDGET: "500",
     });
-    const mongoMod = await import("../../src/db/mongo");
+    const mongoMod = await import("../../src/infrastructure/database/mongo");
     closeDb = mongoMod.closeDb; setTestDbOverride = mongoMod.setTestDbOverride;
-    const mailMod = await import("../../src/identity/mail-service");
+    const mailMod = await import("../../src/infrastructure/mail/mail-service");
     setTestMailTransportOverride = mailMod.setTestMailTransportOverride;
     setMailWorkerAutoDispatchForTesting = mailMod.setMailWorkerAutoDispatchForTesting;
     processNextMailOutboxJob = mailMod.processNextMailOutboxJob;

@@ -4,13 +4,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { AccountKeyAccessError } from "../../src/identity/account-key-provider";
-import { AwsKmsAccountKeyProvider, type AwsKmsClient } from "../../src/identity/aws-kms-account-key-provider";
+import { AccountKeyAccessError } from "../../src/modules/identity/accounts/account-key-provider";
+import { AwsKmsAccountKeyProvider, type AwsKmsClient } from "../../src/modules/identity/accounts/aws-kms-account-key-provider";
 import {
   runP6aSandboxStart,
   runP6aSandboxResume,
   type P6aAwsClients,
-} from "../../src/identity/p6a-sandbox-runner";
+} from "../../src/modules/identity/accounts/p6a-sandbox-runner";
 
 interface MockKmsKey {
   keyId: string;

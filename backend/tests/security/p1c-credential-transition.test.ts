@@ -88,10 +88,10 @@ describe("OAuth V2 P1c: Confidential to Public Credential Transition & Commit Gu
       BETTER_AUTH_URL: "http://localhost:3000", FRONTEND_URL: "http://localhost:5174", GOOGLE_CLIENT_ID: "test-google-id",
       GOOGLE_CLIENT_SECRET: "test-google-secret", INTERNAL_GATEWAY_SECRET: gatewaySecret, TRUSTED_PROXY_CIDRS: "10.0.0.0/8,172.16.0.0/12,127.0.0.1/32",
     });
-    const mongoMod = await import("../../src/db/mongo");
+    const mongoMod = await import("../../src/infrastructure/database/mongo");
     closeDb = mongoMod.closeDb; setTestDbOverride = mongoMod.setTestDbOverride;
-    setTokenBarrierHookForTesting = (await import("../../src/routes/auth-keys")).setTokenBarrierHookForTesting;
-    authProvider = (await import("../../src/utils/auth")).authProvider;
+    setTokenBarrierHookForTesting = (await import("../../src/modules/oauth/discovery/keys")).setTokenBarrierHookForTesting;
+    authProvider = (await import("../../src/infrastructure/better-auth/auth")).authProvider;
     app = (await import("../../src/app")).default;
     client = suite.client; db = client.db(suite.dbName); setTestDbOverride(db);
 

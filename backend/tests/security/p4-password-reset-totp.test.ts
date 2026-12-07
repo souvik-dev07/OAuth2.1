@@ -31,10 +31,10 @@ describe("P4 Password Reset with TOTP Enabled (AC-11)", { timeout: 60_000 }, () 
     origin = process.env.FRONTEND_URL || "http://localhost:5174";
 
     cleanupDb = await setupSuiteDatabase("p4-password-reset-totp");
-    const { getDb } = await import("../../src/db/mongo");
+    const { getDb } = await import("../../src/infrastructure/database/mongo");
     db = await getDb();
 
-    const mailMod = await import("../../src/identity/mail-service");
+    const mailMod = await import("../../src/infrastructure/mail/mail-service");
     getTestMailSinkMessages = mailMod.getTestMailSinkMessages;
     clearTestMailSink = mailMod.clearTestMailSink;
     clearTestMailSink();

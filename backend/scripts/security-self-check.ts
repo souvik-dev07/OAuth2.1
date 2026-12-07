@@ -16,7 +16,7 @@ const {
   isStrongPassword,
   originMatchesRedirectUri,
   validateRedirectUri,
-} = await import("../src/utils/security");
+} = await import("../src/security/validation/security");
 
 const { envSchema } = await import("../src/config/schema");
 

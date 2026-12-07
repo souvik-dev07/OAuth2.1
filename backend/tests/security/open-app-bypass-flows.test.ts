@@ -71,10 +71,10 @@ describe("Open-App Membership Bypass Complex Flows Suite", () => {
       return origFetch(input, init);
     };
 
-    const mongoModule = await import("../../src/db/mongo");
+    const mongoModule = await import("../../src/infrastructure/database/mongo");
     closeDb = mongoModule.closeDb; setTestDbOverride = mongoModule.setTestDbOverride;
     app = (await import("../../src/app")).default;
-    authProvider = (await import("../../src/utils/auth")).authProvider;
+    authProvider = (await import("../../src/infrastructure/better-auth/auth")).authProvider;
     client = suite.client; db = client.db(suite.dbName); setTestDbOverride(db);
 
     await db.collection("oauthClient").insertMany([

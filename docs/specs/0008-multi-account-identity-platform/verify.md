@@ -39,7 +39,7 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
 
 ## P1a client policy classification and read only audit evidence
 
-**Date:** 2026-11-22. **Result:** P1a classification, authentication method resolution, streaming cursor audit, and ownership safe refresh lease fencing verified across 32 focused tests. Production token refresh grant handling ([auth-token-refresh.ts](../../../backend/src/routes/auth-token-refresh.ts)) and rotation rights acquisition ([auth-token-claim.ts](../../../backend/src/routes/auth-token-claim.ts)) have been hardened with ownership safe fencing tokens (`leaseOwner`) and deterministic barrier interception hooks (`after_lease_claim`). Administrative endpoints and authorization code issuance remain untouched. Slice P1b runtime enforcement and slice P1c frontend administrative controls remain pending.
+**Date:** 2026-11-22. **Result:** P1a classification, authentication method resolution, streaming cursor audit, and ownership safe refresh lease fencing verified across 32 focused tests. Production token refresh grant handling ([auth-token-refresh.ts](../../../backend/src/modules/oauth/tokens/token-refresh.ts)) and rotation rights acquisition ([auth-token-claim.ts](../../../backend/src/modules/oauth/tokens/token-claim.ts)) have been hardened with ownership safe fencing tokens (`leaseOwner`) and deterministic barrier interception hooks (`after_lease_claim`). Administrative endpoints and authorization code issuance remain untouched. Slice P1b runtime enforcement and slice P1c frontend administrative controls remain pending.
 
 ### Tested commit and boundary
 
@@ -47,12 +47,12 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
 * Base inspection commit SHA: `4d7b3340b93fe10695c818fc7583fc86fc1bac30`
 * Worktree status: Clean at verification
 * Source scope:
-  * [client-policy-types.ts](../../../backend/src/identity/client-policy-types.ts): Pure classification types, records, and URI validation
-  * [client-policy.ts](../../../backend/src/identity/client-policy.ts): Pure classification logic, safe reason codes, and streaming cursor audit
-  * [auth-keys.ts](../../../backend/src/routes/auth-keys.ts): Token barrier stage typing for lease claim synchronization
-  * [auth-token-claim.ts](../../../backend/src/routes/auth-token-claim.ts): Unique fencing token generation on rotation claim
-  * [auth-token-refresh.ts](../../../backend/src/routes/auth-token-refresh.ts): Production refresh grant handler with barrier hook and ownership fenced lock release
-  * [token-families.ts](../../../backend/src/db/token-families.ts): Atomic CAS rotation requiring matching lease owner
+  * [client-policy-types.ts](../../../backend/src/security/policies/client-policy-types.ts): Pure classification types, records, and URI validation
+  * [client-policy.ts](../../../backend/src/security/policies/client-policy.ts): Pure classification logic, safe reason codes, and streaming cursor audit
+  * [auth-keys.ts](../../../backend/src/modules/oauth/discovery/keys.ts): Token barrier stage typing for lease claim synchronization
+  * [auth-token-claim.ts](../../../backend/src/modules/oauth/tokens/token-claim.ts): Unique fencing token generation on rotation claim
+  * [auth-token-refresh.ts](../../../backend/src/modules/oauth/tokens/token-refresh.ts): Production refresh grant handler with barrier hook and ownership fenced lock release
+  * [token-families.ts](../../../backend/src/modules/oauth/tokens/token-families.ts): Atomic CAS rotation requiring matching lease owner
   * [audit-client-policies.ts](../../../backend/scripts/audit-client-policies.ts): Read only CLI audit scanner
   * [client-policy-classification.test.ts](../../../backend/tests/unit/client-policy-classification.test.ts): Pure classification helper unit test suite (16 tests)
   * [client-policy-auth-methods.test.ts](../../../backend/tests/unit/client-policy-auth-methods.test.ts): Authentication method regression suite (8 tests)
@@ -116,7 +116,7 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
 
 ## P1b canonical client policy resolution and ambiguous denial evidence
 
-**Date:** 2026-11-23. **Result:** P1b canonical client policy resolution, ambiguous client denial, and four class HTTP compatibility verified across 14 focused integration cases (10 in [client-policy-enforcement.test.ts](../../../backend/tests/security/client-policy-enforcement.test.ts) and 4 in [client-policy-compatibility.test.ts](../../../backend/tests/security/client-policy-compatibility.test.ts)). Canonical client representation exposes validated policy dimensions (`clientType`, `accessPolicy`, `classification`, `isAmbiguous`, `ambiguityReasonCodes`, `ambiguityReasons`) through [client-resolver.ts](../../../backend/src/utils/client-resolver.ts). All four clean combinations (Class A open public, Class B private confidential, Class C open confidential, Class E private public) and explicitly migrated records resolve cleanly and complete authorization code flow and token exchange. Ambiguous clients fail closed at protocol boundaries with endpoint specific responses, and client revocation enforces authentication before mutation with zero mutations.
+**Date:** 2026-11-23. **Result:** P1b canonical client policy resolution, ambiguous client denial, and four class HTTP compatibility verified across 14 focused integration cases (10 in [client-policy-enforcement.test.ts](../../../backend/tests/security/client-policy-enforcement.test.ts) and 4 in [client-policy-compatibility.test.ts](../../../backend/tests/security/client-policy-compatibility.test.ts)). Canonical client representation exposes validated policy dimensions (`clientType`, `accessPolicy`, `classification`, `isAmbiguous`, `ambiguityReasonCodes`, `ambiguityReasons`) through [client-resolver.ts](../../../backend/src/security/validation/client-resolver.ts). All four clean combinations (Class A open public, Class B private confidential, Class C open confidential, Class E private public) and explicitly migrated records resolve cleanly and complete authorization code flow and token exchange. Ambiguous clients fail closed at protocol boundaries with endpoint specific responses, and client revocation enforces authentication before mutation with zero mutations.
 
 ### Tested commit and boundary
 
@@ -125,15 +125,15 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
 * CI run reference: `45088868911` (diagnosed and resolved loopback development classification in restart fixture)
 * Worktree status: Clean at verification
 * Source scope:
-  * [client-resolver.ts](../../../backend/src/utils/client-resolver.ts): Extended `CanonicalOAuthClient` with validated policy dimensions and reason codes, resolving via `resolveClientPolicy`
-  * [auth-authorize.ts](../../../backend/src/routes/auth-authorize.ts): Direct HTTP 400 rejection for ambiguous clients without redirecting per RFC 6749 Section 3.1.2.4
-  * [auth-consent.ts](../../../backend/src/routes/auth-consent.ts): Direct HTTP 400 rejection on ambiguous clients across consent and continuation endpoints
-  * [auth-token-auth.ts](../../../backend/src/routes/auth-token-auth.ts): HTTP 401 rejection on ambiguous clients across authorization code and refresh grants, returning Basic challenge header when caller presents Basic credentials
-  * [auth-introspect.ts](../../../backend/src/routes/auth-introspect.ts): HTTP 401 on ambiguous calling client; returns active false on ambiguous token target client
-  * [auth-revoke.ts](../../../backend/src/routes/auth-revoke.ts): HTTP 401 on ambiguous calling client with authentication before mutation guaranteeing zero database mutations
-  * [auth-initiate.ts](../../../backend/src/routes/auth-initiate.ts): Direct HTTP 400 rejection on ambiguous client
-  * [auth-sign-in.ts](../../../backend/src/routes/auth-sign-in.ts): Direct HTTP 400 rejection on ambiguous client
-  * [auth-sign-up.ts](../../../backend/src/routes/auth-sign-up.ts): Direct HTTP 400 rejection on ambiguous client
+  * [client-resolver.ts](../../../backend/src/security/validation/client-resolver.ts): Extended `CanonicalOAuthClient` with validated policy dimensions and reason codes, resolving via `resolveClientPolicy`
+  * [auth-authorize.ts](../../../backend/src/modules/oauth/authorization/authorize.ts): Direct HTTP 400 rejection for ambiguous clients without redirecting per RFC 6749 Section 3.1.2.4
+  * [auth-consent.ts](../../../backend/src/modules/oauth/consent/consent.ts): Direct HTTP 400 rejection on ambiguous clients across consent and continuation endpoints
+  * [auth-token-auth.ts](../../../backend/src/modules/oauth/tokens/token-auth.ts): HTTP 401 rejection on ambiguous clients across authorization code and refresh grants, returning Basic challenge header when caller presents Basic credentials
+  * [auth-introspect.ts](../../../backend/src/modules/oauth/tokens/introspect.ts): HTTP 401 on ambiguous calling client; returns active false on ambiguous token target client
+  * [auth-revoke.ts](../../../backend/src/modules/oauth/tokens/revoke.ts): HTTP 401 on ambiguous calling client with authentication before mutation guaranteeing zero database mutations
+  * [auth-initiate.ts](../../../backend/src/modules/authentication/credentials/initiate.ts): Direct HTTP 400 rejection on ambiguous client
+  * [auth-sign-in.ts](../../../backend/src/modules/authentication/credentials/sign-in.ts): Direct HTTP 400 rejection on ambiguous client
+  * [auth-sign-up.ts](../../../backend/src/modules/authentication/credentials/sign-up.ts): Direct HTTP 400 rejection on ambiguous client
   * [idp-process-restart.test.ts](../../../backend/tests/e2e/idp-process-restart.test.ts): Marked local server confidential fixture explicitly as development mode to resolve loopback redirect URI classification under V2 policy resolution while preserving private access policy and secret authentication
   * [runtime-resilience.test.ts](../../../backend/tests/unit/runtime-resilience.test.ts): Marked local server confidential fixture explicitly as development mode
   * [config-simplification.test.ts](../../../backend/tests/unit/config-simplification.test.ts): Asserted ambiguous classification and fail closed private access policy for incomplete client documents without access metadata
@@ -234,7 +234,7 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
 * Base inspection commit SHA: `4de35b1aabcd7bc4d8f53c59eb911464e9409e21`
 * Worktree status: Working tree with authentication ordering and runner lifecycle cleanup
 * Source scope:
-  * [auth-token-auth.ts](../../../backend/src/routes/auth-token-auth.ts): Authenticates confidential clients through the installed engine's probe endpoint before granting execution
+  * [auth-token-auth.ts](../../../backend/src/modules/oauth/tokens/token-auth.ts): Authenticates confidential clients through the installed engine's probe endpoint before granting execution
   * [security-runner-lifecycle.ts](../../../backend/scripts/security-runner-lifecycle.ts): Module managing process group termination with SIGKILL escalation, signalCode exit detection, bounded database drop operations, and coordinated suite cleanup
   * [run-all-security.ts](../../../backend/scripts/run-all-security.ts): Updated aggregate runner consuming coordinated lifecycle cleanup across timeout, interruption, and child exit paths
   * [auth-before-mutation-repro.test.ts](../../../backend/tests/security/auth-before-mutation-repro.test.ts): Regression suite proving wrong credentials cause zero code mutations or family revocations, and legitimate exchanges succeed
@@ -281,18 +281,18 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
 * Source scope:
   * [config/schema.ts](../../../backend/src/config/schema.ts): Typed OPEN_APP_MEMBERSHIP_BYPASS_ENABLED configuration with strict boolean parsing
   * [config/index.ts](../../../backend/src/config/index.ts): Strict boolean accessor defaulting to false in production
-  * [routes/auth-token-auth.ts](../../../backend/src/routes/auth-token-auth.ts): Preserves client_secret_post body credentials for genuine engine verification
-  * [routes/auth-authorize.ts](../../../backend/src/routes/auth-authorize.ts): Skips ambient registration writes for open apps when bypass is enabled
-  * [routes/auth-consent.ts](../../../backend/src/routes/auth-consent.ts): Skips ambient registration writes on consent completion when bypass is enabled
-  * [routes/auth-sign-in.ts](../../../backend/src/routes/auth-sign-in.ts): Skips ambient registration writes on password login when bypass is enabled
-  * [routes/auth-sign-up.ts](../../../backend/src/routes/auth-sign-up.ts): Skips ambient registration writes on signup when bypass is enabled
-  * [routes/auth-interceptors.ts](../../../backend/src/routes/auth-interceptors.ts): Skips ambient registration writes on social callbacks when bypass is enabled
-  * [routes/auth-two-factor-context.ts](../../../backend/src/routes/auth-two-factor-context.ts): Skips ambient registration writes on MFA continuation when bypass is enabled
-  * [routes/auth-token-code.ts](../../../backend/src/routes/auth-token-code.ts): Enforces private application active assignment at code exchange
-  * [routes/auth-token-refresh-validate.ts](../../../backend/src/routes/auth-token-refresh-validate.ts): Enforces private application active assignment during refresh validation
-  * [routes/auth-userinfo.ts](../../../backend/src/routes/auth-userinfo.ts): Enforces private application policy and denies revoked members at UserInfo
-  * [routes/auth-introspect.ts](../../../backend/src/routes/auth-introspect.ts): Enforces private application policy and returns active false for revoked members
-  * [utils/app-access.ts](../../../backend/src/utils/app-access.ts): Implements checkPrivateAppTokenAccess for post issuance token validation
+  * [routes/auth-token-auth.ts](../../../backend/src/modules/oauth/tokens/token-auth.ts): Preserves client_secret_post body credentials for genuine engine verification
+  * [routes/auth-authorize.ts](../../../backend/src/modules/oauth/authorization/authorize.ts): Skips ambient registration writes for open apps when bypass is enabled
+  * [routes/auth-consent.ts](../../../backend/src/modules/oauth/consent/consent.ts): Skips ambient registration writes on consent completion when bypass is enabled
+  * [routes/auth-sign-in.ts](../../../backend/src/modules/authentication/credentials/sign-in.ts): Skips ambient registration writes on password login when bypass is enabled
+  * [routes/auth-sign-up.ts](../../../backend/src/modules/authentication/credentials/sign-up.ts): Skips ambient registration writes on signup when bypass is enabled
+  * [routes/auth-interceptors.ts](../../../backend/src/modules/oauth/authorization/interceptors.ts): Skips ambient registration writes on social callbacks when bypass is enabled
+  * [routes/auth-two-factor-context.ts](../../../backend/src/modules/authentication/mfa/two-factor-context.ts): Skips ambient registration writes on MFA continuation when bypass is enabled
+  * [routes/auth-token-code.ts](../../../backend/src/modules/oauth/tokens/token-code.ts): Enforces private application active assignment at code exchange
+  * [routes/auth-token-refresh-validate.ts](../../../backend/src/modules/oauth/tokens/token-refresh-validate.ts): Enforces private application active assignment during refresh validation
+  * [routes/auth-userinfo.ts](../../../backend/src/modules/oauth/tokens/userinfo.ts): Enforces private application policy and denies revoked members at UserInfo
+  * [routes/auth-introspect.ts](../../../backend/src/modules/oauth/tokens/introspect.ts): Enforces private application policy and returns active false for revoked members
+  * [utils/app-access.ts](../../../backend/src/security/policies/app-access.ts): Implements checkPrivateAppTokenAccess for post issuance token validation
   * [scripts/security-runner-lifecycle.ts](../../../backend/scripts/security-runner-lifecycle.ts): Clears database drop timer when settled and propagates cleanup errors
   * [scripts/run-all-security.ts](../../../backend/scripts/run-all-security.ts): Flags failed test suite outcome when cleanup fails
   * [tests/security/open-app-membership-bypass.test.ts](../../../backend/tests/security/open-app-membership-bypass.test.ts): Regression suite for open app membership bypass behavior
@@ -345,10 +345,10 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
 * Base inspection commit SHA: `c00aa8d600b2fc101711afe841c76a685fe7410a`
 * Worktree status: Working tree with private token access and bypass flows verification
 * Source scope:
-  * [utils/app-access.ts](../../../backend/src/utils/app-access.ts): Removes isExplicit loophole and enforces checkUserHasAppAccess for all private clients
-  * [routes/auth-userinfo.ts](../../../backend/src/routes/auth-userinfo.ts): Derives target client from token claims or authoritative engine record, rejects query substitution, fails closed on missing, disabled, or ambiguous clients
-  * [routes/auth-introspect.ts](../../../backend/src/routes/auth-introspect.ts): Preserves client credential error handling and validates client validity
-  * [routes/auth-consent.ts](../../../backend/src/routes/auth-consent.ts): Records compatibility registration for open apps when bypass is disabled and skips writes when enabled
+  * [utils/app-access.ts](../../../backend/src/security/policies/app-access.ts): Removes isExplicit loophole and enforces checkUserHasAppAccess for all private clients
+  * [routes/auth-userinfo.ts](../../../backend/src/modules/oauth/tokens/userinfo.ts): Derives target client from token claims or authoritative engine record, rejects query substitution, fails closed on missing, disabled, or ambiguous clients
+  * [routes/auth-introspect.ts](../../../backend/src/modules/oauth/tokens/introspect.ts): Preserves client credential error handling and validates client validity
+  * [routes/auth-consent.ts](../../../backend/src/modules/oauth/consent/consent.ts): Records compatibility registration for open apps when bypass is disabled and skips writes when enabled
   * [scripts/run-all-security.ts](../../../backend/scripts/run-all-security.ts): Registers new test suites and adjusts suite timeout
   * [tests/fixtures/test-docker-mongo.ts](../../../backend/tests/fixtures/test-docker-mongo.ts): Allocates 1536m memory limit for test MongoDB container
   * [tests/security/private-token-access.test.ts](../../../backend/tests/security/private-token-access.test.ts): Regression suite for authoritative assignment, client binding, and independent membership removal
@@ -393,10 +393,10 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
 * Base inspection commit SHA: `2339779de44ce1168d5b4b12ed2cfc8c079d0814`
 * Worktree status: Working tree with UserInfo engine success and introspection auth repair
 * Source scope:
-  * [routes/auth-userinfo.ts](../../../backend/src/routes/auth-userinfo.ts): Scopes accDoc correctly in outer scope, requires validated target client audience before returning claims, returns fresh error responses preventing consumed stream errors
-  * [routes/auth-introspect.ts](../../../backend/src/routes/auth-introspect.ts): Preserves engine authentication failures (Basic 401, body secret 400), fails closed on engine errors without active true responses, establishes caller authentication via engine probe before inspecting RS256 token claims
-  * [routes/auth-consent.ts](../../../backend/src/routes/auth-consent.ts): Scopes tx and clientId in outer function scope of handleOAuthContinue
-  * [routes/admin.ts](../../../backend/src/routes/admin.ts): Fixes Context get requestId type overload
+  * [routes/auth-userinfo.ts](../../../backend/src/modules/oauth/tokens/userinfo.ts): Scopes accDoc correctly in outer scope, requires validated target client audience before returning claims, returns fresh error responses preventing consumed stream errors
+  * [routes/auth-introspect.ts](../../../backend/src/modules/oauth/tokens/introspect.ts): Preserves engine authentication failures (Basic 401, body secret 400), fails closed on engine errors without active true responses, establishes caller authentication via engine probe before inspecting RS256 token claims
+  * [routes/auth-consent.ts](../../../backend/src/modules/oauth/consent/consent.ts): Scopes tx and clientId in outer function scope of handleOAuthContinue
+  * [routes/admin.ts](../../../backend/src/modules/admin/routes.ts): Fixes Context get requestId type overload
   * [scripts/run-all-security.ts](../../../backend/scripts/run-all-security.ts): Registers userinfo-introspect-auth regression suite in security test runner
   * [tests/security/userinfo-introspect-auth.test.ts](../../../backend/tests/security/userinfo-introspect-auth.test.ts): Regression suite for UserInfo engine success and introspection caller authentication gating (11 tests)
 * File length: All modified and new production and test source files are strictly under 300 lines
@@ -441,7 +441,7 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
 * Base inspection commit SHA: `73ad4c26d358307f6c5ccd624bb202f8b4635b5c`
 * Worktree status: Working tree with introspection authentication gating, controlled failure suite, and CI typecheck
 * Source scope:
-  * [routes/auth-introspect.ts](../../../backend/src/routes/auth-introspect.ts): Preserves engine non-200 responses including 403 and 429 with Retry-After, enforces object shape with boolean active, fails closed with 502 on malformed or unexpected active probe responses, fails closed with 503 on exceptions
+  * [routes/auth-introspect.ts](../../../backend/src/modules/oauth/tokens/introspect.ts): Preserves engine non-200 responses including 403 and 429 with Retry-After, enforces object shape with boolean active, fails closed with 502 on malformed or unexpected active probe responses, fails closed with 503 on exceptions
   * [tests/security/introspect-controlled-failures.test.ts](../../../backend/tests/security/introspect-controlled-failures.test.ts): Controlled engine response regression suite exercising 403, 429 with Retry-After, 500, malformed 200, unexpected probe active true, and thrown exceptions alongside genuine engine executions (9 tests)
   * [tests/security/userinfo-introspect-auth.test.ts](../../../backend/tests/security/userinfo-introspect-auth.test.ts): Replaced misleading nonexistent client credential rejection test with authentic engine outage fixture
   * [scripts/run-all-security.ts](../../../backend/scripts/run-all-security.ts): Registers introspect-controlled-failures regression suite in runner (41 total suites)
@@ -491,15 +491,15 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
 * Base inspection commit SHA: `4b2f0f87e3b39077544a004b2d8cb89385e13a00`
 * Worktree status: Working tree with Slice P1c backend API policy enforcement, admin React UI updates, API regression suite, Playwright browser suite, and CI wiring
 * Source scope:
-  * [identity/client-policy.ts](../../../backend/src/identity/client-policy.ts): Exempts valid `isDev` native mapped Confidential clients from false ambiguity classification
-  * [utils/client-resolver.ts](../../../backend/src/utils/client-resolver.ts): Exposes `isExplicit` and `hasClientSecret` on canonical client normalization
-  * [routes/admin-client-policy-helper.ts](../../../backend/src/routes/admin-client-policy-helper.ts): Validates client policy combinations, credential transitions, secret hashing, and sensitive field stripping
-  * [routes/admin-clients.ts](../../../backend/src/routes/admin-clients.ts): Enforces V2 policy defaults, Public secret exclusion, and sanitized list projections
-  * [routes/admin-client-detail.ts](../../../backend/src/routes/admin-client-detail.ts): Enforces HTTP 403 scoped admin policy block, candidate `MIGRATED` gate, secret rotation, and revocation on Public downgrade
-  * [routes/admin-app-config.ts](../../../backend/src/routes/admin-app-config.ts): Blocks scoped admin V2 policy field updates with HTTP 403
-  * [frontend/pages/admin/AdminClients.tsx](../../../frontend/pages/admin/AdminClients.tsx): Splits applications registry with search and policy filter toolbar and table
-  * [frontend/pages/admin/RegisterAppModal.tsx](../../../frontend/pages/admin/RegisterAppModal.tsx): Defaults Confidential, Private, Production controls and one time secret view
-  * [frontend/pages/admin/EditAppModal.tsx](../../../frontend/pages/admin/EditAppModal.tsx): Ambiguity remediation banner, confirmation prompts, and server validated Migrated status
+  * [identity/client-policy.ts](../../../backend/src/security/policies/client-policy.ts): Exempts valid `isDev` native mapped Confidential clients from false ambiguity classification
+  * [utils/client-resolver.ts](../../../backend/src/security/validation/client-resolver.ts): Exposes `isExplicit` and `hasClientSecret` on canonical client normalization
+  * [routes/admin-client-policy-helper.ts](../../../backend/src/modules/admin/clients/client-policy-helper.ts): Validates client policy combinations, credential transitions, secret hashing, and sensitive field stripping
+  * [routes/admin-clients.ts](../../../backend/src/modules/admin/clients/clients.ts): Enforces V2 policy defaults, Public secret exclusion, and sanitized list projections
+  * [routes/admin-client-detail.ts](../../../backend/src/modules/admin/clients/client-detail.ts): Enforces HTTP 403 scoped admin policy block, candidate `MIGRATED` gate, secret rotation, and revocation on Public downgrade
+  * [routes/admin-app-config.ts](../../../backend/src/modules/admin/clients/app-config.ts): Blocks scoped admin V2 policy field updates with HTTP 403
+  * [frontend/pages/admin/AdminClients.tsx](../../../frontend/src/features/admin/clients/AdminClients.tsx): Splits applications registry with search and policy filter toolbar and table
+  * [frontend/pages/admin/RegisterAppModal.tsx](../../../frontend/src/features/admin/clients/RegisterAppModal.tsx): Defaults Confidential, Private, Production controls and one time secret view
+  * [frontend/pages/admin/EditAppModal.tsx](../../../frontend/src/features/admin/clients/EditAppModal.tsx): Ambiguity remediation banner, confirmation prompts, and server validated Migrated status
   * [tests/security/p1c-admin-policy-api.test.ts](../../../backend/tests/security/p1c-admin-policy-api.test.ts): HTTP API tests for policy defaults, four combinations, credential transitions, ambiguity block, and scoped admin 403 denial (5 tests)
   * [tests/e2e/p1c-admin-browser.test.ts](../../../backend/tests/e2e/p1c-admin-browser.test.ts): Real Playwright browser suite covering `BAC-P1C-01` through `BAC-P1C-06`, redirect URI blur validation, and credential transitions
 * File length: All modified and new backend, frontend, and test source files are strictly under 300 lines
@@ -542,11 +542,11 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
 * Base inspection commit SHA: `a60afa06267bbb936a9e0224ba2a10cbc64abb72`
 * Worktree status: Working tree with transactional client transition cleanup, Better Auth `verification` code revocation, monotonic client `credentialVersion` issuance fences, regression tests, P2a planning slice spec, review record, and synced ledger docs
 * Source scope:
-  * [routes/admin-client-transition.ts](../../../backend/src/routes/admin-client-transition.ts): Wraps `oauthClient` updates and credential/token/code/family/`verification` cleanup inside MongoDB `session.withTransaction` with fallback snapshot restore and shared response serialization
-  * [routes/admin-client-detail.ts](../../../backend/src/routes/admin-client-detail.ts): Increments `credentialVersion`, records `clientSecretRevokedAt`, executes atomic transition cleanup before post commit Better Auth sync, and returns HTTP 500 cleanly if cleanup fails
-  * [routes/auth-client-fence.ts](../../../backend/src/routes/auth-client-fence.ts): Enforces monotonic `credentialVersion` and client type checks on in flight authorize, code, and refresh commits across both V2 explicit and legacy client records, plus code purge on abort
-  * [routes/auth-token-linearize.ts](../../../backend/src/routes/auth-token-linearize.ts): Integrates optional client issuance fence into `commitTokenIssuanceLinearization` and extends token commit failure purging to hashed token variants
-  * [routes/auth-authorize.ts](../../../backend/src/routes/auth-authorize.ts), [routes/auth-consent.ts](../../../backend/src/routes/auth-consent.ts), [routes/auth-token-code.ts](../../../backend/src/routes/auth-token-code.ts), [routes/auth-token-refresh.ts](../../../backend/src/routes/auth-token-refresh.ts), [routes/auth-token-refresh-validate.ts](../../../backend/src/routes/auth-token-refresh-validate.ts), [utils/pkce.ts](../../../backend/src/utils/pkce.ts), [routes/auth-keys.ts](../../../backend/src/routes/auth-keys.ts): Propagates `clientType`, `credentialVersion`, and `clientSecretRevokedAt` transition guards and `before_authorize_commit` test barrier
+  * [routes/admin-client-transition.ts](../../../backend/src/modules/admin/clients/client-transition.ts): Wraps `oauthClient` updates and credential/token/code/family/`verification` cleanup inside MongoDB `session.withTransaction` with fallback snapshot restore and shared response serialization
+  * [routes/admin-client-detail.ts](../../../backend/src/modules/admin/clients/client-detail.ts): Increments `credentialVersion`, records `clientSecretRevokedAt`, executes atomic transition cleanup before post commit Better Auth sync, and returns HTTP 500 cleanly if cleanup fails
+  * [routes/auth-client-fence.ts](../../../backend/src/modules/oauth/clients/client-fence.ts): Enforces monotonic `credentialVersion` and client type checks on in flight authorize, code, and refresh commits across both V2 explicit and legacy client records, plus code purge on abort
+  * [routes/auth-token-linearize.ts](../../../backend/src/modules/oauth/tokens/token-linearize.ts): Integrates optional client issuance fence into `commitTokenIssuanceLinearization` and extends token commit failure purging to hashed token variants
+  * [routes/auth-authorize.ts](../../../backend/src/modules/oauth/authorization/authorize.ts), [routes/auth-consent.ts](../../../backend/src/modules/oauth/consent/consent.ts), [routes/auth-token-code.ts](../../../backend/src/modules/oauth/tokens/token-code.ts), [routes/auth-token-refresh.ts](../../../backend/src/modules/oauth/tokens/token-refresh.ts), [routes/auth-token-refresh-validate.ts](../../../backend/src/modules/oauth/tokens/token-refresh-validate.ts), [utils/pkce.ts](../../../backend/src/security/validation/pkce.ts), [routes/auth-keys.ts](../../../backend/src/modules/oauth/discovery/keys.ts): Propagates `clientType`, `credentialVersion`, and `clientSecretRevokedAt` transition guards and `before_authorize_commit` test barrier
   * [tests/security/p1c-credential-transition.test.ts](../../../backend/tests/security/p1c-credential-transition.test.ts): Regression suite verifying cleanup failure rollback + safe retry + idempotent retry, plus concurrent Confidential to Public abort on code exchange, refresh rotation, and authorize issuance (4 tests)
   * [scripts/run-all-security.ts](../../../backend/scripts/run-all-security.ts): Registers transition regression suite (43 total suites)
   * [0008-p2a-mail-and-intents.md](0008-p2a-mail-and-intents.md): Drafted P2a implementation slice specification (Planned; implementation remains pending)
@@ -588,11 +588,11 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
   * Production cloud provider (`ses`, `approved_smtp`, external DNS DKIM/SPF/DMARC): Config and authenticated client scaffolding implemented only; live provider sending remains pending
 * Source scope:
   * [config/schema.ts](../../../backend/src/config/schema.ts) & [config/index.ts](../../../backend/src/config/index.ts): Typed `IDENTITY_*` config defaulting `IDENTITY_REGISTRATION_MODE` to `disabled` and validating production key/transport bounds
-  * [db/indexes.ts](../../../backend/src/db/indexes.ts): Indexes for `registration_intents`, `mail_outbox`, `mail_budgets`, `mail_suppressions`, and `mail_callback_events`
-  * [identity/registration-crypto.ts](../../../backend/src/identity/registration-crypto.ts) & [identity/registration-budgets.ts](../../../backend/src/identity/registration-budgets.ts): HMAC lookup/OTP/proof digests, AES256GCM mail payload and contact encryption, and transactional send/verify budget enforcement
-  * [identity/mail-service.ts](../../../backend/src/identity/mail-service.ts) & [identity/mail-webhooks.ts](../../../backend/src/identity/mail-webhooks.ts): `EmailSender` with `test_sink`, leased worker with monotonic fencing, deadline/generation/suppression checks, 3 attempt bounded retries including `TimeoutError` handling, payload scrubbing, and signed callback replay/suppression handler
-  * [routes/identity.ts](../../../backend/src/routes/identity.ts), [routes/identity-registration-shared.ts](../../../backend/src/routes/identity-registration-shared.ts), [routes/identity-registration.ts](../../../backend/src/routes/identity-registration.ts), [routes/identity-registration-verify.ts](../../../backend/src/routes/identity-registration-verify.ts), [middleware/cors.ts](../../../backend/src/middleware/cors.ts), [app.ts](../../../backend/src/app.ts): Same origin CSRF/no store `/api/identity/*` endpoints and conditional `HttpOnly` proof issuance
-  * [frontend/pages/Register.tsx](../../../frontend/pages/Register.tsx), [frontend/pages/VerifyEmail.tsx](../../../frontend/pages/VerifyEmail.tsx), [frontend/src/App.tsx](../../../frontend/src/App.tsx): Default off gated `/register` and `/register/verify` screens stopping cleanly at verified proof state
+  * [db/indexes.ts](../../../backend/src/infrastructure/database/indexes.ts): Indexes for `registration_intents`, `mail_outbox`, `mail_budgets`, `mail_suppressions`, and `mail_callback_events`
+  * [identity/registration-crypto.ts](../../../backend/src/modules/authentication/registration/registration-crypto.ts) & [identity/registration-budgets.ts](../../../backend/src/modules/authentication/registration/registration-budgets.ts): HMAC lookup/OTP/proof digests, AES256GCM mail payload and contact encryption, and transactional send/verify budget enforcement
+  * [identity/mail-service.ts](../../../backend/src/infrastructure/mail/mail-service.ts) & [identity/mail-webhooks.ts](../../../backend/src/infrastructure/mail/mail-webhooks.ts): `EmailSender` with `test_sink`, leased worker with monotonic fencing, deadline/generation/suppression checks, 3 attempt bounded retries including `TimeoutError` handling, payload scrubbing, and signed callback replay/suppression handler
+  * [routes/identity.ts](../../../backend/src/modules/identity/routes.ts), [routes/identity-registration-shared.ts](../../../backend/src/modules/authentication/registration/registration-shared.ts), [routes/identity-registration.ts](../../../backend/src/modules/authentication/registration/registration.ts), [routes/identity-registration-verify.ts](../../../backend/src/modules/authentication/registration/registration-verify.ts), [middleware/cors.ts](../../../backend/src/middleware/cors.ts), [app.ts](../../../backend/src/app.ts): Same origin CSRF/no store `/api/identity/*` endpoints and conditional `HttpOnly` proof issuance
+  * [frontend/pages/Register.tsx](../../../frontend/src/features/registration/Register.tsx), [frontend/pages/VerifyEmail.tsx](../../../frontend/src/features/registration/VerifyEmail.tsx), [frontend/src/App.tsx](../../../frontend/src/App.tsx): Default off gated `/register` and `/register/verify` screens stopping cleanly at verified proof state
   * [tests/security/p2a-intents-and-otp.test.ts](../../../backend/tests/security/p2a-intents-and-otp.test.ts), [tests/security/p2a-outbox-worker-and-callbacks.test.ts](../../../backend/tests/security/p2a-outbox-worker-and-callbacks.test.ts), [tests/e2e/p2a-registration-browser.test.ts](../../../backend/tests/e2e/p2a-registration-browser.test.ts), [tests/fixtures/browser-harness.ts](../../../backend/tests/fixtures/browser-harness.ts), [scripts/run-all-security.ts](../../../backend/scripts/run-all-security.ts), [.github/workflows/ci.yml](../../../.github/workflows/ci.yml)
 * File length: All new and modified source and test files are strictly under 300 lines
 
@@ -624,13 +624,13 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
 * Base inspection commit SHA: `71802ebc7bcb1c7fdd1ad2bcfb5a56dc05508046`
 * Worktree status: Working tree with transactional account completion service and Better Auth transaction engine, `POST /api/identity/registration/complete`, proof bound `POST /api/identity/username/check`, MongoDB collection/unique indexes, verified creation hook guard and legacy signup/admin bypass closures, `/register/profile` and `/register/verify` UI updates, P2b security/bypass/browser suites, review record, and synced ledger docs
 * Source scope:
-  * [identity/registration-context.ts](../../../backend/src/identity/registration-context.ts): `AsyncLocalStorage` verified creation boundary context
-  * [identity/registration-crypto.ts](../../../backend/src/identity/registration-crypto.ts): Username syntax normalization and keyed `username-lookup-v1` HMAC computation
-  * [identity/registration-tx-engine.ts](../../../backend/src/identity/registration-tx-engine.ts): Transaction enabled Better Auth engine with pre created schema indexes and atomic replica set transaction execution
-  * [identity/registration-complete.ts](../../../backend/src/identity/registration-complete.ts): Pre hash proof/syntax validation, idempotency replay handling, concurrent write conflict recovery, and post commit `signInEmail` ordinary session establishment with sign in fallback
-  * [routes/identity-registration-complete.ts](../../../backend/src/routes/identity-registration-complete.ts) & [routes/identity.ts](../../../backend/src/routes/identity.ts): Same origin CSRF protected `POST /api/identity/registration/complete` and `POST /api/identity/username/check` handlers
-  * [db/indexes.ts](../../../backend/src/db/indexes.ts), [routes/auth-sign-up.ts](../../../backend/src/routes/auth-sign-up.ts), [routes/auth.ts](../../../backend/src/routes/auth.ts), [utils/auth.ts](../../../backend/src/utils/auth.ts): Unique partial lookup indexes, `/api/auth/sign-up/email` and `/api/auth/admin/create-user` gates, and `databaseHooks.user.create.before` verified guard
-  * [frontend/pages/CompleteRegistration.tsx](../../../frontend/pages/CompleteRegistration.tsx), [frontend/pages/VerifyEmail.tsx](../../../frontend/pages/VerifyEmail.tsx), [frontend/src/App.tsx](../../../frontend/src/App.tsx): Default off gated `/register/profile` UI and `/register/verify` continuation link
+  * [identity/registration-context.ts](../../../backend/src/modules/authentication/registration/registration-context.ts): `AsyncLocalStorage` verified creation boundary context
+  * [identity/registration-crypto.ts](../../../backend/src/modules/authentication/registration/registration-crypto.ts): Username syntax normalization and keyed `username-lookup-v1` HMAC computation
+  * [identity/registration-tx-engine.ts](../../../backend/src/modules/authentication/registration/registration-tx-engine.ts): Transaction enabled Better Auth engine with pre created schema indexes and atomic replica set transaction execution
+  * [identity/registration-complete.ts](../../../backend/src/modules/authentication/registration/registration-complete.ts): Pre hash proof/syntax validation, idempotency replay handling, concurrent write conflict recovery, and post commit `signInEmail` ordinary session establishment with sign in fallback
+  * [routes/identity-registration-complete.ts](../../../backend/src/modules/authentication/registration/registration-complete-route.ts) & [routes/identity.ts](../../../backend/src/modules/identity/routes.ts): Same origin CSRF protected `POST /api/identity/registration/complete` and `POST /api/identity/username/check` handlers
+  * [db/indexes.ts](../../../backend/src/infrastructure/database/indexes.ts), [routes/auth-sign-up.ts](../../../backend/src/modules/authentication/credentials/sign-up.ts), [routes/auth.ts](../../../backend/src/modules/oauth/routes.ts), [utils/auth.ts](../../../backend/src/infrastructure/better-auth/auth.ts): Unique partial lookup indexes, `/api/auth/sign-up/email` and `/api/auth/admin/create-user` gates, and `databaseHooks.user.create.before` verified guard
+  * [frontend/pages/CompleteRegistration.tsx](../../../frontend/src/features/registration/CompleteRegistration.tsx), [frontend/pages/VerifyEmail.tsx](../../../frontend/src/features/registration/VerifyEmail.tsx), [frontend/src/App.tsx](../../../frontend/src/App.tsx): Default off gated `/register/profile` UI and `/register/verify` continuation link
   * [tests/security/p2b-account-completion.test.ts](../../../backend/tests/security/p2b-account-completion.test.ts), [tests/security/p2b-provisioning-bypasses.test.ts](../../../backend/tests/security/p2b-provisioning-bypasses.test.ts), [tests/e2e/p2b-complete-browser.test.ts](../../../backend/tests/e2e/p2b-complete-browser.test.ts), [scripts/run-all-security.ts](../../../backend/scripts/run-all-security.ts), [.github/workflows/ci.yml](../../../.github/workflows/ci.yml)
 * File length: All new and modified source and test files are strictly under 300 lines
 
@@ -660,12 +660,12 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
 
 * Branch: `v2`
 * Base inspection commit SHA: `5947aad15922e1c291976d3ca425cac5ba6c5a90`
-* Worktree status: Working tree with `browser_session_sets` registry and indexes, request local [session-adapter.ts](../../../backend/src/identity/session-adapter.ts), `/api/identity/accounts*` endpoints, ordinary login / verified registration browser session enrollment, review record, and updated ledger docs
+* Worktree status: Working tree with `browser_session_sets` registry and indexes, request local [session-adapter.ts](../../../backend/src/modules/identity/sessions/session-adapter.ts), `/api/identity/accounts*` endpoints, ordinary login / verified registration browser session enrollment, review record, and updated ledger docs
 * Source scope:
-  * [identity/browser-session-registry.ts](../../../backend/src/identity/browser-session-registry.ts): `browser_session_sets` storage (digested proof handles, monotonic CAS version rotation, 10 account capacity enforcement without silent eviction, live status projection, single entry sign out and signed out removal) and `__Host-swyra-browser` / `swyra-browser` cookie attributes
-  * [identity/session-adapter.ts](../../../backend/src/identity/session-adapter.ts): Multi layer revalidation (browser proof, active entry status, `tokenVersion`, engine `session` expiry/revocation, real `engine.api.getSession` with cache disabled), request local authorize/consent dispatch via `selected-engine-session.ts`, and `attachOrdinaryBrowserSessionToResponse`
-  * [routes/identity-accounts.ts](../../../backend/src/routes/identity-accounts.ts) & [routes/identity.ts](../../../backend/src/routes/identity.ts): `GET /api/identity/accounts`, `POST /api/identity/accounts/sign-out`, `POST /api/identity/accounts/remove` under CSRF and `no-store` headers
-  * [routes/auth-sign-in.ts](../../../backend/src/routes/auth-sign-in.ts), [identity/registration-complete.ts](../../../backend/src/identity/registration-complete.ts), [routes/identity-registration-complete.ts](../../../backend/src/routes/identity-registration-complete.ts), [db/indexes.ts](../../../backend/src/db/indexes.ts)
+  * [identity/browser-session-registry.ts](../../../backend/src/modules/identity/sessions/browser-session-registry.ts): `browser_session_sets` storage (digested proof handles, monotonic CAS version rotation, 10 account capacity enforcement without silent eviction, live status projection, single entry sign out and signed out removal) and `__Host-swyra-browser` / `swyra-browser` cookie attributes
+  * [identity/session-adapter.ts](../../../backend/src/modules/identity/sessions/session-adapter.ts): Multi layer revalidation (browser proof, active entry status, `tokenVersion`, engine `session` expiry/revocation, real `engine.api.getSession` with cache disabled), request local authorize/consent dispatch via `selected-engine-session.ts`, and `attachOrdinaryBrowserSessionToResponse`
+  * [routes/identity-accounts.ts](../../../backend/src/modules/identity/accounts/accounts.ts) & [routes/identity.ts](../../../backend/src/modules/identity/routes.ts): `GET /api/identity/accounts`, `POST /api/identity/accounts/sign-out`, `POST /api/identity/accounts/remove` under CSRF and `no-store` headers
+  * [routes/auth-sign-in.ts](../../../backend/src/modules/authentication/credentials/sign-in.ts), [identity/registration-complete.ts](../../../backend/src/modules/authentication/registration/registration-complete.ts), [routes/identity-registration-complete.ts](../../../backend/src/modules/authentication/registration/registration-complete-route.ts), [db/indexes.ts](../../../backend/src/infrastructure/database/indexes.ts)
   * [tests/security/p3-browser-session-registry.test.ts](../../../backend/tests/security/p3-browser-session-registry.test.ts), [tests/security/p3-session-adapter-isolation.test.ts](../../../backend/tests/security/p3-session-adapter-isolation.test.ts), [scripts/run-all-security.ts](../../../backend/scripts/run-all-security.ts), [package.json](../../../package.json), [backend/package.json](../../../backend/package.json)
 * File length: All modified and added source and test files are strictly under 300 lines
 
@@ -1070,7 +1070,7 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
 
 **Date:** 2026-11-26. **Result:** Verified password reset with TOTP enabled (`p4-password-reset-totp.test.ts`), added ordinary user TOTP browser E2E (`test:p4-user-totp-browser` registered in CI), and reconciled the enrollment replay exception. `AC-11` remains **partial** (email/contact change and operator lost factor recovery custody remain open).
 
-* **Password reset with TOTP (`backend/src/utils/auth.ts`, `backend/src/identity/mail-service.ts`, `backend/tests/security/p4-password-reset-totp.test.ts`):** Wired `sendResetPassword` (local mail sink in non production) and `onPasswordReset` in Better Auth `emailAndPassword` (`revokeSessionsOnPasswordReset: true`). Verified that resetting a password preserves `twoFactorEnabled: true`, revokes the affected account's prior Better Auth sessions, `browser_session_sets` entries, `identity_contexts`, and `oauthRefreshToken`/`oauthAccessToken`/`oauth_token_families`, keeps a second account in the same browser active, and still requires TOTP on next sign in.
+* **Password reset with TOTP (`backend/src/infrastructure/better-auth/auth.ts`, `backend/src/infrastructure/mail/mail-service.ts`, `backend/tests/security/p4-password-reset-totp.test.ts`):** Wired `sendResetPassword` (local mail sink in non production) and `onPasswordReset` in Better Auth `emailAndPassword` (`revokeSessionsOnPasswordReset: true`). Verified that resetting a password preserves `twoFactorEnabled: true`, revokes the affected account's prior Better Auth sessions, `browser_session_sets` entries, `identity_contexts`, and `oauthRefreshToken`/`oauthAccessToken`/`oauth_token_families`, keeps a second account in the same browser active, and still requires TOTP on next sign in.
 * **Ordinary user TOTP browser E2E (`backend/tests/e2e/p4-user-totp-browser.test.ts`, `.github/workflows/ci.yml`):** Verified `/account` TOTP enrollment via `AccountTotpPanel.tsx`, sign out, TOTP sign in via `/two-factor`, consumer OAuth PKCE flow, and authorized TOTP disable.
 * **Enrollment replay exception (`backend/src/routes/auth-two-factor.ts`):** `handleVerifyTotp` skips `claimMatchedTotpStep` when `twoFactor.verified === false` (enrollment verification) so enrollment does not block same window sign in. Enrollment still completes once (`handleOwnerTotpEnable` rejects `verified === true` with `409 ERR_TOTP_ALREADY_ENABLED`), sign in follows the documented same window policy, and accepted login codes cannot be reused (`409 ERR_TOTP_REPLAY`).
 
@@ -1146,7 +1146,7 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
 
 ## Slice P7.1 durable owner export jobs (local verification)
 
-**Date:** 2026-11-27. **Result:** Implemented durable owner export jobs (`backend/src/identity/export-jobs.ts`, `backend/src/workers/export.ts`, `backend/src/routes/identity-export.ts`, `backend/src/routes/identity.ts`, `backend/src/db/indexes.ts`) through the normal `/api/identity/me/export`, `/api/identity/me/export/:jobId`, and `/api/identity/me/export/:jobId/download` entry points. Preserved the existing `prepareOwnerExport` field policy (`EXPORT_POLICY_VERSION = 1`), 24 hour job retention, 5 minute authorized download window, and 5 minute recent auth window on creation.
+**Date:** 2026-11-27. **Result:** Implemented durable owner export jobs (`backend/src/identity/export-jobs.ts`, `backend/src/workers/export.ts`, `backend/src/routes/identity-export.ts`, `backend/src/routes/identity.ts`, `backend/src/infrastructure/database/indexes.ts`) through the normal `/api/identity/me/export`, `/api/identity/me/export/:jobId`, and `/api/identity/me/export/:jobId/download` entry points. Preserved the existing `prepareOwnerExport` field policy (`EXPORT_POLICY_VERSION = 1`), 24 hour job retention, 5 minute authorized download window, and 5 minute recent auth window on creation.
 
 * **Base commit & worktree:** `v2` at `fe15d51200d17f08d2d516dc210cdeb5302b127d` (preserving existing P6a/P6b working tree changes).
 * **Real service vs fixture evidence:**
@@ -1161,7 +1161,7 @@ A failed security invariant blocks affected rollout; do not skip or relax it for
 
 ## Slice P7.2 deletion acceptance, account denial, and revocation (local verification)
 
-**Date:** 2026-11-27. **Result:** Implemented `POST /api/identity/me/deletion` and `GET /api/identity/deletion/status` (`backend/src/identity/deletion.ts`, `backend/src/routes/identity-deletion.ts`, `backend/src/routes/identity.ts`, `backend/src/db/indexes.ts`) and hardened `auth-sign-in.ts`, `session-adapter.ts`, `browser-session-registry.ts`, and `export-jobs.ts` against `status: "deleting"` / `deletion_ledger` denials.
+**Date:** 2026-11-27. **Result:** Implemented `POST /api/identity/me/deletion` and `GET /api/identity/deletion/status` (`backend/src/identity/deletion.ts`, `backend/src/routes/identity-deletion.ts`, `backend/src/routes/identity.ts`, `backend/src/infrastructure/database/indexes.ts`) and hardened `auth-sign-in.ts`, `session-adapter.ts`, `browser-session-registry.ts`, and `export-jobs.ts` against `status: "deleting"` / `deletion_ledger` denials.
 
 * **Base commit & worktree:** `v2` at `fe15d51200d17f08d2d516dc210cdeb5302b127d` (preserving existing P6a/P6b/P7.1 working tree changes).
 * **Durable write order & partial failure convergence:**

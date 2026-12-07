@@ -2,10 +2,10 @@ import {
   getNextAuthoritativeVersion,
   invalidateOriginCache,
   markSharedRedisOutage,
-} from "../db/state";
-import { getDb } from "../db/mongo";
-import { invalidateCachedOriginRedis } from "./redis";
-import { normalizeOrigin } from "../utils/security";
+} from "../infrastructure/database/state";
+import { getDb } from "../infrastructure/database/mongo";
+import { invalidateCachedOriginRedis } from "../infrastructure/redis/redis";
+import { normalizeOrigin } from "../security/validation/security";
 import { extractClientOrigins } from "./client-origin-extractor";
 import {
   lastInvalidatedVersion,

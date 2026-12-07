@@ -1,5 +1,5 @@
 import { importJWK } from "jose";
-import { getDb } from "../db/mongo";
+import { getDb } from "../infrastructure/database/mongo";
 import { ObjectId } from "mongodb";
 
 interface CachedPublicKey {

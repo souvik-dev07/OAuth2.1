@@ -80,9 +80,9 @@ Reasoning and options: see [rationale.md](rationale.md).
 
 - [x] Configure connection timeouts and lifecycle event handlers in `backend/src/db/mongo.ts`, satisfies **AC-1**, **AC-2**.
 - [x] Enhance `getIdpPublicKey` to accept an optional `kid` parameter and cache public keys by identifier in `backend/src/middleware/admin-auth.ts`, satisfies **AC-3**.
-- [x] Extract `kid` from protected token headers before verification in `/oauth2/userinfo` and `/oauth2/introspect` in `backend/src/routes/auth.ts`, satisfies **AC-3**.
-- [x] Implement self healing RS256 key generation on decryption error in `getIdpSigningKey` in `backend/src/routes/auth.ts`, satisfies **AC-4**.
-- [x] Harden concurrent refresh token error handling in `backend/src/routes/auth.ts` and `backend/src/db/state.ts`, satisfies **AC-5**, **AC-6**.
+- [x] Extract `kid` from protected token headers before verification in `/oauth2/userinfo` and `/oauth2/introspect` in `backend/src/modules/oauth/routes.ts`, satisfies **AC-3**.
+- [x] Implement self healing RS256 key generation on decryption error in `getIdpSigningKey` in `backend/src/modules/oauth/routes.ts`, satisfies **AC-4**.
+- [x] Harden concurrent refresh token error handling in `backend/src/modules/oauth/routes.ts` and `backend/src/db/state.ts`, satisfies **AC-5**, **AC-6**.
 - [x] Create automated unit and security tests in `backend/tests/` asserting connection recovery, key resolution, and refresh tolerance, satisfies **AC-1**, **AC-2**, **AC-3**, **AC-4**, **AC-5**, **AC-6**.
 
 ## Consequences

@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { Hono } from "hono";
 import { ObjectId } from "mongodb";
-import { InMemoryAccountKeyProvider } from "../../src/identity/account-key-provider";
+import { InMemoryAccountKeyProvider } from "../../src/modules/identity/accounts/account-key-provider";
 import {
   InMemoryProfileCollection,
   MongoProfileCollection,
   writeProtectedProfile,
-} from "../../src/identity/protected-profile-store";
+} from "../../src/modules/identity/profile/protected-profile-store";
 import { setupSuiteDatabase } from "../fixtures/test-docker-mongo";
 import { isolateTestEnvironment } from "../fixtures/test-env-isolation";
 
@@ -27,13 +27,13 @@ before(async () => {
   isolateTestEnvironment();
   process.env.NODE_ENV = "test";
   suiteCtx = await setupSuiteDatabase("p6b_admin_logs_privacy");
-  const { getDb } = await import("../../src/db/mongo");
+  const { getDb } = await import("../../src/infrastructure/database/mongo");
   db = await getDb();
-  adminLogsMod = await import("../../src/routes/admin-logs");
+  adminLogsMod = await import("../../src/modules/admin/logs/logs");
 });
 
 after(async () => {
-  const { closeDb } = await import("../../src/db/mongo");
+  const { closeDb } = await import("../../src/infrastructure/database/mongo");
   await closeDb();
   await suiteCtx?.cleanup();
 });

@@ -2,7 +2,7 @@ import { createLocalAccountIssuer } from "@better-auth/core/db";
 import { getDatabaseFieldIndexName, resolveDatabaseTableIndexes } from "@better-auth/core/db/internal";
 import { createAuthMiddleware } from "better-auth/api";
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
-import { createEngineTransactionBoundary } from "../../src/identity/engine-transaction";
+import { createEngineTransactionBoundary } from "../../src/modules/authentication/registration/engine-transaction";
 import { isolateTestEnvironment } from "./test-env-isolation";
 import { setupSuiteDatabase } from "./test-docker-mongo";
 
@@ -19,8 +19,8 @@ export async function p0Fixture() {
     INTERNAL_GATEWAY_SECRET: "p0-disposable-gateway-secret-0000000000",
     AUTH_EMAIL_VERIFICATION_ENABLED: "false", AUTH_PUBLIC_SIGNUP_ENABLED: "true",
   });
-  const { authProvider } = await import("../../src/utils/auth");
-  const { closeDb } = await import("../../src/db/mongo");
+  const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
+  const { closeDb } = await import("../../src/infrastructure/database/mongo");
   const boundary = createEngineTransactionBoundary(db, client);
   let failAt: "user" | "credential" | null = null;
   const proofSchema: BetterAuthPlugin = {

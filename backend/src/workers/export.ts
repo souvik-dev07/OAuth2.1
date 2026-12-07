@@ -1,5 +1,5 @@
-import { getDb } from "../db/mongo";
-import { processNextExportJob, type ExportJobDeps } from "../identity/export-jobs";
+import { getDb } from "../infrastructure/database/mongo";
+import { processNextExportJob, type ExportJobDeps } from "../modules/identity/privacy/export-jobs";
 
 export async function runExportWorkerPass(
   databaseArg?: any,

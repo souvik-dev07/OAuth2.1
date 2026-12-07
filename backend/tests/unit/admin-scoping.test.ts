@@ -10,8 +10,8 @@ process.env.INTERNAL_GATEWAY_SECRET = "g".repeat(32);
 import assert from "node:assert/strict";
 import { ObjectId, type Db } from "mongodb";
 
-const { syncAppAdminIdentity, removeAppAdminIdentity, selfHealAppAdmins } = await import("../../src/utils/admin-sync");
-const { resolveUserRoleForClient } = await import("../../src/routes/auth");
+const { syncAppAdminIdentity, removeAppAdminIdentity, selfHealAppAdmins } = await import("../../src/modules/admin/access/admin-sync");
+const { resolveUserRoleForClient } = await import("../../src/modules/oauth/routes");
 const { checkUserIsClientAdmin } = await import("../../src/middleware/admin-auth");
 
 // Lightweight in memory mock MongoDB implementation for isolated unit testing

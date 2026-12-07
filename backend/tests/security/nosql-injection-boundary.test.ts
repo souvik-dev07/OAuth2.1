@@ -15,7 +15,7 @@ process.env.INTERNAL_GATEWAY_SECRET = GATEWAY_SECRET;
 process.env.TRUSTED_PROXY_CIDRS = "127.0.0.1/32,10.0.0.0/8";
 
 // 2. Import modules
-const { getDb, closeDb } = await import("../../src/db/mongo");
+const { getDb, closeDb } = await import("../../src/infrastructure/database/mongo");
 const { default: app } = await import("../../src/app");
 
 console.log("================================================================");

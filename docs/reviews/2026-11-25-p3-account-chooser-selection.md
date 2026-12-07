@@ -6,11 +6,11 @@
 
 ## Review Findings Addressed Before Completion
 
-1. **Preserved Better Auth signed `oauth_query` across per tab consent URLs** ([oauth-selection.ts](../../backend/src/identity/oauth-selection.ts), [Consent.tsx](../../frontend/pages/Consent.tsx)):
+1. **Preserved Better Auth signed `oauth_query` across per tab consent URLs** ([oauth-selection.ts](../../backend/src/modules/identity/sessions/oauth-selection.ts), [Consent.tsx](../../frontend/src/features/authentication/Consent.tsx)):
    * Appending `transaction_id` and `selection_revision` directly into Better Auth's signed query string invalidated the consent HMAC signature (`400` from `/oauth2/consent`). Captured the unmodified `signedOauthQuery = locUrl.search.slice(1)` into the `oauth_query` query parameter before appending `transaction_id` and `selection_revision`, preserving Better Auth signature verification and per tab transaction binding.
-2. **Atomic MongoDB transaction for single account sign out** ([browser-session-registry.ts](../../backend/src/identity/browser-session-registry.ts)):
+2. **Atomic MongoDB transaction for single account sign out** ([browser-session-registry.ts](../../backend/src/modules/identity/sessions/browser-session-registry.ts)):
    * Wrapped engine `session` deletion and `browser_session_sets` Compare and Set update (`handleDigest` rotation + `$inc: { version: 1 }`) inside a single `session.withTransaction` boundary so version conflicts roll back cleanly without leaving the engine session deleted while the registry shows active, and supporting idempotent retries for already signed out entries while preserving all other account sessions.
-3. **Prioritized `transactionId` over `state` on transaction lookup and kept files under 300 lines** ([oauth-transactions.ts](../../backend/src/db/oauth-transactions.ts), [auth-authorize.ts](../../backend/src/routes/auth-authorize.ts)):
+3. **Prioritized `transactionId` over `state` on transaction lookup and kept files under 300 lines** ([oauth-transactions.ts](../../backend/src/modules/oauth/authorization/oauth-transactions.ts), [auth-authorize.ts](../../backend/src/modules/oauth/authorization/authorize.ts)):
    * Resolved `getOAuthTransaction` by `transactionId` before falling back to `state` so concurrent tabs stay strictly isolated, and kept `auth-authorize.ts` (295 lines) and `browser-session-registry.ts` (297 lines) under 300 lines.
 
 ## Security & Reliability Assessment

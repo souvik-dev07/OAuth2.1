@@ -20,17 +20,17 @@ process.env.INTERNAL_GATEWAY_SECRET = "g".repeat(32);
 process.env.TRUSTED_PROXY_CIDRS = "127.0.0.1/32,10.0.0.0/8";
 
 // 2. Import real production modules
-const { getDb, closeDb } = await import("../../src/db/mongo");
+const { getDb, closeDb } = await import("../../src/infrastructure/database/mongo");
 const { default: app } = await import("../../src/app");
-const { authProvider } = await import("../../src/utils/auth");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
 const { getIdpPublicKey, clearPublicKeyCacheForTesting } = await import("../../src/middleware/admin-auth");
 const {
   getIdpSigningKey,
   mintJwtAccessToken,
   clearSigningKeyCacheForTesting,
-} = await import("../../src/routes/auth");
-const { ensureTtlIndexes, registerTokenFamily, verifyAndRotateTokenFamily } = await import("../../src/db/state");
-const { validateRedirectUri } = await import("../../src/utils/security");
+} = await import("../../src/modules/oauth/routes");
+const { ensureTtlIndexes, registerTokenFamily, verifyAndRotateTokenFamily } = await import("../../src/infrastructure/database/state");
+const { validateRedirectUri } = await import("../../src/security/validation/security");
 
 // Consumer refresh coordination mutex (in-flight Promise deduplication)
 const inFlightRefreshes = new Map<string, Promise<any>>();

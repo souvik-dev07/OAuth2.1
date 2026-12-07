@@ -17,9 +17,9 @@ const GATEWAY_SECRET = "g".repeat(32);
 process.env.INTERNAL_GATEWAY_SECRET = GATEWAY_SECRET;
 process.env.TRUSTED_PROXY_CIDRS = "127.0.0.1/32,10.0.0.0/8";
 
-const { getDb, closeDb } = await import("../../src/db/mongo");
+const { getDb, closeDb } = await import("../../src/infrastructure/database/mongo");
 const { default: app } = await import("../../src/app");
-const { authProvider } = await import("../../src/utils/auth");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
 const { enrollAndLoginAdminMfa, enrollAndLoginAdminMfaWithSecret, loginEnrolledAdminMfa } = await import("../fixtures/admin-mfa-fixture");
 
 let passed = 0;

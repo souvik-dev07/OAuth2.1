@@ -53,10 +53,10 @@ describe("OAuth V2 P1c: Admin Client Policy Registration & Editing API Suite", (
       GOOGLE_CLIENT_SECRET: "test-google-secret", INTERNAL_GATEWAY_SECRET: gatewaySecret, TRUSTED_PROXY_CIDRS: "10.0.0.0/8,172.16.0.0/12,127.0.0.1/32",
     });
 
-    const mongoModule = await import("../../src/db/mongo");
+    const mongoModule = await import("../../src/infrastructure/database/mongo");
     closeDb = mongoModule.closeDb;
     setTestDbOverride = mongoModule.setTestDbOverride;
-    authProvider = (await import("../../src/utils/auth")).authProvider;
+    authProvider = (await import("../../src/infrastructure/better-auth/auth")).authProvider;
     app = (await import("../../src/app")).default;
     client = suite.client;
     db = client.db(suite.dbName);

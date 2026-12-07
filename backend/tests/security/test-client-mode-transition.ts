@@ -25,10 +25,10 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 
 const { default: app } = await import("../../src/app");
-const { getDb } = await import("../../src/db/mongo");
-const { authProvider } = await import("../../src/utils/auth");
+const { getDb } = await import("../../src/infrastructure/database/mongo");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
 const { config } = await import("../../src/config");
-const { isRegisteredRedirectUri, validateOAuthClientConfiguration } = await import("../../src/utils/security");
+const { isRegisteredRedirectUri, validateOAuthClientConfiguration } = await import("../../src/security/validation/security");
 const { enrollAndLoginAdminMfa } = await import("../fixtures/admin-mfa-fixture");
 
 console.log("================================================================");

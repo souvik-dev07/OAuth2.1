@@ -1,4 +1,4 @@
-import { redis } from "./redis";
+import { redis } from "../infrastructure/redis/redis";
 import { config } from "../config";
 import {
   GET_ORIGIN_CACHE_LUA,

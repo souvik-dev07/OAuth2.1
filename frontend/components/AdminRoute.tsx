@@ -1,7 +1,7 @@
 import React from 'react';
 import { Navigate } from 'react-router-dom';
-import { useSession } from '../lib/auth-client';
-import { isSuperAdminUser, isAppAdminUser } from '../lib/role-predicates';
+import { useSession } from '@/lib/auth-client';
+import { isSuperAdminUser, isAppAdminUser } from '@/lib/role-predicates';
 import { RouteLoader } from './RouteLoader';
 import { ErrorBoundary } from './ErrorBoundary';
 

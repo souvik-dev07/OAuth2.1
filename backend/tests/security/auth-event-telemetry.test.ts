@@ -18,14 +18,14 @@ process.env.GOOGLE_CLIENT_ID = "test-google-id";
 process.env.GOOGLE_CLIENT_SECRET = "test-google-secret";
 process.env.TRUSTED_PROXY_CIDRS = "10.0.0.0/8,172.16.0.0/12";
 
-const { getDb, closeDb } = await import("../../src/db/mongo");
+const { getDb, closeDb } = await import("../../src/infrastructure/database/mongo");
 const { default: app } = await import("../../src/app");
-const { authProvider } = await import("../../src/utils/auth");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
 const {
   sanitizeAuthEvent,
   __simulateAuthEventStoreFailure,
   recordAuthEvent,
-} = await import("../../src/db/state");
+} = await import("../../src/infrastructure/database/state");
 
 console.log("================================================================");
 console.log("  SWYRA AUTH -- AUTHENTICATION EVENT TELEMETRY SUITE");
@@ -248,7 +248,7 @@ await runTest(3, "Target rate limit lockout logs account_lockout event with thre
   const targetKey = `TARGET#${targetHash}`;
 
   // Pre-seed rate limit counts in storage to test lockout boundary instantaneously
-  const { incrementRateLimit } = await import("../../src/db/state");
+  const { incrementRateLimit } = await import("../../src/infrastructure/database/state");
   for (let i = 0; i < 16; i++) {
     await incrementRateLimit(targetKey, Date.now(), 300 * 1000);
   }

@@ -5,17 +5,17 @@ import {
   markSharedRedisOutage,
   getSharedRedisOutage,
   getNextAuthoritativeVersion,
-} from "../db/state";
-import { getDb } from "../db/mongo";
+} from "../infrastructure/database/state";
+import { getDb } from "../infrastructure/database/mongo";
 import {
   getCachedOriginRedis,
   setCachedOriginRedis,
   setOriginLeaseRedis,
   invalidateCachedOriginRedis,
-} from "./redis";
+} from "../infrastructure/redis/redis";
 import {
   normalizeOrigin,
-} from "../utils/security";
+} from "../security/validation/security";
 import { extractClientOrigins } from "./client-origin-extractor";
 import {
   type OriginCheckContext,

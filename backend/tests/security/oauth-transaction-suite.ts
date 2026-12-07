@@ -19,9 +19,9 @@ process.env.APP_ADMIN_JWT_SECRET = process.env.APP_ADMIN_JWT_SECRET || "b".repea
 process.env.APP_ADMIN_TOTP_KEY = process.env.APP_ADMIN_TOTP_KEY || "c".repeat(32);
 
 const { default: app } = await import("../../src/app");
-const { getDb } = await import("../../src/db/mongo");
-const { authProvider } = await import("../../src/utils/auth");
-const { createOAuthTransaction, getOAuthTransaction } = await import("../../src/db/state");
+const { getDb } = await import("../../src/infrastructure/database/mongo");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
+const { createOAuthTransaction, getOAuthTransaction } = await import("../../src/infrastructure/database/state");
 
 console.log("================================================================");
 console.log("  SWYRA AUTH -- OAUTH TRANSACTION & CODE SECURITY SUITE");

@@ -32,13 +32,13 @@ verification/MFA always violated the previous product policy.
 
 ### Pinned source evidence
 
-- [Mint and claim projection, auth.ts lines 193 onward](https://github.com/SGOD-pro/OAuth2.1/blob/161ad99ca4ba0de88cff1267b33807db61da306c/backend/src/routes/auth.ts#L193)
-- [Introspection, auth.ts lines 1858 onward](https://github.com/SGOD-pro/OAuth2.1/blob/161ad99ca4ba0de88cff1267b33807db61da306c/backend/src/routes/auth.ts#L1858)
-- [Signup interceptor, auth.ts lines 728 onward](https://github.com/SGOD-pro/OAuth2.1/blob/161ad99ca4ba0de88cff1267b33807db61da306c/backend/src/routes/auth.ts#L728)
-- [Verification configuration, utils/auth.ts lines 112 onward](https://github.com/SGOD-pro/OAuth2.1/blob/161ad99ca4ba0de88cff1267b33807db61da306c/backend/src/utils/auth.ts#L112)
+- [Mint and claim projection, auth.ts lines 193 onward](https://github.com/SGOD-pro/OAuth2.1/blob/161ad99ca4ba0de88cff1267b33807db61da306c/backend/src/modules/oauth/routes.ts#L193)
+- [Introspection, auth.ts lines 1858 onward](https://github.com/SGOD-pro/OAuth2.1/blob/161ad99ca4ba0de88cff1267b33807db61da306c/backend/src/modules/oauth/routes.ts#L1858)
+- [Signup interceptor, auth.ts lines 728 onward](https://github.com/SGOD-pro/OAuth2.1/blob/161ad99ca4ba0de88cff1267b33807db61da306c/backend/src/modules/oauth/routes.ts#L728)
+- [Verification configuration, utils/auth.ts lines 112 onward](https://github.com/SGOD-pro/OAuth2.1/blob/161ad99ca4ba0de88cff1267b33807db61da306c/backend/src/infrastructure/better-auth/auth.ts#L112)
 - [Admin provisioning, admin-sync.ts lines 122 onward](https://github.com/SGOD-pro/OAuth2.1/blob/161ad99ca4ba0de88cff1267b33807db61da306c/backend/src/utils/admin-sync.ts#L122)
 - [Admin authorization middleware](https://github.com/SGOD-pro/OAuth2.1/blob/161ad99ca4ba0de88cff1267b33807db61da306c/backend/src/middleware/admin-auth.ts)
-- [Assigned user projection, admin.ts lines 1981 onward](https://github.com/SGOD-pro/OAuth2.1/blob/161ad99ca4ba0de88cff1267b33807db61da306c/backend/src/routes/admin.ts#L1981)
+- [Assigned user projection, admin.ts lines 1981 onward](https://github.com/SGOD-pro/OAuth2.1/blob/161ad99ca4ba0de88cff1267b33807db61da306c/backend/src/modules/admin/routes.ts#L1981)
 - [Rate limiter fallback, rate-limit.ts](https://github.com/SGOD-pro/OAuth2.1/blob/161ad99ca4ba0de88cff1267b33807db61da306c/backend/src/middleware/rate-limit.ts)
 - [Former integration recipes at inspected HEAD](https://github.com/SGOD-pro/OAuth2.1/blob/161ad99ca4ba0de88cff1267b33807db61da306c/docs/INTEGRATION.md#L335)
 

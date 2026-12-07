@@ -15,9 +15,9 @@ process.env.INTERNAL_GATEWAY_SECRET = GATEWAY_SECRET;
 process.env.TRUSTED_PROXY_CIDRS = "127.0.0.1/32,10.0.0.0/8";
 
 // 2. Import modules
-const { getDb, closeDb } = await import("../../src/db/mongo");
+const { getDb, closeDb } = await import("../../src/infrastructure/database/mongo");
 const { default: app } = await import("../../src/app");
-const { authProvider } = await import("../../src/utils/auth");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
 
 console.log("================================================================");
 console.log("  ADVERSARIAL ROLE TAMPERING & TOKEN BOUNDARY REGRESSION SUITE");
@@ -746,7 +746,7 @@ await runTest("EMAIL-2: Account with swyra email but role: 'user' is forbidden (
 });
 
 await runTest("CLIENT-PRIV-1: Reconciled clientPrivileges accepts super-admin and rejects app-admin", async () => {
-  const { isSuperAdminUser } = await import("../../src/utils/auth");
+  const { isSuperAdminUser } = await import("../../src/infrastructure/better-auth/auth");
 
   assert.equal(isSuperAdminUser({ role: "super-admin", scopedClientId: null }), true);
   assert.equal(isSuperAdminUser({ role: "super-admin", scopedClientId: undefined }), true);

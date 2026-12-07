@@ -13,8 +13,8 @@ This change set comprehensively resolves all blockers and major findings identif
 **Why it matters**: Duplicating 35 lines of branching error logic across four handlers makes future modifications error-prone; any adjustment to error code handling or redirect targets risks drifting between TOTP and recovery code flows.
 **Suggested fix**: Extract the shared verification error handling into a reusable helper function within each component or shared module (e.g., `handleMfaError({ err, failedAttempts, setFailedAttempts, setError, onLocked, onExpired, onFailed })`).
 
-### 🟡 Unused helper function `extractClientId`, `backend/src/routes/auth.ts:376`
-**Problem**: Function `extractClientId` delegates to `extractClientContext`, but all call sites in `backend/src/routes/auth.ts` (`/sign-in/email` and `/sign-up/email`) were migrated to invoke `extractClientContext` directly. The function is not exported and has zero callers.
+### 🟡 Unused helper function `extractClientId`, `backend/src/modules/oauth/routes.ts:376`
+**Problem**: Function `extractClientId` delegates to `extractClientContext`, but all call sites in `backend/src/modules/oauth/routes.ts` (`/sign-in/email` and `/sign-up/email`) were migrated to invoke `extractClientContext` directly. The function is not exported and has zero callers.
 **Why it matters**: Dead code adds cognitive overhead for future maintainers and risks diverging from `extractClientContext`.
 **Suggested fix**: Remove the unexported `extractClientId` function or export it if intended for public test consumption.
 

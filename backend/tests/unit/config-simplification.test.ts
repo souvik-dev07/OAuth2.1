@@ -16,7 +16,7 @@ const {
   normalizeOAuthClientFields,
   validateOAuthClientConfiguration,
   resolveOAuthClient,
-} = await import("../../src/utils/security");
+} = await import("../../src/security/validation/security");
 const { deriveOrigins } = await import("../../../frontend/lib/security.ts");
 
 console.log("=== Testing Slice 5: Application Configuration Simplification ===");

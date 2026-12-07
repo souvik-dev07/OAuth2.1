@@ -57,7 +57,7 @@ describe("UserInfo Engine-Success & Introspection Auth Gating Suite", () => {
     const { symmetricEncrypt } = await import("better-auth/crypto");
     const enc = await symmetricEncrypt({ key: process.env.BETTER_AUTH_SECRET!, data: JSON.stringify(privJwk) });
 
-    const mongoModule = await import("../../src/db/mongo");
+    const mongoModule = await import("../../src/infrastructure/database/mongo");
     closeDb = mongoModule.closeDb;
     setTestDbOverride = mongoModule.setTestDbOverride;
     app = (await import("../../src/app")).default;
@@ -173,7 +173,7 @@ describe("UserInfo Engine-Success & Introspection Auth Gating Suite", () => {
   });
 
   it("Introspection fails closed and never returns active:true on engine outage", async () => {
-    const authModule = await import("../../src/utils/auth");
+    const authModule = await import("../../src/infrastructure/better-auth/auth");
     const originalHandler = authModule.authProvider.handler;
     try {
       authModule.authProvider.handler = async () => {

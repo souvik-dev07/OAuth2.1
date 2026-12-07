@@ -6,8 +6,8 @@ import {
   setCachedOrigin,
   startOriginCheck,
 } from "../cache/origin-cache";
-import { getDb } from "../db/mongo";
-import { isLoopbackHost, normalizeOrigin, originMatchesRedirectUri, getTrustedClientIp } from "../utils/security";
+import { getDb } from "../infrastructure/database/mongo";
+import { isLoopbackHost, normalizeOrigin, originMatchesRedirectUri, getTrustedClientIp } from "../security/validation/security";
 
 const CORS_ALLOW_HEADERS =
   "Content-Type,Authorization,X-CSRF-Token,x-csrf-token";

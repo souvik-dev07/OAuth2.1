@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it, before, after } from "node:test";
 import { setupSuiteDatabase } from "../fixtures/test-docker-mongo";
 import { isolateTestEnvironment } from "../fixtures/test-env-isolation";
-import { prepareOwnerExport } from "../../src/identity/owner-export";
+import { prepareOwnerExport } from "../../src/modules/identity/privacy/owner-export";
 
 describe("P5 Bounded Owner Export Preparation", { timeout: 60_000 }, () => {
   let db: any;
@@ -20,12 +20,12 @@ describe("P5 Bounded Owner Export Preparation", { timeout: 60_000 }, () => {
     process.env.INTERNAL_GATEWAY_SECRET = process.env.INTERNAL_GATEWAY_SECRET || "g".repeat(32);
 
     suiteCtx = await setupSuiteDatabase("p5_owner_export_prep");
-    const { getDb } = await import("../../src/db/mongo");
+    const { getDb } = await import("../../src/infrastructure/database/mongo");
     db = await getDb();
   });
 
   after(async () => {
-    const { closeDb } = await import("../../src/db/mongo");
+    const { closeDb } = await import("../../src/infrastructure/database/mongo");
     await closeDb();
     await suiteCtx?.cleanup();
   });

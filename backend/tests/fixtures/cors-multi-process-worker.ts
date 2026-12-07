@@ -1,5 +1,5 @@
 import "./test-env-isolation";
-import { getDb, closeDb } from "../../src/db/mongo";
+import { getDb, closeDb } from "../../src/infrastructure/database/mongo";
 import {
   startOriginCheck,
   getCachedOrigin,
@@ -7,8 +7,8 @@ import {
   setRedisOutageDetectedForTesting,
   setPostMongoCheckHookForTesting,
 } from "../../src/cache/origin-cache";
-import { setRedisClientForTesting } from "../../src/cache/redis";
-import { markSharedRedisOutage, getSharedRedisOutage } from "../../src/db/state";
+import { setRedisClientForTesting } from "../../src/infrastructure/redis/redis";
+import { markSharedRedisOutage, getSharedRedisOutage } from "../../src/infrastructure/database/state";
 import { Redis } from "@upstash/redis";
 
 let db: any = null;

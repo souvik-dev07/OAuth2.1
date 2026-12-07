@@ -19,8 +19,8 @@ process.env.APP_ADMIN_JWT_SECRET = process.env.APP_ADMIN_JWT_SECRET || "b".repea
 process.env.APP_ADMIN_TOTP_KEY = process.env.APP_ADMIN_TOTP_KEY || "c".repeat(32);
 
 const { default: app } = await import("../../src/app");
-const { getDb } = await import("../../src/db/mongo");
-const { resolveOAuthClient, isRegisteredRedirectUri } = await import("../../src/utils/security");
+const { getDb } = await import("../../src/infrastructure/database/mongo");
+const { resolveOAuthClient, isRegisteredRedirectUri } = await import("../../src/security/validation/security");
 
 console.log("================================================================");
 console.log("  SWYRA AUTH -- DEPLOYED CONSUMER & AWS-DASHBOARD SUITE");

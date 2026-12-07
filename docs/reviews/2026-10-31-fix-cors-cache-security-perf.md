@@ -89,7 +89,7 @@ In `backend/src/utils/admin-sync.ts` and `backend/scripts/migrate-app-admins.ts`
 - Idempotency: Multiple migration executions produce identical results with zero duplicate modifications.
 
 ### 3. Stable Identity Binding in Self Healing
-In `backend/src/utils/admin-sync.ts` and `backend/src/routes/admin.ts`:
+In `backend/src/utils/admin-sync.ts` and `backend/src/modules/admin/routes.ts`:
 - Immutable User ID: Admin creation binds `userId` to `app_admins` immediately upon registration.
 - Self Healing Quarantine: `selfHealAppAdmins` queries accounts strictly by `userId`. Unlinked email only records, deleted users, and mismatched identifiers are quarantined for explicit migration rather than automatically repaired.
 - Revocation Continuity: A user whose assignment is marked inactive or revoked in either source cannot regain access during background maintenance.
@@ -146,7 +146,7 @@ In `backend/tests/fixtures/test-env-isolation.ts`:
 - Credential Redaction: Error strings omit raw URIs, passwords, and tokens to prevent accidental log leakage.
 
 ### 7. Dashboard Data Accuracy and Honest IP and Timestamp Reporting
-In `backend/src/routes/admin.ts`, `backend/src/utils/security.ts`, `frontend/pages/admin/AdminDashboard.tsx`, and `frontend/pages/admin/AdminLogs.tsx`:
+In `backend/src/modules/admin/routes.ts`, `backend/src/utils/security.ts`, `frontend/pages/admin/AdminDashboard.tsx`, and `frontend/pages/admin/AdminLogs.tsx`:
 - Real Zero Counts: In `/api/admin/stats`, fallbacks from `activeClients` to `totalClients` and from `recentLogins` to `activeSessions` or 1 have been eliminated. Real zero counts are strictly preserved.
 - Disabled Client Discrimination: Queries for active clients filter out records with `disabled: true`, `is_active: false`, `isActive: false`, or status in `["disabled", "inactive", "revoked", "suspended"]`.
 - Honest Session Metric Labeling: The metric card in `AdminDashboard.tsx` is labeled "New sessions (24h)" with helper text "Created in last 24h", accurately reflecting session records created in the last 24 hours.

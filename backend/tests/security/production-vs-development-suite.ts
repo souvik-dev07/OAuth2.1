@@ -18,9 +18,9 @@ process.env.TRUSTED_PROXY_CIDRS = process.env.TRUSTED_PROXY_CIDRS || "10.0.0.0/8
 process.env.INTERNAL_GATEWAY_SECRET = process.env.INTERNAL_GATEWAY_SECRET || "g".repeat(32);
 
 const { default: app } = await import("../../src/app");
-const { getDb } = await import("../../src/db/mongo");
+const { getDb } = await import("../../src/infrastructure/database/mongo");
 const { envSchema } = await import("../../src/config/schema");
-const { validateRedirectUri, validateRedirectUris, isRegisteredRedirectUri } = await import("../../src/utils/security");
+const { validateRedirectUri, validateRedirectUris, isRegisteredRedirectUri } = await import("../../src/security/validation/security");
 
 console.log("================================================================");
 console.log("  SWYRA AUTH -- PRODUCTION VS DEVELOPMENT CONFIGURATION SUITE");

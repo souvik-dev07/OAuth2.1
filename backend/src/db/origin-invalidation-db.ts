@@ -1,5 +1,5 @@
-import { getDb } from "./mongo";
-import { ensureTtlIndexes } from "./indexes";
+import { getDb } from "../infrastructure/database/mongo";
+import { ensureTtlIndexes } from "../infrastructure/database/indexes";
 import { OriginCacheDoc } from "./origin-state";
 
 export async function invalidateOriginCache(

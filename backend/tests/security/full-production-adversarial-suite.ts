@@ -17,9 +17,9 @@ process.env.GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || "test-goo
 process.env.TRUSTED_PROXY_CIDRS = process.env.TRUSTED_PROXY_CIDRS || "10.0.0.0/8,172.16.0.0/12,127.0.0.1/32";
 
 const { default: app } = await import("../../src/app");
-const { getDb } = await import("../../src/db/mongo");
-const { authProvider } = await import("../../src/utils/auth");
-const { registerTokenFamily, verifyAndRotateTokenFamily, createOAuthTransaction, getOAuthTransaction } = await import("../../src/db/state");
+const { getDb } = await import("../../src/infrastructure/database/mongo");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
+const { registerTokenFamily, verifyAndRotateTokenFamily, createOAuthTransaction, getOAuthTransaction } = await import("../../src/infrastructure/database/state");
 const { hashPassword } = await import("better-auth/crypto");
 
 console.log("================================================================");

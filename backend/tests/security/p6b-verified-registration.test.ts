@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Hono } from "hono";
 import { ObjectId } from "mongodb";
-import { InMemoryAccountKeyProvider } from "../../src/identity/account-key-provider";
-import { prepareOwnerExport } from "../../src/identity/owner-export";
-import { InMemoryProfileCollection } from "../../src/identity/protected-profile-store";
+import { InMemoryAccountKeyProvider } from "../../src/modules/identity/accounts/account-key-provider";
+import { prepareOwnerExport } from "../../src/modules/identity/privacy/owner-export";
+import { InMemoryProfileCollection } from "../../src/modules/identity/profile/protected-profile-store";
 
 process.env.NODE_ENV = process.env.NODE_ENV || "test";
 process.env.MONGO_URI = process.env.MONGO_URI || "mongodb://127.0.0.1:27017/local_di_unused";
@@ -17,10 +17,10 @@ process.env.INTERNAL_GATEWAY_SECRET = process.env.INTERNAL_GATEWAY_SECRET || "g"
 process.env.IDENTITY_REGISTRATION_MODE = "verified";
 
 const { computeBrowserBindingHash, computeEmailLookup, digestToken, encryptContactEmail } = await import(
-  "../../src/identity/registration-crypto"
+  "../../src/modules/authentication/registration/registration-crypto"
 );
-const { completeVerifiedRegistration } = await import("../../src/identity/registration-complete");
-const { createOwnerProfileHandlers } = await import("../../src/routes/identity-owner-portal");
+const { completeVerifiedRegistration } = await import("../../src/modules/authentication/registration/registration-complete");
+const { createOwnerProfileHandlers } = await import("../../src/modules/identity/profile/owner-portal");
 
 function cloneDocs(docs: any[]): any[] {
   return docs.map((d) => ({ ...d }));
@@ -365,7 +365,7 @@ describe("P6b Verified Registration Integration (Local DI)", () => {
     assert.equal(dupEmailFixture.getState().profiles.length, 0);
     assert.equal(dupEmailFixture.getState().intents[0].status, "verified");
 
-    const { computeUsernameLookup } = await import("../../src/identity/registration-crypto");
+    const { computeUsernameLookup } = await import("../../src/modules/authentication/registration/registration-crypto");
     const dupUserFixture = createRegistrationFixture({ existingUsernameLookup: computeUsernameLookup("takenuser") });
     const dupUserCreds = dupUserFixture.seedVerifiedIntent("unique.u@example.com");
     const dupUserRes = await completeVerifiedRegistration(

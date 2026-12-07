@@ -67,9 +67,9 @@ describe("OAuth V2 P2a: Registration Intents, OTP Limits, Budgets & Proof Issuan
       IDENTITY_MAIL_FROM: "no-reply@swyra.test", IDENTITY_GLOBAL_MAIL_DAILY_BUDGET: "500",
       IDENTITY_MAIL_RESEND_SECONDS: "60", IDENTITY_OTP_TTL_SECONDS: "300", IDENTITY_INTENT_TTL_SECONDS: "1800", IDENTITY_PROOF_TTL_SECONDS: "600",
     });
-    const mongoMod = await import("../../src/db/mongo");
+    const mongoMod = await import("../../src/infrastructure/database/mongo");
     closeDb = mongoMod.closeDb; setTestDbOverride = mongoMod.setTestDbOverride;
-    const mailMod = await import("../../src/identity/mail-service");
+    const mailMod = await import("../../src/infrastructure/mail/mail-service");
     getTestMailSinkMessages = mailMod.getTestMailSinkMessages;
     clearTestMailSink = mailMod.clearTestMailSink;
     runMailOutboxPass = mailMod.runMailOutboxPass;

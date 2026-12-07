@@ -107,7 +107,7 @@ Decouple Global Super Admin accounts from scoped application administrator recor
 
 - [x] 1. Update `syncAppAdminIdentity` in `backend/src/utils/admin-sync.ts` with Super Admin protection and `user_app_registrations` role tracking, satisfies **AC-1**, **AC-2**.
 - [x] 2. Update `removeAppAdminIdentity` in `backend/src/utils/admin-sync.ts` to inspect remaining client assignments before resetting user role, satisfies **AC-4**.
-- [x] 3. Implement `resolveUserRoleForClient` helper and integrate into `mintJwtAccessToken`, `/oauth2/userinfo` (both direct JWT and proxy 200 OK paths), `/oauth2/introspect`, and `hasAppAccessBypass` in `backend/src/routes/auth.ts`, satisfies **AC-3**.
+- [x] 3. Implement `resolveUserRoleForClient` helper and integrate into `mintJwtAccessToken`, `/oauth2/userinfo` (both direct JWT and proxy 200 OK paths), `/oauth2/introspect`, and `hasAppAccessBypass` in `backend/src/modules/oauth/routes.ts`, satisfies **AC-3**.
 - [x] 4. Update `requireScopedAdmin` and `getAuthenticatedUser` in `backend/src/middleware/admin-auth.ts` to evaluate multi app memberships via `user_app_registrations` and `app_admins`, satisfies **AC-7**.
 - [x] 5. Update `create-admin.ts` and `migrate-app-admins.ts` in `backend/scripts/` to guard against conflicting `app_admins` entries, satisfies **AC-6**.
 - [x] 6. Update `AdminLogin.tsx` and `AdminRoute.tsx` in `frontend/pages/admin/` and `frontend/components/` to handle scoped session clean sign out, satisfies **AC-5**.

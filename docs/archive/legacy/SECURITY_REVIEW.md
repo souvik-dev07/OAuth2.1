@@ -142,7 +142,7 @@ Every route in the IdP has been systematically classified into one of six distin
 Tenant separation is enforced at every layer:
 - **Canonical Client Resolution:** All client IDs are resolved to canonical records via [`resolveOAuthClient`](file:///home/swyra/projects/OAuth2.1/backend/src/utils/security.ts#L225) matching against `clientId`, `client_id`, or `_id`.
 - **Scoped Admin RBAC:** [`requireScopedAdmin`](file:///home/swyra/projects/OAuth2.1/backend/src/middleware/admin-auth.ts#L98) middleware verifies that `user.scopedClientId === canonicalTargetId`. Any cross-tenant read or modification attempt immediately yields `403 forbidden`.
-- **Private Application Authorization Gate:** In [`/oauth2/authorize`](file:///home/swyra/projects/OAuth2.1/backend/src/routes/auth.ts), if `client.isPublic === false`, the system verifies existing membership in the `user_applications` collection. Unenrolled users are halted with `access_denied`.
+- **Private Application Authorization Gate:** In [`/oauth2/authorize`](file:///home/swyra/projects/OAuth2.1/backend/src/modules/oauth/routes.ts), if `client.isPublic === false`, the system verifies existing membership in the `user_applications` collection. Unenrolled users are halted with `access_denied`.
 - **Token Audience Binding:** All access tokens and App Admin JWTs embed an immutable `aud` claim containing the canonical `clientId`. Tokens presented to mismatched endpoints are immediately rejected.
 
 ---
@@ -184,7 +184,7 @@ Tenant separation is enforced at every layer:
 
 - **Spoofing:** Mitigated by PKCE S256, cryptographically signed JWTs, server-side transaction state tracking, and constant-time secret comparison.
 - **Tampering:** Mitigated by immutable token claims, state-bound transaction records (`oauth_transactions`), and MongoDB CAS updates on token families.
-- **Repudiation:** Mitigated by comprehensive audit logging in [`admin_audit_logs`](file:///home/swyra/projects/OAuth2.1/backend/src/routes/admin.ts#L46).
+- **Repudiation:** Mitigated by comprehensive audit logging in [`admin_audit_logs`](file:///home/swyra/projects/OAuth2.1/backend/src/modules/admin/routes.ts#L46).
 - **Information Disclosure:** Mitigated by generic error responses in production, disabling stack trace leakage, and stripping sensitive MongoDB fields (`password`, `clientSecret`).
 - **Denial of Service:** Mitigated by IP-based rate limiting, target-keyed brute force defense (email/client rate limiting), and MongoDB TTL index cleanups.
 - **Elevation of Privilege:** Mitigated by strict separation between `super-admin` and `scoped-admin`, blocking Better Auth dynamic registration endpoints, and forbidding self-assignment of administrative roles during sign-up.
@@ -206,11 +206,11 @@ Tenant separation is enforced at every layer:
 - **Description:** AWS Lambda Function URL is publicly accessible (`AuthType: NONE`). Without gateway secret verification, an attacker possessing super-admin session cookies could bypass edge WAF / gateway controls and hit management endpoints directly.
 
 ### Finding 2: Token Family CAS Failure Mode Resulted in Issued Refresh Token with Missing Family State
-- **Component:** [`backend/src/routes/auth.ts`](file:///home/swyra/projects/OAuth2.1/backend/src/routes/auth.ts#L644)
+- **Component:** [`backend/src/modules/oauth/routes.ts`](file:///home/swyra/projects/OAuth2.1/backend/src/modules/oauth/routes.ts#L644)
 - **Description:** During initial authorization code exchange (`/oauth2/token`), if `registerTokenFamily` failed due to unexpected database unavailability or transient lock, the endpoint previously caught the error but still returned the freshly minted tokens. This left an active refresh token without authoritative family tracking.
 
 ### Finding 3: Multi-Tab Shared-Cookie OAuth Initiation State Confusion
-- **Component:** [`backend/src/routes/auth.ts`](file:///home/swyra/projects/OAuth2.1/backend/src/routes/auth.ts#L225), [`backend/src/db/state.ts`](file:///home/swyra/projects/OAuth2.1/backend/src/db/state.ts)
+- **Component:** [`backend/src/modules/oauth/routes.ts`](file:///home/swyra/projects/OAuth2.1/backend/src/modules/oauth/routes.ts#L225), [`backend/src/db/state.ts`](file:///home/swyra/projects/OAuth2.1/backend/src/db/state.ts)
 - **Description:** If a user opened Tab A (initiating OAuth for Client A) and then Tab B (initiating OAuth for Client B), cookie-based tracking could overwrite the active client. When Tab A resumed, it could authorize Client B instead of Client A.
 
 ### Finding 4: Sub-Second Clock Resolution in App Admin JWT Invalidation
@@ -222,11 +222,11 @@ Tenant separation is enforced at every layer:
 - **Description:** In the consumer CloudFormation template, `AUTH_CALLBACK_URL` was omitted from environment variables. The application code fell back to `http://localhost:3000/auth/callback`. In production, the IdP strictly rejected this with HTTP 400.
 
 ### Finding 6: Account Deactivation Session Invalidation Lag
-- **Component:** [`backend/src/routes/auth.ts`](file:///home/swyra/projects/OAuth2.1/backend/src/routes/auth.ts#L330)
+- **Component:** [`backend/src/modules/oauth/routes.ts`](file:///home/swyra/projects/OAuth2.1/backend/src/modules/oauth/routes.ts#L330)
 - **Description:** Disabled user accounts were not explicitly checked during email/password sign-in interception, allowing inactive users with valid passwords to obtain fresh sessions.
 
 ### Finding 7: Dynamic Client Registration Endpoints Exposed in Default Better Auth OAuth Plugin
-- **Component:** [`backend/src/routes/auth.ts`](file:///home/swyra/projects/OAuth2.1/backend/src/routes/auth.ts#L40)
+- **Component:** [`backend/src/modules/oauth/routes.ts`](file:///home/swyra/projects/OAuth2.1/backend/src/modules/oauth/routes.ts#L40)
 - **Description:** Better Auth's default OAuth plugin exposes `/oauth2/register` and `/oauth2/create-client`. Without explicit route interception, unauthorized callers could register untrusted OAuth clients.
 
 ---
@@ -292,7 +292,7 @@ Tenant separation is enforced at every layer:
 ## 16. Remediation & Code Changes
 
 1. **Gateway Secret Enforcement:** Added [`INTERNAL_GATEWAY_SECRET`](file:///home/swyra/projects/OAuth2.1/backend/src/config/schema.ts#L41) to config schema and implemented [`requireAdmin`](file:///home/swyra/projects/OAuth2.1/backend/src/middleware/admin-auth.ts#L38) header verification (`x-gateway-secret`).
-2. **Fail-Closed Token Family Registration:** Modified [`/oauth2/token`](file:///home/swyra/projects/OAuth2.1/backend/src/routes/auth.ts#L644) authorization code exchange: if `registerTokenFamily` fails, tokens are revoked and HTTP 500 is returned.
+2. **Fail-Closed Token Family Registration:** Modified [`/oauth2/token`](file:///home/swyra/projects/OAuth2.1/backend/src/modules/oauth/routes.ts#L644) authorization code exchange: if `registerTokenFamily` fails, tokens are revoked and HTTP 500 is returned.
 3. **Server-Side OAuth Transaction State:** Introduced [`oauth_transactions`](file:///home/swyra/projects/OAuth2.1/backend/src/db/state.ts) collection with 10-minute TTL index. Binds `client_id`, `redirect_uri`, `code_challenge`, and `state` cryptographically.
 4. **Millisecond-Precision Token Invalidation:** Added `auth_time_ms` to App Admin JWTs and changed revocation comparison to `tokenIssuedMs <= revokedBeforeMs`.
 5. **Consumer Environment & IdP Redirect Validation:** IdP strictly fails closed against unregistered redirect URIs in production (`ALLOW_DEV_CLIENTS_IN_PRODUCTION=false`). Documented consumer SAM template fix for `AUTH_CALLBACK_URL`.

@@ -76,9 +76,9 @@ describe("OAuth V2 P2b: Transactional Verified Account Completion", () => {
       IDENTITY_MAIL_TRANSPORT: "test_sink",
       IDENTITY_GLOBAL_MAIL_DAILY_BUDGET: "500",
     });
-    ({ closeDb, setTestDbOverride } = await import("../../src/db/mongo"));
-    ({ getTestMailSinkMessages, clearTestMailSink } = await import("../../src/identity/mail-service"));
-    ({ setRegistrationCompleteTestHooks } = await import("../../src/identity/registration-complete"));
+    ({ closeDb, setTestDbOverride } = await import("../../src/infrastructure/database/mongo"));
+    ({ getTestMailSinkMessages, clearTestMailSink } = await import("../../src/infrastructure/mail/mail-service"));
+    ({ setRegistrationCompleteTestHooks } = await import("../../src/modules/authentication/registration/registration-complete"));
     app = (await import("../../src/app")).default;
     client = suite.client; db = client.db(suite.dbName); setTestDbOverride(db);
   });

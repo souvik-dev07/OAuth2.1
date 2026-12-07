@@ -6,7 +6,7 @@
 
 ## Review Findings & Security Assessment
 
-1. **Transaction Rollback & Retryability** ([app-invitations.ts](../../backend/src/identity/app-invitations.ts)):
+1. **Transaction Rollback & Retryability** ([app-invitations.ts](../../backend/src/modules/identity/invitations/app-invitations.ts)):
    * Wrapped invitation consumption (`findOneAndUpdate` to `claimed`) and membership/app admin grant inside `session.withTransaction` on the MongoDB replica set. If the grant throws, the invitation rolls back to `pending` and remains retryable.
 2. **Role Preservation & TOTP Gating**:
    * Existing `admin` and `super-admin` roles are preserved when claiming an `app-admin` invite.

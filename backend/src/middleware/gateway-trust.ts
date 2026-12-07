@@ -1,6 +1,6 @@
 import { createMiddleware } from "hono/factory";
 import { config } from "../config";
-import { timingSafeEqualStr, isLoopbackHost } from "../utils/security";
+import { timingSafeEqualStr, isLoopbackHost } from "../security/validation/security";
 import crypto from "node:crypto";
 
 /**

@@ -75,7 +75,7 @@ describe("Private App Policy Enforcement Suite", () => {
       OPEN_APP_MEMBERSHIP_BYPASS_ENABLED: "true",
     });
 
-    const mongoModule = await import("../../src/db/mongo");
+    const mongoModule = await import("../../src/infrastructure/database/mongo");
     closeDb = mongoModule.closeDb;
     setTestDbOverride = mongoModule.setTestDbOverride;
     const appModule = await import("../../src/app");

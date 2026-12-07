@@ -55,10 +55,10 @@ describe("Introspection Controlled Engine Failures & Auth Gating Suite", () => {
     const { symmetricEncrypt } = await import("better-auth/crypto");
     const enc = await symmetricEncrypt({ key: process.env.BETTER_AUTH_SECRET!, data: JSON.stringify(privJwk) });
 
-    const mongoModule = await import("../../src/db/mongo");
+    const mongoModule = await import("../../src/infrastructure/database/mongo");
     closeDb = mongoModule.closeDb;
     setTestDbOverride = mongoModule.setTestDbOverride;
-    authModule = await import("../../src/utils/auth");
+    authModule = await import("../../src/infrastructure/better-auth/auth");
     originalHandler = authModule.authProvider.handler;
     app = (await import("../../src/app")).default;
     client = suite.client;

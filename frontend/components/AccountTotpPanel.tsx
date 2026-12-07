@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { csrfHeaders } from "../lib/csrf";
-import { getOwnerContextHandle } from "../lib/identityContext";
+import { csrfHeaders } from "@/lib/csrf";
+import { getOwnerContextHandle } from "@/lib/identityContext";
 
 function parseTotpSecret(uri: string): string {
   if (!uri) return "";

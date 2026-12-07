@@ -24,19 +24,19 @@ process.env.GOOGLE_CLIENT_ID = "test-google-id";
 process.env.GOOGLE_CLIENT_SECRET = "test-google-secret";
 process.env.TRUSTED_PROXY_CIDRS = "127.0.0.1/32,10.0.0.0/8";
 
-const { getDb, closeDb } = await import("../../src/db/mongo");
+const { getDb, closeDb } = await import("../../src/infrastructure/database/mongo");
 const { default: app } = await import("../../src/app");
-const { authProvider } = await import("../../src/utils/auth");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
 const {
   mintJwtAccessToken,
   setSigningKeyOverrideForTesting,
   setTokenBarrierHookForTesting,
   revokeUserTokensDurable,
-} = await import("../../src/routes/auth");
-const { hashToken } = await import("../../src/utils/security");
-const { registerTokenFamily } = await import("../../src/db/state");
+} = await import("../../src/modules/oauth/routes");
+const { hashToken } = await import("../../src/security/validation/security");
+const { registerTokenFamily } = await import("../../src/infrastructure/database/state");
 const { checkAccountEligibility } = await import(
-  "../../src/utils/account-eligibility"
+  "../../src/security/policies/account-eligibility"
 ).catch(() => ({ checkAccountEligibility: null as any }));
 
 let passed = 0;
@@ -95,7 +95,7 @@ const testClient = {
 await db.collection("oauthClient").insertOne(testClient);
 const basicAuth = Buffer.from(`test-sec-client:${testClientSecret}`).toString("base64");
 
-const { getIdpSigningKey } = await import("../../src/routes/auth");
+const { getIdpSigningKey } = await import("../../src/modules/oauth/routes");
 const { getIdpPublicKey } = await import("../../src/middleware/admin-auth");
 const signingKeyInfo = await getIdpSigningKey();
 assert.ok(signingKeyInfo, "IdP signing key must be initialized");
@@ -431,7 +431,7 @@ await runTest("SEC-01-D: /oauth2/authorize rejects session of banned account wit
   const bannedUserEmail = "banned_auth_" + crypto.randomBytes(4).toString("hex") + "@example.com";
   const userPass = "Password1234!@#";
 
-  const { authProvider } = await import("../../src/utils/auth");
+  const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
   await authProvider.api.signUpEmail({
     body: { email: bannedUserEmail, password: userPass, name: "Banned User" },
   });
@@ -788,7 +788,7 @@ await runTest("SEC-03-A: Email verification safe rollout policy", async () => {
 
 await runTest("SEC-06-A: Dual-store rate limiter outage fails closed for sensitive auth operations", async () => {
   const { createRateLimiter } = await import("../../src/middleware/rate-limit");
-  const stateModule = await import("../../src/db/state");
+  const stateModule = await import("../../src/infrastructure/database/state");
   const authLimiter = createRateLimiter({
     windowMs: 60 * 1000,
     limit: 5,
@@ -905,7 +905,7 @@ await runTest("SEC-01-G: Refresh token exchange rejects banned or disabled users
   });
 
   const refreshToken = "rt-" + crypto.randomBytes(16).toString("hex");
-  const { hashToken } = await import("../../src/utils/security");
+  const { hashToken } = await import("../../src/security/validation/security");
   const incomingHash = hashToken(refreshToken, "hex");
 
   await db.collection("oauthRefreshToken").insertOne({
@@ -1051,7 +1051,7 @@ await runTest("SEC-01-H: Revocation wins code exchange and refresh with older cr
 
   // 2. Refresh Token issued at T0 cannot be refreshed at T2
   const refToken = "rt-rev-wins-" + crypto.randomBytes(16).toString("hex");
-  const { hashToken } = await import("../../src/utils/security");
+  const { hashToken } = await import("../../src/security/validation/security");
   const refHash = hashToken(refToken, "hex");
 
   await db.collection("oauthRefreshToken").insertOne({
@@ -1131,7 +1131,7 @@ await runTest("SEC-01-I: Revocation wins overlapping code exchange and refresh u
     worker.postMessage({ action: "connect" });
   });
 
-  const { authProvider } = await import("../../src/utils/auth");
+  const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
 
   try {
     // 1. Authorization Code Exchange - Ordering 1: Revocation wins before issuance commits (interval after final read)
@@ -1579,7 +1579,7 @@ await runTest("SEC-01-I: Revocation wins overlapping code exchange and refresh u
 });
 
 await runTest("SEC-04-D: Better Auth admin/plugin routes enforce mandatory MFA and sensitive-action freshness with genuine enrollment and challenges", async () => {
-  const { authProvider } = await import("../../src/utils/auth");
+  const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
   const adminEmail = `super-mfa-${crypto.randomBytes(4).toString("hex")}@platform.local`;
   const adminPassword = "Password@1234!";
 
@@ -1788,7 +1788,7 @@ await runTest("SEC-04-D: Better Auth admin/plugin routes enforce mandatory MFA a
 });
 
 await runTest("SEC-03-C: Email verification delivery transport validation, typed config, timeout, non-2xx, and secret-free logging", async () => {
-  const { authProvider } = await import("../../src/utils/auth");
+  const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
   const sendVerificationEmail = (authProvider.options as any).emailVerification?.sendVerificationEmail;
   assert.ok(typeof sendVerificationEmail === "function", "sendVerificationEmail must be configured");
 
@@ -1931,7 +1931,7 @@ await runTest("SEC-03-C: Email verification delivery transport validation, typed
 });
 
 await runTest("SEC-05-D: Admin privacy projections: app-admin listings and email-shaped name fields", async () => {
-  const { toApprovedDisplayLabel, isEmailShaped } = await import("../../src/utils/security");
+  const { toApprovedDisplayLabel, isEmailShaped } = await import("../../src/security/validation/security");
 
   // 1. Verify isEmailShaped helper
   assert.equal(isEmailShaped("user@example.com"), true);

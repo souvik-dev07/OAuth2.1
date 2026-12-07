@@ -22,8 +22,8 @@ process.env.TOTP_ENCRYPTION_KEY = process.env.TOTP_ENCRYPTION_KEY || "c".repeat(
 
 const jose = await import("jose");
 const { default: app } = await import("../../src/app");
-const { getDb, closeDb } = await import("../../src/db/mongo");
-const { authProvider } = await import("../../src/utils/auth");
+const { getDb, closeDb } = await import("../../src/infrastructure/database/mongo");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
 
 console.log("================================================================");
 console.log("  SWYRA AUTH -- E2E OIDC CONSUMER INTEROPERABILITY SUITE");

@@ -1,5 +1,5 @@
-import { getDb, closeDb } from "../src/db/mongo";
-import { getOriginCache } from "../src/db/state";
+import { getDb, closeDb } from "../src/infrastructure/database/mongo";
+import { getOriginCache } from "../src/infrastructure/database/state";
 
 async function run() {
   console.log("Setting up database and TTL indexes...");

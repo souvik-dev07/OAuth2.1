@@ -75,7 +75,7 @@ describe("Authenticate Before Code Mutation Regression Suite", () => {
       TRUSTED_PROXY_CIDRS: "10.0.0.0/8,172.16.0.0/12,127.0.0.1/32",
     });
 
-    const mongoModule = await import("../../src/db/mongo");
+    const mongoModule = await import("../../src/infrastructure/database/mongo");
     closeDb = mongoModule.closeDb;
     setTestDbOverride = mongoModule.setTestDbOverride;
     const appModule = await import("../../src/app");

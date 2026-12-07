@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Hono } from "hono";
 import { ObjectId } from "mongodb";
-import { InMemoryAccountKeyProvider } from "../../src/identity/account-key-provider";
-import { prepareOwnerExport } from "../../src/identity/owner-export";
-import { InMemoryProfileCollection, writeProtectedProfile } from "../../src/identity/protected-profile-store";
+import { InMemoryAccountKeyProvider } from "../../src/modules/identity/accounts/account-key-provider";
+import { prepareOwnerExport } from "../../src/modules/identity/privacy/owner-export";
+import { InMemoryProfileCollection, writeProtectedProfile } from "../../src/modules/identity/profile/protected-profile-store";
 
 process.env.NODE_ENV = process.env.NODE_ENV || "test";
 process.env.MONGO_URI = process.env.MONGO_URI || "mongodb://127.0.0.1:27017/local_di_unused";
@@ -15,9 +15,9 @@ process.env.GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || "test-goo
 process.env.FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5174";
 process.env.INTERNAL_GATEWAY_SECRET = process.env.INTERNAL_GATEWAY_SECRET || "g".repeat(32);
 
-const { computeEmailLookup } = await import("../../src/identity/registration-crypto");
-const { createOwnerProfileHandlers } = await import("../../src/routes/identity-owner-portal");
-const { createEmailChangeHandlers } = await import("../../src/routes/identity-email-change");
+const { computeEmailLookup } = await import("../../src/modules/authentication/registration/registration-crypto");
+const { createOwnerProfileHandlers } = await import("../../src/modules/identity/profile/owner-portal");
+const { createEmailChangeHandlers } = await import("../../src/modules/authentication/recovery/email-change");
 
 function cloneDocs(docs: any[]): any[] {
   return docs.map((d) => ({ ...d }));
@@ -210,7 +210,7 @@ describe("P6b Verified Email Change Route Integration (Local DI)", () => {
     });
     assert.equal(reqRes.status, 200);
     // Test mail sink captured token in memory
-    const { getTestMailSinkMessages } = await import("../../src/identity/mail-service");
+    const { getTestMailSinkMessages } = await import("../../src/infrastructure/mail/mail-service");
     const mail = getTestMailSinkMessages().findLast((m) => m.to === "alice.new@example.com");
     assert.ok(mail);
     const tokenMatch = mail.text.match(/token:\s*([^\s)]+)/);
@@ -303,7 +303,7 @@ describe("P6b Verified Email Change Route Integration (Local DI)", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ newEmail: "race@example.com", password: "ValidPassword123!" }),
     });
-    const { getTestMailSinkMessages } = await import("../../src/identity/mail-service");
+    const { getTestMailSinkMessages } = await import("../../src/infrastructure/mail/mail-service");
     const mail1 = getTestMailSinkMessages().findLast((m) => m.to === "race@example.com")!;
     const tok1 = mail1.text.match(/token:\s*([^\s)]+)/)![1];
 
@@ -370,7 +370,7 @@ describe("P6b Verified Email Change Route Integration (Local DI)", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ newEmail: "plain.new@example.com", password: "ValidPassword123!" }),
     });
-    const { getTestMailSinkMessages } = await import("../../src/identity/mail-service");
+    const { getTestMailSinkMessages } = await import("../../src/infrastructure/mail/mail-service");
     const mail = getTestMailSinkMessages().findLast((m) => m.to === "plain.new@example.com")!;
     const tok = mail.text.match(/token:\s*([^\s)]+)/)![1];
 

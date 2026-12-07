@@ -1,7 +1,7 @@
 import { createMiddleware } from "hono/factory";
-import { getTrustedClientIp } from "../utils/security";
-import { rateLimiters, checkRateLimit, RateLimiterName } from "../cache/redis";
-import { incrementRateLimit } from "../db/state";
+import { getTrustedClientIp } from "../security/validation/security";
+import { rateLimiters, checkRateLimit, RateLimiterName } from "../infrastructure/redis/redis";
+import { incrementRateLimit } from "../infrastructure/database/state";
 
 export type LimiterSensitivity = "admin" | "auth" | "public";
 

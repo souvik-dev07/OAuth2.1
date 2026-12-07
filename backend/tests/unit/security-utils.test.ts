@@ -18,7 +18,7 @@ const {
   isLoopbackHost,
   validateRedirectUri,
   getTrustedClientIp,
-} = await import("../../src/utils/security");
+} = await import("../../src/security/validation/security");
 
 console.log("================================================================");
 console.log("  SWYRA AUTH -- SECURITY UTILITIES UNIT TESTS");

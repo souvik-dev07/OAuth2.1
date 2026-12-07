@@ -1,4 +1,4 @@
-import { normalizeOrigin } from "../utils/security";
+import { normalizeOrigin } from "../security/validation/security";
 
 export interface OriginCheckContext {
   origin: string;

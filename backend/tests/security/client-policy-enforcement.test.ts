@@ -34,14 +34,14 @@ describe("OAuth V2 P1b: Client Policy Enforcement and Ambiguous Denial Suite", (
       TRUSTED_PROXY_CIDRS: "10.0.0.0/8,172.16.0.0/12,127.0.0.1/32",
     });
 
-    const mongoModule = await import("../../src/db/mongo");
+    const mongoModule = await import("../../src/infrastructure/database/mongo");
     closeDb = mongoModule.closeDb;
     setTestDbOverride = mongoModule.setTestDbOverride;
-    const authModule = await import("../../src/utils/auth");
+    const authModule = await import("../../src/infrastructure/better-auth/auth");
     authProvider = authModule.authProvider;
     const appModule = await import("../../src/app");
     app = appModule.default;
-    const resolverModule = await import("../../src/utils/client-resolver");
+    const resolverModule = await import("../../src/security/validation/client-resolver");
     resolveOAuthClient = resolverModule.resolveOAuthClient;
 
     client = suite.client;
@@ -206,7 +206,7 @@ describe("OAuth V2 P1b: Client Policy Enforcement and Ambiguous Denial Suite", (
   });
 
   it("returns active false on authenticated introspection of token targeting ambiguous client", async () => {
-    const { mintJwtAccessToken } = await import("../../src/routes/auth-jwt");
+    const { mintJwtAccessToken } = await import("../../src/modules/oauth/discovery/jwt");
     const token = await mintJwtAccessToken({ userId: testUserId, clientId: "c-ambiguous" });
     assert.ok(token);
 

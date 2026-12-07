@@ -27,14 +27,14 @@ describe("P7.2 Deletion Acceptance, Account Denial, and Revocation", { timeout: 
     origin = process.env.FRONTEND_URL;
 
     suiteCtx = await setupSuiteDatabase("p7_deletion_acceptance");
-    const { getDb } = await import("../../src/db/mongo");
+    const { getDb } = await import("../../src/infrastructure/database/mongo");
     db = await getDb();
     const { default: appInstance } = await import("../../src/app");
     app = appInstance;
   });
 
   after(async () => {
-    const { closeDb } = await import("../../src/db/mongo");
+    const { closeDb } = await import("../../src/infrastructure/database/mongo");
     await closeDb();
     await suiteCtx?.cleanup();
   });
@@ -67,7 +67,7 @@ describe("P7.2 Deletion Acceptance, Account Denial, and Revocation", { timeout: 
     const emailA = `p72_a_${Date.now()}@example.com`;
     const emailB = `p72_b_${Date.now()}@example.com`;
     const pass = "P72!Delete#Pass123";
-    const { getBrowserSessionCookieName } = await import("../../src/identity/browser-session-registry");
+    const { getBrowserSessionCookieName } = await import("../../src/modules/identity/sessions/browser-session-registry");
     const { runExportWorkerPass } = await import("../../src/workers/export");
     const cookieName = getBrowserSessionCookieName();
 
@@ -212,10 +212,10 @@ describe("P7.2 Deletion Acceptance, Account Denial, and Revocation", { timeout: 
   });
 
   it("blocks racing export worker and issuance fence after deletion commits, and converges on partial failure retry", async () => {
-    const { createDeletionHandlers } = await import("../../src/routes/identity-deletion");
-    const { MongoDeletionLedgerStore } = await import("../../src/identity/deletion");
-    const { enqueueOwnerExportJob, processNextExportJob } = await import("../../src/identity/export-jobs");
-    const { commitUserIssuanceLinearization } = await import("../../src/routes/auth-client-fence");
+    const { createDeletionHandlers } = await import("../../src/modules/identity/privacy/deletion-route");
+    const { MongoDeletionLedgerStore } = await import("../../src/modules/identity/privacy/deletion");
+    const { enqueueOwnerExportJob, processNextExportJob } = await import("../../src/modules/identity/privacy/export-jobs");
+    const { commitUserIssuanceLinearization } = await import("../../src/modules/oauth/clients/client-fence");
 
     const userId = new ObjectId();
     await db.collection("user").insertOne({
@@ -256,7 +256,7 @@ describe("P7.2 Deletion Acceptance, Account Denial, and Revocation", { timeout: 
     assert.equal(await db.collection("deletion_jobs").countDocuments({ userId: String(userId) }), 0);
 
     // 2. Partial failure: ledger succeeds, DB transaction fails -> returns 503; retry converges on same operationId
-    const { client } = await import("../../src/db/mongo");
+    const { client } = await import("../../src/infrastructure/database/mongo");
     const realLedger = new MongoDeletionLedgerStore(db);
     let failTx = true;
     const txHandlers = createDeletionHandlers({

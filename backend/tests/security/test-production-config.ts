@@ -18,10 +18,10 @@ process.env.TRUSTED_PROXY_CIDRS = process.env.TRUSTED_PROXY_CIDRS || "10.0.0.0/8
 process.env.INTERNAL_GATEWAY_SECRET = process.env.INTERNAL_GATEWAY_SECRET || "g".repeat(32);
 
 const { default: app } = await import("../../src/app");
-const { getDb } = await import("../../src/db/mongo");
-const { authProvider } = await import("../../src/utils/auth");
+const { getDb } = await import("../../src/infrastructure/database/mongo");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
 const { config } = await import("../../src/config");
-const { validateRedirectUri, validateRedirectUris, isRegisteredRedirectUri, isLoopbackHost } = await import("../../src/utils/security");
+const { validateRedirectUri, validateRedirectUris, isRegisteredRedirectUri, isLoopbackHost } = await import("../../src/security/validation/security");
 const { envSchema } = await import("../../src/config/schema");
 
 console.log("================================================================");

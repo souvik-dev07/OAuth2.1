@@ -22,11 +22,11 @@ process.env.INTERNAL_GATEWAY_SECRET = process.env.INTERNAL_GATEWAY_SECRET || "te
 
 const jose = await import("jose");
 const { default: app } = await import("../../src/app");
-const { getDb } = await import("../../src/db/mongo");
+const { getDb } = await import("../../src/infrastructure/database/mongo");
 const { enrollAndLoginAdminMfa } = await import("../fixtures/admin-mfa-fixture");
-const { authProvider } = await import("../../src/utils/auth");
-const { registerTokenFamily, verifyAndRotateTokenFamily } = await import("../../src/db/state");
-const { isRegisteredRedirectUri, getTrustedClientIp, normalizeOrigin } = await import("../../src/utils/security");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
+const { registerTokenFamily, verifyAndRotateTokenFamily } = await import("../../src/infrastructure/database/state");
+const { isRegisteredRedirectUri, getTrustedClientIp, normalizeOrigin } = await import("../../src/security/validation/security");
 
 // --------------------------------------------------------------------------
 // Narrow Google External Provider Mocking (RS256 ID Token & JWKS)
@@ -1771,7 +1771,7 @@ console.log("================================================================");
 console.log(`  FINAL ADVERSARIAL GATE RESULTS: ${passed} PASSED, ${failed} FAILED`);
 console.log("================================================================");
 
-const { closeDb } = await import("../../src/db/mongo");
+const { closeDb } = await import("../../src/infrastructure/database/mongo");
 await closeDb();
 await suite.cleanup();
 

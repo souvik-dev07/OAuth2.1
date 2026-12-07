@@ -90,7 +90,7 @@ Reasoning and options: see [rationale.md](rationale.md).
 * [x] Implement `deriveAllowedOriginsFromRedirectUris` in `backend/src/utils/security.ts` (satisfies AC-1, AC-4)
 * [x] Integrate origin auto derivation into `validateOAuthClientConfiguration` (satisfies AC-2, AC-3)
 * [x] Centralize client document field mapping via `normalizeOAuthClientFields` and update `resolveOAuthClient` (satisfies AC-5)
-* [x] Integrate auto derivation and normalized responses into `backend/src/routes/admin.ts` client endpoints (satisfies AC-2, AC-5)
+* [x] Integrate auto derivation and normalized responses into `backend/src/modules/admin/routes.ts` client endpoints (satisfies AC-2, AC-5)
 * [x] Export shared `deriveOrigins` utility in `frontend/lib/security.ts` (satisfies AC-1, AC-6)
 * [x] Add auto sync on URI entry and helper button in `frontend/pages/admin/RegisterAppModal.tsx` and `EditAppModal.tsx` (satisfies AC-6)
 * [x] Add comprehensive automated unit test suite in `backend/tests/unit/config-simplification.test.ts` covering 10 test scenarios (satisfies AC-1 through AC-6)

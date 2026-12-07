@@ -6,53 +6,53 @@ import { RouteLoader } from '@/components/RouteLoader';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import './index.css';
 
-const SignIn = lazy(() => import('@/pages/SignIn').then((module) => ({ default: module.SignIn })));
-const Register = lazy(() => import('@/pages/Register').then((module) => ({ default: module.Register })));
-const VerifyEmail = lazy(() => import('@/pages/VerifyEmail').then((module) => ({ default: module.VerifyEmail })));
+const SignIn = lazy(() => import('@/src/features/authentication/SignIn').then((module) => ({ default: module.SignIn })));
+const Register = lazy(() => import('@/src/features/registration/Register').then((module) => ({ default: module.Register })));
+const VerifyEmail = lazy(() => import('@/src/features/registration/VerifyEmail').then((module) => ({ default: module.VerifyEmail })));
 const CompleteRegistration = lazy(() =>
-  import('@/pages/CompleteRegistration').then((module) => ({ default: module.CompleteRegistration }))
+  import('@/src/features/registration/CompleteRegistration').then((module) => ({ default: module.CompleteRegistration }))
 );
-const TwoFactor = lazy(() => import('@/pages/TwoFactor').then((module) => ({ default: module.TwoFactor })));
+const TwoFactor = lazy(() => import('@/src/features/authentication/TwoFactor').then((module) => ({ default: module.TwoFactor })));
 const ForgotPassword = lazy(() =>
-  import('@/pages/ForgotPassword').then((module) => ({ default: module.ForgotPassword }))
+  import('@/src/features/authentication/ForgotPassword').then((module) => ({ default: module.ForgotPassword }))
 );
 const ResetPassword = lazy(() =>
-  import('@/pages/ResetPassword').then((module) => ({ default: module.ResetPassword }))
+  import('@/src/features/authentication/ResetPassword').then((module) => ({ default: module.ResetPassword }))
 );
-const Consent = lazy(() => import('@/pages/Consent').then((module) => ({ default: module.Consent })));
-const AccountDashboard = lazy(() => import('@/pages/AccountDashboard'));
-const AccountProfile = lazy(() => import('@/pages/AccountProfile'));
-const AccountPrivacy = lazy(() => import('@/pages/AccountPrivacy'));
-const AccountData = lazy(() => import('@/pages/AccountData'));
+const Consent = lazy(() => import('@/src/features/authentication/Consent').then((module) => ({ default: module.Consent })));
+const AccountDashboard = lazy(() => import('@/src/features/accounts/AccountDashboard'));
+const AccountProfile = lazy(() => import('@/src/features/accounts/AccountProfile'));
+const AccountPrivacy = lazy(() => import('@/src/features/privacy/AccountPrivacy'));
+const AccountData = lazy(() => import('@/src/features/accounts/AccountData'));
 const AuthCallback = lazy(() =>
-  import('@/pages/AuthCallback').then((module) => ({ default: module.AuthCallback }))
+  import('@/src/features/authentication/AuthCallback').then((module) => ({ default: module.AuthCallback }))
 );
 const SignOut = lazy(() =>
-  import('@/pages/SignOut').then((module) => ({ default: module.SignOut }))
+  import('@/src/features/authentication/SignOut').then((module) => ({ default: module.SignOut }))
 );
 const NotFound = lazy(() =>
-  import('@/pages/NotFound').then((module) => ({ default: module.NotFound }))
+  import('@/src/features/NotFound').then((module) => ({ default: module.NotFound }))
 );
 const AdminDashboard = lazy(() =>
-  import('@/pages/admin/AdminDashboard').then((module) => ({ default: module.AdminDashboard }))
+  import('@/src/features/admin/dashboard/AdminDashboard').then((module) => ({ default: module.AdminDashboard }))
 );
 const AdminClients = lazy(() =>
-  import('@/pages/admin/AdminClients').then((module) => ({ default: module.AdminClients }))
+  import('@/src/features/admin/clients/AdminClients').then((module) => ({ default: module.AdminClients }))
 );
 const AdminLogs = lazy(() =>
-  import('@/pages/admin/AdminLogs').then((module) => ({ default: module.AdminLogs }))
+  import('@/src/features/admin/logs/AdminLogs').then((module) => ({ default: module.AdminLogs }))
 );
 const AdminLogin = lazy(() =>
-  import('@/pages/admin/AdminLogin').then((module) => ({ default: module.AdminLogin }))
+  import('@/src/features/admin/AdminLogin').then((module) => ({ default: module.AdminLogin }))
 );
 const AdminTwoFactor = lazy(() =>
-  import('@/pages/admin/AdminTwoFactor').then((module) => ({ default: module.AdminTwoFactor }))
+  import('@/src/features/admin/AdminTwoFactor').then((module) => ({ default: module.AdminTwoFactor }))
 );
 const AdminSecurity = lazy(() =>
-  import('@/pages/admin/AdminSecurity').then((module) => ({ default: module.AdminSecurity }))
+  import('@/src/features/admin/security/AdminSecurity').then((module) => ({ default: module.AdminSecurity }))
 );
 const AdminLayout = lazy(() =>
-  import('@/pages/admin/AdminLayout').then((module) => ({ default: module.AdminLayout }))
+  import('@/src/features/admin/AdminLayout').then((module) => ({ default: module.AdminLayout }))
 );
 
 const withSuspense = (node: ReactNode) => (

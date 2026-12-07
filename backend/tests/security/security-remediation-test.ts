@@ -13,7 +13,7 @@ process.env.FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5174";
 process.env.TRUSTED_PROXY_CIDRS = process.env.TRUSTED_PROXY_CIDRS || "10.0.0.0/8,172.16.0.0/12";
 
 // Import modules to test
-const { isStrongPassword, getTrustedClientIp } = await import("../../src/utils/security");
+const { isStrongPassword, getTrustedClientIp } = await import("../../src/security/validation/security");
 const { default: app } = await import("../../src/app");
 
 console.log("================================================================");

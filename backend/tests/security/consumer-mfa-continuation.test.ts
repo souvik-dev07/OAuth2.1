@@ -16,9 +16,9 @@ process.env.GOOGLE_CLIENT_ID = "test-google-id";
 process.env.GOOGLE_CLIENT_SECRET = "test-google-secret";
 process.env.TRUSTED_PROXY_CIDRS = "127.0.0.1/32,10.0.0.0/8";
 
-const { getDb, closeDb } = await import("../../src/db/mongo");
+const { getDb, closeDb } = await import("../../src/infrastructure/database/mongo");
 const { default: app } = await import("../../src/app");
-const { authProvider } = await import("../../src/utils/auth");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
 const { createOTP } = await import("@better-auth/utils/otp");
 const { base32 } = await import("@better-auth/utils/base32");
 
@@ -27,7 +27,7 @@ let failed = 0;
 
 async function runTest(name: string, fn: () => Promise<void>) {
   try {
-    const db = await (await import("../../src/db/mongo")).getDb().catch(() => null);
+    const db = await (await import("../../src/infrastructure/database/mongo")).getDb().catch(() => null);
     if (db) await db.collection("totp_used_steps").deleteMany({}).catch(() => {});
     await fn();
     console.log(`[PASS] ${name}`);

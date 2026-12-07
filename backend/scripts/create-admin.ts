@@ -1,6 +1,6 @@
-import { getDb, closeDb } from "../src/db/mongo";
+import { getDb, closeDb } from "../src/infrastructure/database/mongo";
 import { hashPassword } from "better-auth/crypto";
-import { isStrongPassword } from "../src/utils/security";
+import { isStrongPassword } from "../src/security/validation/security";
 import { ObjectId } from "mongodb";
 
 async function run() {

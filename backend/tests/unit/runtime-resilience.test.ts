@@ -17,7 +17,7 @@ process.env.GOOGLE_CLIENT_SECRET = "test-google-secret";
 process.env.INTERNAL_GATEWAY_SECRET = "g".repeat(32);
 
 // 2. Import real production modules
-const { client, getDb, closeDb, database: exportedDb } = await import("../../src/db/mongo");
+const { client, getDb, closeDb, database: exportedDb } = await import("../../src/infrastructure/database/mongo");
 const { getIdpPublicKey, clearPublicKeyCacheForTesting } = await import("../../src/middleware/admin-auth");
 const {
   getIdpSigningKey,
@@ -25,14 +25,14 @@ const {
   clearSigningKeyCacheForTesting,
   setSigningKeyOverrideForTesting,
   auth,
-} = await import("../../src/routes/auth");
+} = await import("../../src/modules/oauth/routes");
 const { default: app } = await import("../../src/app");
-const { authProvider } = await import("../../src/utils/auth");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
 const {
   verifyAndRotateTokenFamily,
   registerTokenFamily,
   ensureTtlIndexes,
-} = await import("../../src/db/state");
+} = await import("../../src/infrastructure/database/state");
 
 async function runTests() {
   console.log("Starting Real Runtime Resilience and Key Resolution Tests (against disposable MongoDB)\n");
@@ -132,7 +132,7 @@ async function runTests() {
       }),
     } as any;
 
-    const { setTestDbOverride } = await import("../../src/db/mongo");
+    const { setTestDbOverride } = await import("../../src/infrastructure/database/mongo");
     setTestDbOverride(mockDbFailing);
     try {
       clearSigningKeyCacheForTesting();

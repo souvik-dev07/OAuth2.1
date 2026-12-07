@@ -1,7 +1,7 @@
 import { createMiddleware } from "hono/factory";
 import crypto from "node:crypto";
-import { resolveOAuthClient } from "../utils/security";
-import { getDb } from "../db/mongo";
+import { resolveOAuthClient } from "../security/validation/security";
+import { getDb } from "../infrastructure/database/mongo";
 import { isSuperAdmin, isAppAdmin, isAnyAdmin } from "./admin-roles";
 import { verifyGatewaySecret } from "./gateway-trust";
 import { checkAdminMfa } from "./admin-mfa";

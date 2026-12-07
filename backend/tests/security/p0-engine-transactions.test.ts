@@ -72,7 +72,7 @@ try {
     });
   }
   await check("transaction boundary rejects the ambient production engine", async () => {
-    const { authProvider } = await import("../../src/utils/auth");
+    const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
     await assert.rejects(fixture.boundary.run(authProvider, async () => null), /transaction-enabled/);
   });
   await check("real engine verifies committed credential", async () => {

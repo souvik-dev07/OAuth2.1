@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { Hono } from "hono";
 import { ObjectId } from "mongodb";
-import { InMemoryAccountKeyProvider } from "../../src/identity/account-key-provider";
-import { MongoProfileCollection, writeProtectedProfile } from "../../src/identity/protected-profile-store";
+import { InMemoryAccountKeyProvider } from "../../src/modules/identity/accounts/account-key-provider";
+import { MongoProfileCollection, writeProtectedProfile } from "../../src/modules/identity/profile/protected-profile-store";
 import { setupSuiteDatabase } from "../fixtures/test-docker-mongo";
 import { isolateTestEnvironment } from "../fixtures/test-env-isolation";
 
@@ -30,14 +30,14 @@ describe("P7.1 Durable Owner Export Jobs", { timeout: 60_000 }, () => {
     origin = process.env.FRONTEND_URL;
 
     suiteCtx = await setupSuiteDatabase("p7_owner_export_jobs");
-    const { getDb } = await import("../../src/db/mongo");
+    const { getDb } = await import("../../src/infrastructure/database/mongo");
     db = await getDb();
     const { default: appInstance } = await import("../../src/app");
     app = appInstance;
   });
 
   after(async () => {
-    const { closeDb } = await import("../../src/db/mongo");
+    const { closeDb } = await import("../../src/infrastructure/database/mongo");
     await closeDb();
     await suiteCtx?.cleanup();
   });
@@ -70,7 +70,7 @@ describe("P7.1 Durable Owner Export Jobs", { timeout: 60_000 }, () => {
     const emailA = `p7_a_${Date.now()}@example.com`;
     const emailB = `p7_b_${Date.now()}@example.com`;
     const pass = "P71!Export#Pass123";
-    const { getBrowserSessionCookieName } = await import("../../src/identity/browser-session-registry");
+    const { getBrowserSessionCookieName } = await import("../../src/modules/identity/sessions/browser-session-registry");
     const { runExportWorkerPass } = await import("../../src/workers/export");
     const cookieName = getBrowserSessionCookieName();
 
@@ -225,7 +225,7 @@ describe("P7.1 Durable Owner Export Jobs", { timeout: 60_000 }, () => {
   });
 
   it("handles concurrent workers and lease recovery after partial failure without duplicate or stale publish", async () => {
-    const { enqueueOwnerExportJob, processNextExportJob } = await import("../../src/identity/export-jobs");
+    const { enqueueOwnerExportJob, processNextExportJob } = await import("../../src/modules/identity/privacy/export-jobs");
     const userId = new ObjectId();
     await db.collection("user").insertOne({
       _id: userId,
@@ -261,8 +261,8 @@ describe("P7.1 Durable Owner Export Jobs", { timeout: 60_000 }, () => {
   });
 
   it("fails closed on protected-read outage and key denial without falling back to legacy plaintext", async () => {
-    const { enqueueOwnerExportJob, processNextExportJob } = await import("../../src/identity/export-jobs");
-    const { createOwnerExportHandlers } = await import("../../src/routes/identity-export");
+    const { enqueueOwnerExportJob, processNextExportJob } = await import("../../src/modules/identity/privacy/export-jobs");
+    const { createOwnerExportHandlers } = await import("../../src/modules/identity/privacy/export-route");
 
     const provider = new InMemoryAccountKeyProvider();
     const store = new MongoProfileCollection(db);

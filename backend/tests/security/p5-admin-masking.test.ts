@@ -27,14 +27,14 @@ describe("P5.3 Admin Data Masking & Search", { timeout: 60_000 }, () => {
     origin = process.env.FRONTEND_URL;
 
     suiteCtx = await setupSuiteDatabase("p5_admin_masking");
-    const { getDb } = await import("../../src/db/mongo");
+    const { getDb } = await import("../../src/infrastructure/database/mongo");
     db = await getDb();
     const { default: appInstance } = await import("../../src/app");
     app = appInstance;
   });
 
   after(async () => {
-    const { closeDb } = await import("../../src/db/mongo");
+    const { closeDb } = await import("../../src/infrastructure/database/mongo");
     await closeDb();
     await suiteCtx?.cleanup();
   });

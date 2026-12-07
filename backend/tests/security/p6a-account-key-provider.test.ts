@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import {
   AccountKeyAccessError,
   InMemoryAccountKeyProvider,
-} from "../../src/identity/account-key-provider";
+} from "../../src/modules/identity/accounts/account-key-provider";
 
 describe("P6a Account-Key Backend Proof (Disposable Local Adapter)", () => {
   it("enforces per-reference scope, monotonic state transitions, same-process snapshot denial, and separate destruction states", async () => {

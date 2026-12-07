@@ -54,12 +54,12 @@ describe("OAuth V2 P2b: Provisioning Bypass Closure in Verified Mode", () => {
       IDENTITY_MAIL_WEBHOOK_KEY_REF: "p2b-hook-key-ref-000000000000004",
       IDENTITY_MAIL_TRANSPORT: "test_sink",
     });
-    const mongoMod = await import("../../src/db/mongo");
+    const mongoMod = await import("../../src/infrastructure/database/mongo");
     closeDb = mongoMod.closeDb; setTestDbOverride = mongoMod.setTestDbOverride;
-    const mailMod = await import("../../src/identity/mail-service");
+    const mailMod = await import("../../src/infrastructure/mail/mail-service");
     getTestMailSinkMessages = mailMod.getTestMailSinkMessages;
     clearTestMailSink = mailMod.clearTestMailSink;
-    authProvider = (await import("../../src/utils/auth")).authProvider;
+    authProvider = (await import("../../src/infrastructure/better-auth/auth")).authProvider;
     app = (await import("../../src/app")).default;
     client = suite.client; db = client.db(suite.dbName); setTestDbOverride(db);
   });

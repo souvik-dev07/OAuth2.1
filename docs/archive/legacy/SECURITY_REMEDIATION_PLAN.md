@@ -68,7 +68,7 @@ None. All 4 primary objectives and 13 requirement sections are specified with un
 
 ### Component 2: OAuth 2.1 Route Controller (`backend/src/routes/`)
 
-#### [MODIFY] [`backend/src/routes/auth.ts`](file:///home/swyra/projects/OAuth2.1/backend/src/routes/auth.ts)
+#### [MODIFY] [`backend/src/modules/oauth/routes.ts`](file:///home/swyra/projects/OAuth2.1/backend/src/modules/oauth/routes.ts)
 - In `POST /api/auth/oauth2/token` for `grant_type === "refresh_token"`:
   1. Authoritative client authentication validation: Ensure `canonicalClientId` is resolved and non-empty. If missing or invalid, return HTTP 400 `invalid_client`.
   2. When querying `existingFamily`, filter by:

@@ -30,14 +30,14 @@ describe("P5.4 Owner Privacy & Consumer Claim Filtering", { timeout: 60_000 }, (
     origin = process.env.FRONTEND_URL;
 
     suiteCtx = await setupSuiteDatabase("p5_privacy_claims");
-    const { getDb } = await import("../../src/db/mongo");
+    const { getDb } = await import("../../src/infrastructure/database/mongo");
     db = await getDb();
     const { default: appInstance } = await import("../../src/app");
     app = appInstance;
   });
 
   after(async () => {
-    const { closeDb } = await import("../../src/db/mongo");
+    const { closeDb } = await import("../../src/infrastructure/database/mongo");
     await closeDb();
     await suiteCtx?.cleanup();
   });
@@ -158,7 +158,7 @@ describe("P5.4 Owner Privacy & Consumer Claim Filtering", { timeout: 60_000 }, (
     await db.collection("oauthApplication").updateOne({ clientId }, { $set: { skipConsent: true } });
 
     // 2. Scope absent (openid only): email and name absent even when sharing is on
-    const { filterConsumerClaims } = await import("../../src/identity/claim-policy");
+    const { filterConsumerClaims } = await import("../../src/modules/identity/privacy/claim-policy");
     const openidFiltered = filterConsumerClaims(
       { sub: String(userA._id), email: emailA, email_verified: true, name: "User Alpha" },
       "openid",
@@ -306,8 +306,8 @@ describe("P5.4 Owner Privacy & Consumer Claim Filtering", { timeout: 60_000 }, (
   });
 
   it("controlled-response: omits optional claims when engine response omits scope and retains proven narrow grant", async () => {
-    const { filterConsumerClaims } = await import("../../src/identity/claim-policy");
-    const { resignIdTokenWithNewAtHash } = await import("../../src/routes/auth-jwt");
+    const { filterConsumerClaims } = await import("../../src/modules/identity/privacy/claim-policy");
+    const { resignIdTokenWithNewAtHash } = await import("../../src/modules/oauth/discovery/jwt");
     const { SignJWT } = await import("jose");
 
     const secret = new TextEncoder().encode("c".repeat(32));

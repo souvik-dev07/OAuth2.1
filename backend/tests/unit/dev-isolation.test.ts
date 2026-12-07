@@ -18,7 +18,7 @@ const {
   validateRedirectUris,
   isLoopbackHost,
   isPrivateOrLocalHost,
-} = await import("../../src/utils/security");
+} = await import("../../src/security/validation/security");
 const { verifyGatewaySecret } = await import("../../src/middleware/admin-auth");
 const { config } = await import("../../src/config");
 
@@ -587,6 +587,6 @@ await runTest("AC-7: Root package.json registers convenience developer scripts",
 });
 
 console.log("=== All Slice 4 Tests Passed Successfully! ===");
-const { closeDb } = await import("../../src/db/mongo");
+const { closeDb } = await import("../../src/infrastructure/database/mongo");
 await closeDb().catch(() => {});
 process.exit(0);

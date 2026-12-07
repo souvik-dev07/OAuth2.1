@@ -1,5 +1,5 @@
-import { authProvider } from "../utils/auth";
-import { getDb } from "../db/mongo";
+import { authProvider } from "../infrastructure/better-auth/auth";
+import { getDb } from "../infrastructure/database/mongo";
 import { ObjectId } from "mongodb";
 import { verifyAdminBearerToken } from "./admin-token";
 import { checkUserIsClientAdmin } from "./admin-membership";

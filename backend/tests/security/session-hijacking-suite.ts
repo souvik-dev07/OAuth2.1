@@ -20,8 +20,8 @@ process.env.APP_ADMIN_JWT_SECRET = process.env.APP_ADMIN_JWT_SECRET || "b".repea
 process.env.APP_ADMIN_TOTP_KEY = process.env.APP_ADMIN_TOTP_KEY || "c".repeat(32);
 
 const { default: app } = await import("../../src/app");
-const { getDb, closeDb } = await import("../../src/db/mongo");
-const { authProvider } = await import("../../src/utils/auth");
+const { getDb, closeDb } = await import("../../src/infrastructure/database/mongo");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
 
 console.log("================================================================");
 console.log("  SWYRA AUTH -- SESSION SECURITY & SESSION HIJACKING SUITE");

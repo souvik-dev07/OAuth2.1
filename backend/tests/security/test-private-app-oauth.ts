@@ -13,8 +13,8 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 
 const { default: app } = await import("../../src/app");
-const { getDb } = await import("../../src/db/mongo");
-const { authProvider } = await import("../../src/utils/auth");
+const { getDb } = await import("../../src/infrastructure/database/mongo");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
 
 console.log("================================================================");
 console.log("  SWYRA AUTH -- PRIVATE APPLICATION OAUTH 2.1 BEHAVIOR SUITE");

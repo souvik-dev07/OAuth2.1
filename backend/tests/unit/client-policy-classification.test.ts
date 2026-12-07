@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveClientPolicy } from "../../src/identity/client-policy";
+import { resolveClientPolicy } from "../../src/security/policies/client-policy";
 
 describe("OAuth V2 P1a: Client Policy Classification Unit Suite", () => {
   // AC-P1A-01 & AC-P1A-03: Four Clean Combinations & Legacy Mapping
@@ -266,12 +266,12 @@ describe("OAuth V2 P1a: Client Policy Classification Unit Suite", () => {
   // AC-P1A-05: Runtime Boundary Isolation
   it("keeps classifier out of runtime authorization routes", () => {
     const runtimeFiles = [
-      "src/routes/auth-authorize.ts",
-      "src/routes/auth-consent.ts",
-      "src/routes/auth-token.ts",
-      "src/routes/auth-token-auth.ts",
-      "src/routes/auth-token-code.ts",
-      "src/routes/auth-token-refresh.ts",
+      "src/modules/oauth/authorization/authorize.ts",
+      "src/modules/oauth/consent/consent.ts",
+      "src/modules/oauth/tokens/token.ts",
+      "src/modules/oauth/tokens/token-auth.ts",
+      "src/modules/oauth/tokens/token-code.ts",
+      "src/modules/oauth/tokens/token-refresh.ts",
     ];
 
     for (const relPath of runtimeFiles) {

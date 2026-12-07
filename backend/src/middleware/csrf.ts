@@ -1,7 +1,7 @@
 import { Context, Next } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { config } from "../config";
-import { isLoopbackHost, timingSafeEqualStr } from "../utils/security";
+import { isLoopbackHost, timingSafeEqualStr } from "../security/validation/security";
 
 const CSRF_HEADER = "x-csrf-token";
 const CSRF_COOKIE = "csrf_token";

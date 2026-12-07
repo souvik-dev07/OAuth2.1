@@ -86,7 +86,7 @@ if (fs.existsSync(uiDir)) {
 }
 
 // 6. Auth routes must not export dead bypass helper
-const authRoutePath = path.join(backendRoot, "src/routes/auth.ts");
+const authRoutePath = path.join(backendRoot, "src/modules/oauth/routes.ts");
 const authRouteCode = fs.readFileSync(authRoutePath, "utf-8");
 assert.ok(
   !authRouteCode.includes("hasAppAccessBypass"),

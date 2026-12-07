@@ -18,9 +18,9 @@ process.env.GOOGLE_CLIENT_ID = "test-google-id";
 process.env.GOOGLE_CLIENT_SECRET = "test-google-secret";
 process.env.TRUSTED_PROXY_CIDRS = "10.0.0.0/8,172.16.0.0/12";
 
-const { getDb, closeDb } = await import("../../src/db/mongo");
+const { getDb, closeDb } = await import("../../src/infrastructure/database/mongo");
 const { default: app } = await import("../../src/app");
-const { getTrustedClientIp } = await import("../../src/utils/security");
+const { getTrustedClientIp } = await import("../../src/security/validation/security");
 
 console.log("================================================================");
 console.log("  SWYRA AUTH -- DASHBOARD STATS ACCURACY & HONEST DATA SUITE");
@@ -508,7 +508,7 @@ await runTest(9, "Dashboard card is labeled 'New sessions (24h)' reflecting real
   const path = await import("node:path");
   const { fileURLToPath } = await import("node:url");
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const dashboardPath = path.resolve(__dirname, "../../../frontend/pages/admin/AdminDashboard.tsx");
+  const dashboardPath = path.resolve(__dirname, "../../../frontend/src/features/admin/dashboard/AdminDashboard.tsx");
   const dashboardSrc = await fs.readFile(dashboardPath, "utf-8");
 
   assert.ok(

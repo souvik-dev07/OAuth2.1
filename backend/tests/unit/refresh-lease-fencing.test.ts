@@ -24,13 +24,13 @@ describe("OAuth V2: Ownership-Safe Refresh Lease and Fencing Deterministic Suite
     mongoUri = suite.uri;
     mongoClient = suite.client;
     db = mongoClient.db();
-    const { getIdpSigningKey } = await import("../../src/routes/auth");
+    const { getIdpSigningKey } = await import("../../src/modules/oauth/routes");
     await getIdpSigningKey();
   });
 
   after(async () => {
     try {
-      const { closeDb } = await import("../../src/db/mongo");
+      const { closeDb } = await import("../../src/infrastructure/database/mongo");
       await closeDb();
     } catch {}
     if (suite) await suite.cleanup();
@@ -40,10 +40,10 @@ describe("OAuth V2: Ownership-Safe Refresh Lease and Fencing Deterministic Suite
     const workerScript = `
       import { parentPort, workerData } from "node:worker_threads";
       import { MongoClient } from "mongodb";
-      import { authProvider } from "./src/utils/auth";
-      import { handleRefreshTokenGrant } from "./src/routes/auth-token-refresh";
-      import { setTokenBarrierHookForTesting } from "./src/routes/auth-keys";
-      import { verifyAndRotateTokenFamily } from "./src/db/token-families";
+      import { authProvider } from "./src/infrastructure/better-auth/auth";
+      import { handleRefreshTokenGrant } from "./src/modules/oauth/tokens/token-refresh";
+      import { setTokenBarrierHookForTesting } from "./src/modules/oauth/discovery/keys";
+      import { verifyAndRotateTokenFamily } from "./src/modules/oauth/tokens/token-families";
 
       const { mongoUri, clientId, incomingHash, userId } = workerData;
       const client = new MongoClient(mongoUri);
@@ -233,7 +233,7 @@ describe("OAuth V2: Ownership-Safe Refresh Lease and Fencing Deterministic Suite
       assert.equal(updatedFam?.rotationOwner, undefined, "rotationOwner must be unset upon rotation commit");
 
       // 8. Stale initial token replay triggers immediate family revocation
-      const { verifyAndRotateTokenFamily } = await import("../../src/db/token-families");
+      const { verifyAndRotateTokenFamily } = await import("../../src/modules/oauth/tokens/token-families");
       const replayCheck = await verifyAndRotateTokenFamily(
         initialHash, "dummy-replay-hash", userId, Date.now() + 5000, clientId
       );
@@ -250,7 +250,7 @@ describe("OAuth V2: Ownership-Safe Refresh Lease and Fencing Deterministic Suite
   });
 
   it("proves handleRefreshTokenGrant releases lock on thrown error", async () => {
-    const { handleRefreshTokenGrant } = await import("../../src/routes/auth-token-refresh");
+    const { handleRefreshTokenGrant } = await import("../../src/modules/oauth/tokens/token-refresh");
     const rawToken = "error-refresh-token-direct";
     const initialHashDirect = crypto.createHash("sha256").update(rawToken).digest("hex");
     const clientIdDirect = "client-error-direct";

@@ -1,6 +1,6 @@
 import { MongoClient } from "mongodb";
 import dotenv from "dotenv";
-import { migrateLegacyAppAdmins, selfHealAppAdmins } from "../src/utils/admin-sync";
+import { migrateLegacyAppAdmins, selfHealAppAdmins } from "../src/modules/admin/access/admin-sync";
 
 dotenv.config({ path: ".env" });
 

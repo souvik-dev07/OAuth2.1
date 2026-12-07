@@ -47,14 +47,14 @@ describe("P7.2 Automatic Deletion Reconciliation Worker", { timeout: 60_000 }, (
     origin = process.env.FRONTEND_URL;
 
     suiteCtx = await setupSuiteDatabase("p7_deletion_worker");
-    const { getDb } = await import("../../src/db/mongo");
+    const { getDb } = await import("../../src/infrastructure/database/mongo");
     db = await getDb();
     const { default: appInstance } = await import("../../src/app");
     app = appInstance;
   });
 
   after(async () => {
-    const { closeDb } = await import("../../src/db/mongo");
+    const { closeDb } = await import("../../src/infrastructure/database/mongo");
     await closeDb();
     await suiteCtx?.cleanup();
   });
@@ -86,8 +86,8 @@ describe("P7.2 Automatic Deletion Reconciliation Worker", { timeout: 60_000 }, (
   it("restarts standalone deletion worker entrypoint to complete Step B without owner session and handles overlapping runs", async () => {
     const emailA = `p72_wrk_a_${Date.now()}@example.com`;
     const pass = "P72!Worker#Pass123";
-    const { getBrowserSessionCookieName } = await import("../../src/identity/browser-session-registry");
-    const { createDeletionHandlers } = await import("../../src/routes/identity-deletion");
+    const { getBrowserSessionCookieName } = await import("../../src/modules/identity/sessions/browser-session-registry");
+    const { createDeletionHandlers } = await import("../../src/modules/identity/privacy/deletion-route");
     const { startDeletionReconcileWorker } = await import("../../src/workers/deletion");
     const cookieName = getBrowserSessionCookieName();
 

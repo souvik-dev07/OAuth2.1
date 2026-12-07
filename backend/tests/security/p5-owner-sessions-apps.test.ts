@@ -24,7 +24,7 @@ describe("P5 Owner Sessions & Connected Apps API", { timeout: 60_000 }, () => {
     origin = process.env.FRONTEND_URL;
 
     await setupSuiteDatabase("p5_owner_sessions_apps");
-    const { getDb } = await import("../../src/db/mongo");
+    const { getDb } = await import("../../src/infrastructure/database/mongo");
     db = await getDb();
     const { default: appInstance } = await import("../../src/app");
     app = appInstance;
@@ -61,7 +61,7 @@ describe("P5 Owner Sessions & Connected Apps API", { timeout: 60_000 }, () => {
     const emailB = `p5_b_${Date.now()}@example.com`;
     const pass = "P5!Portal#Pass123";
 
-    const { getBrowserSessionCookieName } = await import("../../src/identity/browser-session-registry");
+    const { getBrowserSessionCookieName } = await import("../../src/modules/identity/sessions/browser-session-registry");
     const cookieName = getBrowserSessionCookieName();
 
     await app.request("/api/auth/sign-up/email", { method: "POST", headers: headers(), body: JSON.stringify({ email: emailA, password: pass, name: "User A" }) });

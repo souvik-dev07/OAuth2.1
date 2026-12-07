@@ -4,8 +4,8 @@ import { after, before, describe, it } from "node:test";
 import { Hono } from "hono";
 import { decodeJwt, generateKeyPair, jwtVerify, SignJWT } from "jose";
 import { ObjectId } from "mongodb";
-import { AccountKeyAccessError, InMemoryAccountKeyProvider } from "../../src/identity/account-key-provider";
-import { InMemoryProfileCollection, writeProtectedProfile } from "../../src/identity/protected-profile-store";
+import { AccountKeyAccessError, InMemoryAccountKeyProvider } from "../../src/modules/identity/accounts/account-key-provider";
+import { InMemoryProfileCollection, writeProtectedProfile } from "../../src/modules/identity/profile/protected-profile-store";
 import { setupSuiteDatabase } from "../fixtures/test-docker-mongo";
 import { isolateTestEnvironment } from "../fixtures/test-env-isolation";
 
@@ -31,16 +31,16 @@ before(async () => {
   isolateTestEnvironment();
   process.env.NODE_ENV = "test";
   suiteCtx = await setupSuiteDatabase("p6b_token_claims_grants");
-  const { getDb } = await import("../../src/db/mongo");
+  const { getDb } = await import("../../src/infrastructure/database/mongo");
   db = await getDb();
-  ({ mintJwtAccessToken, resignIdTokenWithNewAtHash } = await import("../../src/routes/auth-jwt"));
-  ({ buildCodeIdTokenClaimFilter, handleAuthorizationCodeGrant } = await import("../../src/routes/auth-token-code"));
-  ({ buildRefreshIdTokenClaimFilter, handleRefreshTokenGrant } = await import("../../src/routes/auth-token-refresh"));
-  ({ hashToken } = await import("../../src/utils/security"));
+  ({ mintJwtAccessToken, resignIdTokenWithNewAtHash } = await import("../../src/modules/oauth/discovery/jwt"));
+  ({ buildCodeIdTokenClaimFilter, handleAuthorizationCodeGrant } = await import("../../src/modules/oauth/tokens/token-code"));
+  ({ buildRefreshIdTokenClaimFilter, handleRefreshTokenGrant } = await import("../../src/modules/oauth/tokens/token-refresh"));
+  ({ hashToken } = await import("../../src/security/validation/security"));
 });
 
 after(async () => {
-  const { closeDb } = await import("../../src/db/mongo");
+  const { closeDb } = await import("../../src/infrastructure/database/mongo");
   await closeDb();
   await suiteCtx?.cleanup();
 });

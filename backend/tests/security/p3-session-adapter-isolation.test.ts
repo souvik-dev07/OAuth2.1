@@ -54,8 +54,8 @@ describe("OAuth V2 P3a: Request-Local Session Adapter & Privilege Boundaries", (
       IDENTITY_LOOKUP_KEY_REF: "p3a-lookup-key-ref-0000000000002",
       IDENTITY_OTP_VERIFIER_KEY_REF: "p3a-otp-key-ref-0000000000000001",
     });
-    ({ closeDb, setTestDbOverride } = await import("../../src/db/mongo"));
-    authProvider = (await import("../../src/utils/auth")).authProvider;
+    ({ closeDb, setTestDbOverride } = await import("../../src/infrastructure/database/mongo"));
+    authProvider = (await import("../../src/infrastructure/better-auth/auth")).authProvider;
     app = (await import("../../src/app")).default;
     client = suite.client; db = client.db(suite.dbName); setTestDbOverride(db);
   });
@@ -100,7 +100,7 @@ describe("OAuth V2 P3a: Request-Local Session Adapter & Privilege Boundaries", (
       },
     });
 
-    const { dispatchRequestWithBrowserEntry } = await import("../../src/identity/session-adapter");
+    const { dispatchRequestWithBrowserEntry } = await import("../../src/modules/identity/sessions/session-adapter");
     const verifier = crypto.randomBytes(32).toString("base64url");
     const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
     const authUrl = `http://localhost:3000/api/auth/oauth2/authorize?client_id=p3-adapter-client&redirect_uri=${encodeURIComponent("http://localhost:5174/callback")}&response_type=code&scope=${encodeURIComponent("openid profile")}&state=p3stateA&code_challenge_method=S256&code_challenge=${challenge}`;
@@ -141,7 +141,7 @@ describe("OAuth V2 P3a: Request-Local Session Adapter & Privilege Boundaries", (
   });
 
   it("enforces __Host- cookie prefix in production and preserves admin & MFA boundaries", async () => {
-    const { buildBrowserProofCookieOptions, getBrowserSessionCookieName } = await import("../../src/identity/browser-session-registry");
+    const { buildBrowserProofCookieOptions, getBrowserSessionCookieName } = await import("../../src/modules/identity/sessions/browser-session-registry");
     assert.equal(getBrowserSessionCookieName(), "swyra-browser");
     process.env.NODE_ENV = "production";
     assert.equal(getBrowserSessionCookieName(), "__Host-swyra-browser");

@@ -18,7 +18,7 @@ const GATEWAY_SECRET = "g".repeat(32);
 process.env.INTERNAL_GATEWAY_SECRET = GATEWAY_SECRET;
 
 // 2. Import modules
-const { getDb, closeDb } = await import("../../src/db/mongo");
+const { getDb, closeDb } = await import("../../src/infrastructure/database/mongo");
 const { default: app } = await import("../../src/app");
 const {
   isSuperAdmin,
@@ -27,8 +27,8 @@ const {
   checkUserIsClientAdmin,
   requireConsumerAppAdmin,
 } = await import("../../src/middleware/admin-auth");
-const { resolveUserRoleForClient } = await import("../../src/routes/auth");
-const { syncAppAdminIdentity, removeAppAdminIdentity, selfHealAppAdmins } = await import("../../src/utils/admin-sync");
+const { resolveUserRoleForClient } = await import("../../src/modules/oauth/routes");
+const { syncAppAdminIdentity, removeAppAdminIdentity, selfHealAppAdmins } = await import("../../src/modules/admin/access/admin-sync");
 const { runIdentityMigration } = await import("../../scripts/migrate-identity-roles");
 
 async function run() {

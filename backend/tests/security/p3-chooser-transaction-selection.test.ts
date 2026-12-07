@@ -66,8 +66,8 @@ describe("OAuth V2 P3b: Account Selection, Atomic Sign-Out & Issuance Fences", (
       IDENTITY_LOOKUP_KEY_REF: "p3b-lookup-key-ref-0000000000002",
       IDENTITY_OTP_VERIFIER_KEY_REF: "p3b-otp-key-ref-0000000000000001",
     });
-    ({ closeDb, setTestDbOverride } = await import("../../src/db/mongo"));
-    authProvider = (await import("../../src/utils/auth")).authProvider;
+    ({ closeDb, setTestDbOverride } = await import("../../src/infrastructure/database/mongo"));
+    authProvider = (await import("../../src/infrastructure/better-auth/auth")).authProvider;
     app = (await import("../../src/app")).default;
     client = suite.client; db = client.db(suite.dbName); setTestDbOverride(db);
   });

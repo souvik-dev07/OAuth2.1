@@ -6,9 +6,9 @@
 
 ## Review Findings & Security Assessment
 
-1. **Claim Atomicity & Single Use** ([app-invitations.ts](../../backend/src/identity/app-invitations.ts)):
+1. **Claim Atomicity & Single Use** ([app-invitations.ts](../../backend/src/modules/identity/invitations/app-invitations.ts)):
    * `claimPrivateAppInvitation` atomically transitions `{ tokenDigest, status: "pending", expiresAt: { $gt: now }, targetEmail }` to `status: "claimed"` via `findOneAndUpdate`, guaranteeing at most one winner under concurrent claims (`200` vs `409`).
-2. **Role Boundaries & Separation** ([app-invitations.ts](../../backend/src/identity/app-invitations.ts), [admin-invitations.ts](../../backend/src/routes/admin-invitations.ts)):
+2. **Role Boundaries & Separation** ([app-invitations.ts](../../backend/src/modules/identity/invitations/app-invitations.ts), [admin-invitations.ts](../../backend/src/modules/admin/users/invitations.ts)):
    * `app-admin` inviters are restricted to `roleCeiling: "user"` on their assigned `scopedClientId`; attempting `app-admin` ceiling or another client fails closed (`403`).
    * `admin`/`super-admin` provisioning via invitations is blocked (`400 ERR_INVALID_ROLE_CEILING`), keeping super admin provisioning operator controlled.
    * Ordinary invitations only upsert `user_app_registrations` without elevating `user.role`; explicit `app-admin` invitations set `role: "app-admin"` and `scopedClientId`.

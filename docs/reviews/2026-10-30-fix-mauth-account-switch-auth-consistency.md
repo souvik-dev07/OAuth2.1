@@ -13,7 +13,7 @@ In this branch, you addressed administrator identity isolation and account switc
 - **Issue**: The cookie session fallback previously normalized accounts with `role: "super-admin"` by discarding any client scope string instead of failing closed.
 - **Resolution**: Updated the cookie role evaluation condition so `cookieSessionUser.role === "super-admin"` strictly requires `scopedClientId === null || scopedClientId === undefined`. Any super admin account carrying an unexpected scope string fails closed to standard user privileges.
 
-### Resolved: User provisioning role guard, `backend/src/routes/admin.ts`
+### Resolved: User provisioning role guard, `backend/src/modules/admin/routes.ts`
 - **Issue**: Standard users created with a client scope could acquire client administrator records in `user_app_registrations`.
 - **Resolution**: Added validation rejecting `scopedClientId` for standard users with error `ERR_USER_CANNOT_BE_SCOPED` (HTTP 400). Restricted client registration linking and `user_app_registrations` provisioning strictly to accounts where `explicitRole === "app-admin"`.
 

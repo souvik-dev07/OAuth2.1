@@ -1,8 +1,8 @@
 import { pathToFileURL } from "node:url";
 import { config } from "../config";
-import { closeDb, getDb } from "../db/mongo";
-import { reconcilePendingLedgerDeletions } from "../identity/deletion";
-import { processNextDeletionCleanupJob, type DeletionCleanupDeps } from "../identity/deletion-cleanup";
+import { closeDb, getDb } from "../infrastructure/database/mongo";
+import { reconcilePendingLedgerDeletions } from "../modules/identity/privacy/deletion";
+import { processNextDeletionCleanupJob, type DeletionCleanupDeps } from "../modules/identity/privacy/deletion-cleanup";
 
 export async function runDeletionReconcilePass(
   databaseArg?: any,

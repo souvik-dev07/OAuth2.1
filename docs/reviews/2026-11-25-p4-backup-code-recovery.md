@@ -6,9 +6,9 @@
 
 ## Review Findings & Security Assessment
 
-1. **Mandatory Transaction for Invitation Claims** ([app-invitations.ts](../../backend/src/identity/app-invitations.ts)):
+1. **Mandatory Transaction for Invitation Claims** ([app-invitations.ts](../../backend/src/modules/identity/invitations/app-invitations.ts)):
    * `claimPrivateAppInvitation` now fails closed with `503 ERR_TRANSACTION_REQUIRED` if `mongoClient.startSession` is unavailable, ensuring invite consumption and membership/app admin grant never commit partially.
-2. **Backup Code Consumption & Session Invalidation** ([identity-recovery.ts](../../backend/src/routes/identity-recovery.ts)):
+2. **Backup Code Consumption & Session Invalidation** ([identity-recovery.ts](../../backend/src/modules/authentication/recovery/recovery.ts)):
    * Rate limited per IP and normalized email (`429 ERR_RATE_LIMITED` after 5 attempts per 15 minutes).
    * Verifies password and consumes the single use backup code via Better Auth's TOTP engine (`verifyBackupCode` with `disableSession: true`), then atomically deletes all existing `session` and `twoFactor` records for the user, increments `tokenVersion`, sets `twoFactorEnabled: false`, and issues a restricted recovery session (`twoFactorVerified: false`, `mfaVerifiedAt: null`) inside `session.withTransaction`.
    * Concurrent submissions with the same backup code allow at most one winner (`200` vs `401`), old elevated sessions fail (`401`), and the recovery session is restricted to setup only routes (`403 ERR_MFA_ENROLLMENT_REQUIRED` on privileged actions) until fresh TOTP enrollment and verification complete, restoring the exact role and `scopedClientId`.

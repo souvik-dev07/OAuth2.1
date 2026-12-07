@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { createHash, randomBytes } from "node:crypto";
-import { dispatchSelectedEngineSession, type SelectedEngineSession } from "../../src/identity/selected-engine-session";
+import { dispatchSelectedEngineSession, type SelectedEngineSession } from "../../src/modules/identity/sessions/selected-engine-session";
 import { p0Fixture } from "../fixtures/p0-engine";
 
 const fixture = await p0Fixture();

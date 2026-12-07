@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { Hono } from "hono";
 import { ObjectId } from "mongodb";
-import { InMemoryAccountKeyProvider } from "../../src/identity/account-key-provider";
-import { prepareOwnerExport } from "../../src/identity/owner-export";
-import { MongoProfileCollection } from "../../src/identity/protected-profile-store";
+import { InMemoryAccountKeyProvider } from "../../src/modules/identity/accounts/account-key-provider";
+import { prepareOwnerExport } from "../../src/modules/identity/privacy/owner-export";
+import { MongoProfileCollection } from "../../src/modules/identity/profile/protected-profile-store";
 import { setupSuiteDatabase, type SuiteDatabaseContext } from "../fixtures/test-docker-mongo";
 import { isolateTestEnvironment } from "../fixtures/test-env-isolation";
 
@@ -25,26 +25,26 @@ describe("P6b Real MongoDB Replica-Set Integration", { timeout: 60_000 }, () => 
     process.env.IDENTITY_REGISTRATION_MODE = "verified";
 
     suiteCtx = await setupSuiteDatabase("p6b_real_mongo");
-    const mongoMod = await import("../../src/db/mongo");
+    const mongoMod = await import("../../src/infrastructure/database/mongo");
     db = await mongoMod.getDb();
     mongoClient = mongoMod.client;
   });
 
   after(async () => {
-    const { closeDb } = await import("../../src/db/mongo");
+    const { closeDb } = await import("../../src/infrastructure/database/mongo");
     await closeDb();
     await suiteCtx?.cleanup();
   });
 
   it("rolls back protected registration on outage, commits on retry, and preserves independent concurrent name/email updates in real Mongo", async () => {
     const { computeBrowserBindingHash, computeEmailLookup, digestToken, encryptContactEmail } = await import(
-      "../../src/identity/registration-crypto"
+      "../../src/modules/authentication/registration/registration-crypto"
     );
-    const { completeVerifiedRegistration } = await import("../../src/identity/registration-complete");
-    const { createOwnerProfileHandlers } = await import("../../src/routes/identity-owner-portal");
-    const { createEmailChangeHandlers } = await import("../../src/routes/identity-email-change");
-    const { createOAuthUserInfoHandler } = await import("../../src/routes/auth-userinfo");
-    const { getTestMailSinkMessages } = await import("../../src/identity/mail-service");
+    const { completeVerifiedRegistration } = await import("../../src/modules/authentication/registration/registration-complete");
+    const { createOwnerProfileHandlers } = await import("../../src/modules/identity/profile/owner-portal");
+    const { createEmailChangeHandlers } = await import("../../src/modules/authentication/recovery/email-change");
+    const { createOAuthUserInfoHandler } = await import("../../src/modules/oauth/tokens/userinfo");
+    const { getTestMailSinkMessages } = await import("../../src/infrastructure/mail/mail-service");
 
     const provider = new InMemoryAccountKeyProvider();
     const store = new MongoProfileCollection(db);

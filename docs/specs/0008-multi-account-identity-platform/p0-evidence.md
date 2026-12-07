@@ -15,9 +15,9 @@
 
 | Source | Behavior and P0 consequence |
 |---|---|
-| `backend/src/utils/auth.ts` | Better Auth credentials/admin/twoFactor/JWT/OAuth plugins. Mongo adapter explicitly has transaction false. User-create before hook supplies tokenVersion. Production engine stays unchanged. |
+| `backend/src/infrastructure/better-auth/auth.ts` | Better Auth credentials/admin/twoFactor/JWT/OAuth plugins. Mongo adapter explicitly has transaction false. User-create before hook supplies tokenVersion. Production engine stays unchanged. |
 | `backend/src/db/mongo.ts` | Shared Mongo client and proxy Db; background connection/test override. No external ClientSession propagation. P0 does not inject a global mutable session into this proxy. |
-| `backend/src/routes/auth.ts`, signup | Sanitizes input and checks client/private signup policy, then calls engine signup. Membership/audit writes follow engine success outside a shared transaction. Still legacy signup, not V2 proof-before-create. |
+| `backend/src/modules/oauth/routes.ts`, signup | Sanitizes input and checks client/private signup policy, then calls engine signup. Membership/audit writes follow engine success outside a shared transaction. Still legacy signup, not V2 proof-before-create. |
 | Same file, session/MFA | Engine login distinguishes challenge from completion. TOTP/backup completion derives session identity, marks MFA and conditions membership on validated OAuth context. Current login/authorize/consent read ambient sessions. |
 | Same file, authorize/consent/continue | Client/redirect/private checks surround engine delegation. current_client_id and oauth_transaction_id cookies remain browser-wide; consent/continue have ambient fallbacks. P0 does not bypass these interceptors. |
 | Same file, exchange/refresh | Client, eligibility, membership, scoped family and atomic tokenVersion issuance fences remain unchanged. |

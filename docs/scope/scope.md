@@ -55,11 +55,11 @@ No production V2 identity flow or data migration is complete through this update
 
 ### A. OAuth 2.1 protocol engine · existing
 Core authorization server implementing authorization code flow with PKCE S256, token minting, userinfo, revocation, introspection, and offline RS256 token verification.
-code in `backend/src/routes/auth.ts` and `backend/src/db/state.ts`
+code in `backend/src/modules/oauth/routes.ts` and `backend/src/db/state.ts`
 
 ### B. Multi tenant client registry · existing
 Client registration storage, public and confidential client profiles, cryptographic secret hashing, and application membership tracking.
-code in `backend/src/routes/admin.ts` and `backend/src/utils/security.ts`
+code in `backend/src/modules/admin/routes.ts` and `backend/src/utils/security.ts`
 
 ### C. Admin console interface · existing
 Management dashboard for OAuth clients, redirect URIs, application administrators, and operational metrics.
@@ -85,7 +85,7 @@ Separate global super admin status from per application consumer admin assignmen
 - [x] Test it: `/test admin identity decoupling and role scoping`
 - [x] Review it (fresh model): `/check review admin identity decoupling and role scoping`
 - [x] Document it: `/document admin identity decoupling and role scoping`
-[0001](../specs/0001-admin-identity-decoupling-and-role-scoping/index.md) · code in `backend/src/utils/admin-sync.ts`, `backend/src/routes/auth.ts`, `backend/src/middleware/admin-auth.ts`, `frontend/pages/admin/AdminLogin.tsx`
+[0001](../specs/0001-admin-identity-decoupling-and-role-scoping/index.md) · code in `backend/src/utils/admin-sync.ts`, `backend/src/modules/oauth/routes.ts`, `backend/src/middleware/admin-auth.ts`, `frontend/pages/admin/AdminLogin.tsx`
 
 ## Slice 2: Runtime resilience and key resolution
 
@@ -102,7 +102,7 @@ Harden MongoDB connection pooling across idle pauses, match JWKS signing keys by
 - [x] Test it: `/test runtime resilience and key resolution`
 - [x] Review it (fresh model): `/check review runtime resilience and key resolution`
 - [x] Document it: `/document runtime resilience and key resolution`
-[0002](../specs/0002-runtime-resilience-and-key-resolution/index.md) · code in `backend/src/db/mongo.ts`, `backend/src/middleware/admin-auth.ts`, `backend/src/routes/auth.ts`, `backend/src/db/state.ts`
+[0002](../specs/0002-runtime-resilience-and-key-resolution/index.md) · code in `backend/src/db/mongo.ts`, `backend/src/middleware/admin-auth.ts`, `backend/src/modules/oauth/routes.ts`, `backend/src/db/state.ts`
 
 ## Slice 3: Gateway secret persistence and deploy pipeline
 
@@ -150,7 +150,7 @@ Reduce application onboarding friction by automatically deriving allowed CORS or
 - [x] Test it: `/test application configuration simplification`
 - [x] Review it (fresh model): `/check review application configuration simplification`
 - [x] Document it: `/document application configuration simplification`
-[0005](../specs/0005-application-configuration-simplification/index.md) · code in `backend/src/utils/security.ts`, `backend/src/routes/admin.ts`, `frontend/pages/admin/RegisterAppModal.tsx`, `frontend/pages/admin/EditAppModal.tsx`, `backend/tests/unit/config-simplification.test.ts`
+[0005](../specs/0005-application-configuration-simplification/index.md) · code in `backend/src/utils/security.ts`, `backend/src/modules/admin/routes.ts`, `frontend/pages/admin/RegisterAppModal.tsx`, `frontend/pages/admin/EditAppModal.tsx`, `backend/tests/unit/config-simplification.test.ts`
 
 ## Slice 6: Local consumer E2E and resilience hardening
 
@@ -174,7 +174,7 @@ Harden token minting failure handling to fail closed with controlled 500 server_
 - [x] Test it: `/test local consumer E2E and resilience hardening`
 - [x] Review it: `/check review local consumer E2E and resilience hardening`
 - [x] Document it: `/document local consumer E2E and resilience hardening`
-[0002](../specs/0002-runtime-resilience-and-key-resolution/index.md) · code in `backend/src/routes/auth.ts`, `backend/src/db/state.ts`, `backend/tests/e2e/`, `backend/scripts/run-all-security.ts`, `test/next-app/`, `test/react-express-app/`
+[0002](../specs/0002-runtime-resilience-and-key-resolution/index.md) · code in `backend/src/modules/oauth/routes.ts`, `backend/src/db/state.ts`, `backend/tests/e2e/`, `backend/scripts/run-all-security.ts`, `test/next-app/`, `test/react-express-app/`
 
 ## Slice 7: Explicit administrator identities and portal isolation
 
@@ -192,7 +192,7 @@ Implement explicit mutually exclusive administrator identities and enforce MAuth
 - [ ] Test it: `/test explicit administrator identities and portal isolation`
 - [x] Review it (fresh model): `/check review explicit administrator identities and portal isolation`
 - [ ] Document it: `/document explicit administrator identities and portal isolation`
-[0007](../specs/0007-explicit-administrator-identities-and-portal-isolation/index.md) · code in `backend/src/middleware/admin-auth.ts`, `backend/src/routes/auth.ts`, `backend/src/utils/admin-sync.ts`, `backend/scripts/migrate-identity-roles.ts`, `frontend/components/AdminRoute.tsx`, `frontend/pages/admin/AdminLogin.tsx`
+[0007](../specs/0007-explicit-administrator-identities-and-portal-isolation/index.md) · code in `backend/src/middleware/admin-auth.ts`, `backend/src/modules/oauth/routes.ts`, `backend/src/utils/admin-sync.ts`, `backend/scripts/migrate-identity-roles.ts`, `frontend/components/AdminRoute.tsx`, `frontend/pages/admin/AdminLogin.tsx`
 
 ## Deferred
 Out of scope for the current remediation slice, kept so the plan stays honest.

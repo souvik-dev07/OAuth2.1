@@ -32,10 +32,10 @@ describe("P4 Verified Email Change (AC-11)", { timeout: 60_000 }, () => {
     origin = process.env.FRONTEND_URL;
 
     cleanupDb = await setupSuiteDatabase("p4_email_change");
-    const { getDb } = await import("../../src/db/mongo");
+    const { getDb } = await import("../../src/infrastructure/database/mongo");
     db = await getDb();
 
-    const mailMod = await import("../../src/identity/mail-service");
+    const mailMod = await import("../../src/infrastructure/mail/mail-service");
     getTestMailSinkMessages = mailMod.getTestMailSinkMessages;
     clearTestMailSink = mailMod.clearTestMailSink;
     clearTestMailSink();
@@ -103,7 +103,7 @@ describe("P4 Verified Email Change (AC-11)", { timeout: 60_000 }, () => {
       body: JSON.stringify({ email: emailA1, password: pass }),
     });
     assert.equal(inA.status, 200);
-    const { getBrowserSessionCookieName } = await import("../../src/identity/browser-session-registry");
+    const { getBrowserSessionCookieName } = await import("../../src/modules/identity/sessions/browser-session-registry");
     const cookieName = getBrowserSessionCookieName();
     const cookieA = extractCookie(inA, "better-auth.session_token");
     const proof = extractCookie(inA, cookieName);

@@ -6,11 +6,11 @@
 
 ## Review Findings Addressed Before Completion
 
-1. **Duplicate submit idempotency for suppressed emails** ([identity-registration.ts](../../backend/src/routes/identity-registration.ts)):
+1. **Duplicate submit idempotency for suppressed emails** ([identity-registration.ts](../../backend/src/modules/authentication/registration/registration.ts)):
    * Initially idempotency lookup checked only `mail_outbox`, omitting suppressed recipients that intentionally skip outbox writes. Moved idempotency key lookup to `registration_intents` so repeated clicks return the exact same generic `202` response regardless of suppression state.
-2. **Timeout retries under real HTTP transport** ([mail-service.ts](../../backend/src/identity/mail-service.ts)):
+2. **Timeout retries under real HTTP transport** ([mail-service.ts](../../backend/src/infrastructure/mail/mail-service.ts)):
    * Initially `canRetry` checked only `err.transient === true`, which missed standard Node `fetch` `TimeoutError`, `AbortError`, and network `TypeError` failures on the 5 second provider timeout. Updated `isTransient` so genuine timeouts and network failures execute up to 3 bounded retries reusing the single `idempotencyKey`.
-3. **Concurrent aggregate verification race & resend contact recovery** ([registration-budgets.ts](../../backend/src/identity/registration-budgets.ts), [registration-crypto.ts](../../backend/src/identity/registration-crypto.ts)):
+3. **Concurrent aggregate verification race & resend contact recovery** ([registration-budgets.ts](../../backend/src/modules/authentication/registration/registration-budgets.ts), [registration-crypto.ts](../../backend/src/modules/authentication/registration/registration-crypto.ts)):
    * Handled first write `E11000` race in non transactional aggregate verification counters cleanly via fallback atomic conditional `$inc`. Stored separate AEAD encrypted `encryptedEmail` on `registration_intents` (`intent-contact-aead-v1` info domain) so `/resend` works after outbox payload scrub and cleared it cleanly on inline expiry.
 
 ## Security & Reliability Assessment

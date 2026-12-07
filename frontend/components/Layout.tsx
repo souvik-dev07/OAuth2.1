@@ -1,7 +1,7 @@
 import React from 'react';
 import { useLocation } from 'react-router-dom';
-import { useOAuthParams } from '../hooks/useOAuthParams';
-import { InvalidRequest } from '../components/InvalidRequest';
+import { useOAuthParams } from '@/hooks/useOAuthParams';
+import { InvalidRequest } from '@/components/InvalidRequest';
 import { ThemeToggle } from './ThemeToggle';
 import { BrandMark } from './BrandMark';
 import { Toaster } from '@/components/ui/sonner';

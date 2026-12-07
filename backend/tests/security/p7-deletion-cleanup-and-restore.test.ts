@@ -18,21 +18,21 @@ describe("P7.3 Deletion Cleanup & P7.4 Quarantine Restore Replay", { timeout: 60
     process.env.NODE_ENV = "test";
     process.env.INTERNAL_GATEWAY_SECRET = process.env.INTERNAL_GATEWAY_SECRET || "g".repeat(32);
     suiteCtx = await setupSuiteDatabase("p7_deletion_cleanup");
-    const { getDb } = await import("../../src/db/mongo");
+    const { getDb } = await import("../../src/infrastructure/database/mongo");
     db = await getDb();
   });
 
   after(async () => {
-    const { closeDb } = await import("../../src/db/mongo");
+    const { closeDb } = await import("../../src/infrastructure/database/mongo");
     await closeDb();
     await suiteCtx?.cleanup();
   });
 
   it("transitions deleting -> key_destruction_pending -> purged, destroys keys, and prevents snapshot resurrection", async () => {
-    const { InMemoryAccountKeyProvider } = await import("../../src/identity/account-key-provider");
-    const { acceptOwnerDeletion } = await import("../../src/identity/deletion");
-    const { processNextDeletionCleanupJob, restoreSnapshotInQuarantine } = await import("../../src/identity/deletion-cleanup");
-    const { MongoProfileCollection, writeProtectedProfile } = await import("../../src/identity/protected-profile-store");
+    const { InMemoryAccountKeyProvider } = await import("../../src/modules/identity/accounts/account-key-provider");
+    const { acceptOwnerDeletion } = await import("../../src/modules/identity/privacy/deletion");
+    const { processNextDeletionCleanupJob, restoreSnapshotInQuarantine } = await import("../../src/modules/identity/privacy/deletion-cleanup");
+    const { MongoProfileCollection, writeProtectedProfile } = await import("../../src/modules/identity/profile/protected-profile-store");
     const provider = new InMemoryAccountKeyProvider();
     const profileStore = new MongoProfileCollection(db);
 

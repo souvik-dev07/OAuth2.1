@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Hono } from "hono";
 import { ObjectId } from "mongodb";
-import { InMemoryAccountKeyProvider } from "../../src/identity/account-key-provider";
-import { InMemoryProfileCollection, writeProtectedProfile } from "../../src/identity/protected-profile-store";
+import { InMemoryAccountKeyProvider } from "../../src/modules/identity/accounts/account-key-provider";
+import { InMemoryProfileCollection, writeProtectedProfile } from "../../src/modules/identity/profile/protected-profile-store";
 
 process.env.NODE_ENV = process.env.NODE_ENV || "test";
 process.env.MONGO_URI = process.env.MONGO_URI || "mongodb://127.0.0.1:27017/local_di_unused";
@@ -14,7 +14,7 @@ process.env.GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || "test-goo
 process.env.FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5174";
 process.env.INTERNAL_GATEWAY_SECRET = process.env.INTERNAL_GATEWAY_SECRET || "g".repeat(32);
 
-const { createOAuthUserInfoHandler } = await import("../../src/routes/auth-userinfo");
+const { createOAuthUserInfoHandler } = await import("../../src/modules/oauth/tokens/userinfo");
 
 function makeUserInfoDb(userDoc: any, scopeStr: string) {
   return {

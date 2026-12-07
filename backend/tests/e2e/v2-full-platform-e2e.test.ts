@@ -371,7 +371,7 @@ try {
 } finally {
   for (const c of consumers) await c.close().catch(() => {});
   if (harness) await harness.cleanup();
-  const { closeDb } = await import("../../src/db/mongo");
+  const { closeDb } = await import("../../src/infrastructure/database/mongo");
   await closeDb().catch(() => {});
   await suite.cleanup();
 }

@@ -21,9 +21,9 @@ process.env.APP_ADMIN_TOTP_KEY = process.env.APP_ADMIN_TOTP_KEY || "c".repeat(32
 process.env.INTERNAL_GATEWAY_SECRET = process.env.INTERNAL_GATEWAY_SECRET || "test_adversarial_gateway_secret_32_characters";
 
 const { default: app } = await import("../../src/app");
-const { getDb } = await import("../../src/db/mongo");
-const { authProvider } = await import("../../src/utils/auth");
-const { registerTokenFamily, verifyAndRotateTokenFamily } = await import("../../src/db/state");
+const { getDb } = await import("../../src/infrastructure/database/mongo");
+const { authProvider } = await import("../../src/infrastructure/better-auth/auth");
+const { registerTokenFamily, verifyAndRotateTokenFamily } = await import("../../src/infrastructure/database/state");
 
 console.log("================================================================");
 console.log("  SWYRA AUTH -- CROSS-CLIENT REFRESH TOKEN ISOLATION MATRIX");

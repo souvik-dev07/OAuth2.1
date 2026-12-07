@@ -6,7 +6,7 @@
 
 ## Review Findings & Security Assessment
 
-1. **Key Derivation & Pre Auth Enforcement** ([rate-limit.ts](../../backend/src/middleware/rate-limit.ts), [identity-recovery.ts](../../backend/src/routes/identity-recovery.ts)):
+1. **Key Derivation & Pre Auth Enforcement** ([rate-limit.ts](../../backend/src/middleware/rate-limit.ts), [identity-recovery.ts](../../backend/src/modules/authentication/recovery/recovery.ts)):
    * Added `keyFn` to `createRateLimiter` so `recoveryAccountRateLimit` keys on `digestToken(email.trim().toLowerCase())` (`limit: 5` per 15 minutes) while `recoveryIpRateLimit` keys on `getTrustedClientIp(c)` (`limit: 10` per 15 minutes).
    * Both middlewares execute before `handleBackupCodeRecovery`, enforcing quotas prior to password verification including for unknown accounts.
 2. **Shared Counters & Outage Behavior**:

@@ -72,10 +72,10 @@ describe("P4 Backup-Code Recovery & Role Restoration", () => {
       GOOGLE_CLIENT_SECRET: "test-google-secret", INTERNAL_GATEWAY_SECRET: gatewaySecret,
       TRUSTED_PROXY_CIDRS: "10.0.0.0/8,172.16.0.0/12,127.0.0.1/32",
     });
-    const mongoMod = await import("../../src/db/mongo");
+    const mongoMod = await import("../../src/infrastructure/database/mongo");
     closeDb = mongoMod.closeDb;
     setTestDbOverride = mongoMod.setTestDbOverride;
-    authProvider = (await import("../../src/utils/auth")).authProvider;
+    authProvider = (await import("../../src/infrastructure/better-auth/auth")).authProvider;
     app = (await import("../../src/app")).default;
     db = suite.client.db(suite.dbName);
     setTestDbOverride(db);
@@ -182,7 +182,7 @@ describe("P4 Backup-Code Recovery & Role Restoration", () => {
   });
 
   it("fails closed when rate-limit store is unavailable", async () => {
-    const { __simulateRateLimitStoreFailure } = await import("../../src/db/rate-limits");
+    const { __simulateRateLimitStoreFailure } = await import("../../src/security/abuse/rate-limits");
     __simulateRateLimitStoreFailure(true);
     try {
       const outageRes = await app.request("/api/identity/recovery/backup-code", {
@@ -197,7 +197,7 @@ describe("P4 Backup-Code Recovery & Role Restoration", () => {
   });
 
   it("preserves backup code on failed commit and restores platform admin after fresh TOTP", async () => {
-    const { setRecoveryCommitHookForTesting } = await import("../../src/routes/identity-recovery");
+    const { setRecoveryCommitHookForTesting } = await import("../../src/modules/authentication/recovery/recovery");
     const email = `rec_sup_${crypto.randomBytes(4).toString("hex")}@example.com`;
     const { backupCodes } = await seedEnrolledAdmin(email, "admin");
 

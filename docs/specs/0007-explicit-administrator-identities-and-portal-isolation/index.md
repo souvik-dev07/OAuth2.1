@@ -45,9 +45,9 @@ Adopt Option 1: Explicit Mutually Exclusive Roles with Authoritative User ID Key
 ## Build plan
 
 - [ ] 1. Define domain role types and update `isSuperAdmin`, `isAppAdmin`, and `checkUserIsClientAdmin` with request ID tracking and structured error codes in `backend/src/middleware/admin-auth.ts`.
-- [ ] 2. Update `resolveUserRoleForClient` and consumer access checks in `backend/src/routes/auth.ts` to deny super-admin consumer admin grants and require authoritative user ID keys.
-- [ ] 3. Configure Better Auth admin plugin access controls in `backend/src/utils/auth.ts` to recognize `super-admin` and deny platform privileges to `app-admin`.
-- [ ] 4. Reconcile provisioning and identity lifecycle paths in `backend/src/utils/admin-sync.ts`, `backend/src/routes/admin.ts`, and `backend/scripts/create-admin.ts`.
+- [ ] 2. Update `resolveUserRoleForClient` and consumer access checks in `backend/src/modules/oauth/routes.ts` to deny super-admin consumer admin grants and require authoritative user ID keys.
+- [ ] 3. Configure Better Auth admin plugin access controls in `backend/src/infrastructure/better-auth/auth.ts` to recognize `super-admin` and deny platform privileges to `app-admin`.
+- [ ] 4. Reconcile provisioning and identity lifecycle paths in `backend/src/utils/admin-sync.ts`, `backend/src/modules/admin/routes.ts`, and `backend/scripts/create-admin.ts`.
 - [ ] 5. Implement read only audit and apply migration in `backend/scripts/migrate-identity-roles.ts`.
 - [ ] 6. Align frontend console guards and session handling in `frontend/components/AdminRoute.tsx`, `frontend/pages/admin/AdminLogin.tsx`, and `frontend/pages/admin/AdminTwoFactor.tsx`.
 - [ ] 7. Update documentation in all canonical docs (`SECURITY.md`, `ARCHITECTURE.md`, `INTEGRATION.md`, `CONFIGURATION.md`, `TROUBLESHOOTING.md`, `DEPLOYMENT.md`).

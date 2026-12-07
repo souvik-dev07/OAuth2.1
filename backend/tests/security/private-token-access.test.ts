@@ -116,7 +116,7 @@ describe("Private Token Access and UserInfo Client Binding Suite", () => {
     const { symmetricEncrypt } = await import("better-auth/crypto");
     const enc = await symmetricEncrypt({ key: process.env.BETTER_AUTH_SECRET!, data: JSON.stringify(privJwk) });
 
-    const mongoModule = await import("../../src/db/mongo");
+    const mongoModule = await import("../../src/infrastructure/database/mongo");
     closeDb = mongoModule.closeDb;
     setTestDbOverride = mongoModule.setTestDbOverride;
     app = (await import("../../src/app")).default;

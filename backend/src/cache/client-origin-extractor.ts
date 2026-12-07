@@ -1,7 +1,7 @@
 import {
   normalizeOrigin,
   deriveAllowedOriginsFromRedirectUris,
-} from "../utils/security";
+} from "../security/validation/security";
 
 /**
  * Extracts all unique normalized web origins from an OAuth client document

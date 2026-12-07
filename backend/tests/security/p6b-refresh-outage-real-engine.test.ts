@@ -4,8 +4,8 @@ import { after, before, describe, it } from "node:test";
 import { Hono } from "hono";
 import { decodeProtectedHeader, jwtVerify } from "jose";
 import { ObjectId } from "mongodb";
-import { InMemoryAccountKeyProvider } from "../../src/identity/account-key-provider";
-import { MongoProfileCollection, writeProtectedProfile } from "../../src/identity/protected-profile-store";
+import { InMemoryAccountKeyProvider } from "../../src/modules/identity/accounts/account-key-provider";
+import { MongoProfileCollection, writeProtectedProfile } from "../../src/modules/identity/profile/protected-profile-store";
 import { setupSuiteDatabase } from "../fixtures/test-docker-mongo";
 import { isolateTestEnvironment } from "../fixtures/test-env-isolation";
 
@@ -41,18 +41,18 @@ describe("P6b Real-Engine Retryable Refresh on Transient Protected-Profile Outag
       OPEN_APP_MEMBERSHIP_BYPASS_ENABLED: "true",
     });
 
-    const { getDb } = await import("../../src/db/mongo");
+    const { getDb } = await import("../../src/infrastructure/database/mongo");
     db = await getDb();
-    ({ authProvider } = await import("../../src/utils/auth"));
+    ({ authProvider } = await import("../../src/infrastructure/better-auth/auth"));
     ({ getIdpPublicKey } = await import("../../src/middleware/admin-auth"));
-    ({ hashToken } = await import("../../src/utils/security"));
-    const authTokenMod = await import("../../src/routes/auth-token");
+    ({ hashToken } = await import("../../src/security/validation/security"));
+    const authTokenMod = await import("../../src/modules/oauth/tokens/token");
     createOAuthTokenHandler = (authTokenMod as any).createOAuthTokenHandler;
     ({ default: app } = await import("../../src/app"));
   });
 
   after(async () => {
-    const { closeDb } = await import("../../src/db/mongo");
+    const { closeDb } = await import("../../src/infrastructure/database/mongo");
     await closeDb();
     await suite?.cleanup();
   });

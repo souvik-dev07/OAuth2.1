@@ -70,9 +70,9 @@ describe("OAuth V2 P3a: Browser Session Registry Coexistence, Capacity & Isolati
       IDENTITY_MAIL_TRANSPORT: "test_sink",
       IDENTITY_GLOBAL_MAIL_DAILY_BUDGET: "500",
     });
-    ({ closeDb, setTestDbOverride } = await import("../../src/db/mongo"));
-    ({ getTestMailSinkMessages, clearTestMailSink } = await import("../../src/identity/mail-service"));
-    authProvider = (await import("../../src/utils/auth")).authProvider;
+    ({ closeDb, setTestDbOverride } = await import("../../src/infrastructure/database/mongo"));
+    ({ getTestMailSinkMessages, clearTestMailSink } = await import("../../src/infrastructure/mail/mail-service"));
+    authProvider = (await import("../../src/infrastructure/better-auth/auth")).authProvider;
     app = (await import("../../src/app")).default;
     client = suite.client; db = client.db(suite.dbName); setTestDbOverride(db);
   });
@@ -173,7 +173,7 @@ describe("OAuth V2 P3a: Browser Session Registry Coexistence, Capacity & Isolati
     assert.equal(listAfterExp.accounts.find((x: any) => x.entryId === entryB.entryId)?.status, "active");
 
     // Sign out A explicitly -> deletes A's session, removes/retires A cleanly, leaves B's session alive
-    const { resolveVerifiedBrowserEntry } = await import("../../src/identity/session-adapter");
+    const { resolveVerifiedBrowserEntry } = await import("../../src/modules/identity/sessions/session-adapter");
     const signOutA = await app.request("/api/identity/accounts/sign-out", {
       method: "POST", headers: hdrs({ Cookie: bc2 }), body: JSON.stringify({ entryId: entryA.entryId }),
     });

@@ -88,12 +88,12 @@ describe("P4 Verified Private-App Invitations", () => {
       GOOGLE_CLIENT_SECRET: "test-google-secret", INTERNAL_GATEWAY_SECRET: gatewaySecret,
       TRUSTED_PROXY_CIDRS: "10.0.0.0/8,172.16.0.0/12,127.0.0.1/32",
     });
-    const mongoMod = await import("../../src/db/mongo");
+    const mongoMod = await import("../../src/infrastructure/database/mongo");
     closeDb = mongoMod.closeDb;
     setTestDbOverride = mongoMod.setTestDbOverride;
-    authProvider = (await import("../../src/utils/auth")).authProvider;
+    authProvider = (await import("../../src/infrastructure/better-auth/auth")).authProvider;
     app = (await import("../../src/app")).default;
-    const invMod = await import("../../src/identity/app-invitations");
+    const invMod = await import("../../src/modules/identity/invitations/app-invitations");
     getLocalInviteMailSink = invMod.getLocalInviteMailSink;
     clearLocalInviteMailSink = invMod.clearLocalInviteMailSink;
     db = suite.client.db(suite.dbName);
@@ -238,7 +238,7 @@ describe("P4 Verified Private-App Invitations", () => {
 
   it("rolls back failed grant so invite stays retryable, preserves privileged roles, and requires TOTP for app-admin access", async () => {
     clearLocalInviteMailSink();
-    const { claimPrivateAppInvitation } = await import("../../src/identity/app-invitations");
+    const { claimPrivateAppInvitation } = await import("../../src/modules/identity/invitations/app-invitations");
     const superEmail = `sup3_${crypto.randomBytes(4).toString("hex")}@example.com`;
     const userEmail = `rb_${crypto.randomBytes(4).toString("hex")}@example.com`;
     await seedUser(superEmail, "admin");

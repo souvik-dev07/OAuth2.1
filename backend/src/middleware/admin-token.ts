@@ -1,6 +1,6 @@
 import { decodeProtectedHeader, jwtVerify } from "jose";
 import { config } from "../config";
-import { getDb } from "../db/mongo";
+import { getDb } from "../infrastructure/database/mongo";
 import { ObjectId } from "mongodb";
 import { getIdpPublicKey } from "./admin-keys";
 import { isSuperAdmin } from "./admin-roles";

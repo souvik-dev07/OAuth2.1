@@ -1,7 +1,7 @@
 import { MongoClient } from "mongodb";
-import { signOutBrowserEntry } from "../../src/identity/browser-session-registry";
-import { bindOAuthTransactionSelection } from "../../src/db/oauth-transactions";
-import { setTestDbOverride } from "../../src/db/mongo";
+import { signOutBrowserEntry } from "../../src/modules/identity/sessions/browser-session-registry";
+import { bindOAuthTransactionSelection } from "../../src/modules/oauth/authorization/oauth-transactions";
+import { setTestDbOverride } from "../../src/infrastructure/database/mongo";
 
 async function main() {
   const [, , action, argsJson] = process.argv;

@@ -3,10 +3,10 @@ import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import crypto from "node:crypto";
 
-import admin from "./routes/admin";
-import auth from "./routes/auth";
-import identity from "./routes/identity";
-import appAdminAuth from "./routes/app-admin-auth";
+import admin from "./modules/admin/routes";
+import auth from "./modules/oauth/routes";
+import identity from "./modules/identity/routes";
+import appAdminAuth from "./modules/authentication/credentials/app-admin-auth";
 import { dynamicCors } from "./middleware/cors";
 import { requireAdmin } from "./middleware/admin-auth";
 import { authRateLimit } from "./middleware/rate-limit";

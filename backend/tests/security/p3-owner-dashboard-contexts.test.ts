@@ -60,12 +60,12 @@ describe("P3 Owner Dashboard Contexts", () => {
       GOOGLE_CLIENT_SECRET: "test-google-secret", INTERNAL_GATEWAY_SECRET: gatewaySecret,
       TRUSTED_PROXY_CIDRS: "10.0.0.0/8,172.16.0.0/12,127.0.0.1/32",
     });
-    const mongoMod = await import("../../src/db/mongo");
+    const mongoMod = await import("../../src/infrastructure/database/mongo");
     closeDb = mongoMod.closeDb;
     setTestDbOverride = mongoMod.setTestDbOverride;
-    authProvider = (await import("../../src/utils/auth")).authProvider;
+    authProvider = (await import("../../src/infrastructure/better-auth/auth")).authProvider;
     app = (await import("../../src/app")).default;
-    findActiveBrowserSet = (await import("../../src/identity/browser-session-registry")).findActiveBrowserSet;
+    findActiveBrowserSet = (await import("../../src/modules/identity/sessions/browser-session-registry")).findActiveBrowserSet;
     db = suite.client.db(suite.dbName);
     setTestDbOverride(db);
   });

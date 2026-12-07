@@ -320,7 +320,7 @@ The runtime enforcement in Slice P1b governs eight distinct OAuth and OIDC proto
 
 ### 4.5 Client authentication rules, engine support, and refresh rotation (Slice P1b)
 
-The identity provider integrates `@better-auth/oauth-provider` v1.6.10 and `@better-auth/core` 1.7.1 within a Hono application architecture. The installed engine manages base client and token collection schemas and core protocol primitives. Custom runtime wrappers in `backend/src/routes/auth-token*.ts`, `backend/src/routes/auth-authorize.ts`, and `backend/src/routes/auth-consent.ts` intercept protocol flows to enforce independent client dimensions, strict PKCE validation, tenant membership verification, and ownership fenced CAS refresh rotation.
+The identity provider integrates `@better-auth/oauth-provider` v1.6.10 and `@better-auth/core` 1.7.1 within a Hono application architecture. The installed engine manages base client and token collection schemas and core protocol primitives. Custom runtime wrappers in `backend/src/routes/auth-token*.ts`, `backend/src/modules/oauth/authorization/authorize.ts`, and `backend/src/modules/oauth/consent/consent.ts` intercept protocol flows to enforce independent client dimensions, strict PKCE validation, tenant membership verification, and ownership fenced CAS refresh rotation.
 
 #### Supported client authentication methods
 1. `none`:
@@ -377,12 +377,12 @@ The migration to open access removes ambient writes to collection `user_app_regi
 
 | Source File and Location | Operation | Legacy Behavior (`BYPASS=false`) | Modern Behavior (`BYPASS=true`) | Security Invariants |
 |---|---|---|---|---|
-| `backend/src/routes/auth-sign-in.ts:243` | Password login (`POST /sign-in/email`) | If client is public, inserts row into `user_app_registrations` | If client `accessPolicy === "open"`, skips write; if private, never writes ambient row | Zero ambient writes for open clients; private apps require explicit prior assignment |
+| `backend/src/modules/authentication/credentials/sign-in.ts:243` | Password login (`POST /sign-in/email`) | If client is public, inserts row into `user_app_registrations` | If client `accessPolicy === "open"`, skips write; if private, never writes ambient row | Zero ambient writes for open clients; private apps require explicit prior assignment |
 | `backend/src/routes/auth-sign-up.ts:142` | Email signup (`POST /sign-up/email`) | If client is public, upserts row into `user_app_registrations` | If client `accessPolicy === "open"`, skips write; if private, never writes ambient row | Zero ambient writes for open clients; private apps require explicit prior assignment |
 | `backend/src/routes/auth-interceptors.ts:207` | Social login callbacks | If client is public, upserts row into `user_app_registrations` | If client `accessPolicy === "open"`, skips write; if private, never writes ambient row | Identity federation preserves open access without ambient registration rows |
 | `backend/src/routes/auth-two-factor-context.ts:150` | 2FA continuation (`completeTwoFactorAuth`) | Upserts row into `user_app_registrations` | If client `accessPolicy === "open"`, skips write; if private, never writes ambient row | Multi factor continuation respects client access policy dimensions |
-| `backend/src/routes/auth-authorize.ts:232` | Authorization request (`GET /authorize`) | Checks `isPublic`; writes fallback registration if public | If `accessPolicy === "open"`, skips write; if private, verifies `checkUserHasAppAccess` | Super admin exclusion unconditionally enforced; private tenant access strictly gated |
-| `backend/src/routes/auth-consent.ts:127` | Consent decision (`POST /consent`) | Writes registration row on consent acceptance | If `accessPolicy === "open"`, skips write; if private, verifies active membership | Consent records user approval without creating durable database registration rows |
+| `backend/src/modules/oauth/authorization/authorize.ts:232` | Authorization request (`GET /authorize`) | Checks `isPublic`; writes fallback registration if public | If `accessPolicy === "open"`, skips write; if private, verifies `checkUserHasAppAccess` | Super admin exclusion unconditionally enforced; private tenant access strictly gated |
+| `backend/src/modules/oauth/consent/consent.ts:127` | Consent decision (`POST /consent`) | Writes registration row on consent acceptance | If `accessPolicy === "open"`, skips write; if private, verifies active membership | Consent records user approval without creating durable database registration rows |
 
 #### Concurrency safe membership boundaries across HTTP lifecycles
 * Browser authorization (`GET /api/auth/oauth2/authorize` and `POST /consent`) and backchannel token code exchange (`POST /api/auth/oauth2/token`) execute across independent HTTP requests and separate database connections.
@@ -458,8 +458,8 @@ Rather than relying on unconditional binary rollback assumptions, compatibility 
 
 ### Preservation of administrative trust boundaries
 
-- **Client listing protection:** The route `GET /api/admin/clients` in `backend/src/routes/admin.ts:92` strictly requires `requireSuperAdmin` middleware. App admins cannot view or list all platform OAuth clients.
-- **Policy modification protection:** In `PATCH /api/admin/clients/:id` (`backend/src/routes/admin-client-detail.ts:62-76`), modifying `clientType`, `accessPolicy`, `isDev`, or `isPublic` strictly requires verified super admin authority (`isSuperAdmin(sessionUser)`). App admins modifying client display details are stripped of policy fields.
+- **Client listing protection:** The route `GET /api/admin/clients` in `backend/src/modules/admin/routes.ts:92` strictly requires `requireSuperAdmin` middleware. App admins cannot view or list all platform OAuth clients.
+- **Policy modification protection:** In `PATCH /api/admin/clients/:id` (`backend/src/modules/admin/clients/client-detail.ts:62-76`), modifying `clientType`, `accessPolicy`, `isDev`, or `isPublic` strictly requires verified super admin authority (`isSuperAdmin(sessionUser)`). App admins modifying client display details are stripped of policy fields.
 - **Super admin private application exclusion:**
   - Platform super admins manage the identity provider and hold no ambient access to consumer application tenant data.
   - In `checkUserHasAppAccess` (`backend/src/utils/app-access.ts:83-87`), if `user.role === "super-admin"`, access is denied (`return false`) unconditionally for consumer applications, even if a row exists in `user_app_registrations` or `app_admins`. Platform super admins must never access private consumer tenant applications.
@@ -587,16 +587,16 @@ Slice P1b represents the smallest cohesive backend implementation slice to activ
 #### 1. Affected files and responsibilities
 - `backend/src/config/schema.ts` and `backend/src/config/index.ts`: Add `OPEN_APP_MEMBERSHIP_BYPASS_ENABLED` boolean flag defaulting to `false` (under 300 lines).
 - `backend/src/utils/client-resolver.ts`: Integrate `resolveClientPolicy` into canonical client resolution. Enforce strict boolean `isDev` parsing and native loopback ephemeral port rules per RFC 8252 (under 300 lines).
-- `backend/src/routes/auth-authorize.ts`: Enforce open versus private access policy. Gate ambient membership writes using `OPEN_APP_MEMBERSHIP_BYPASS_ENABLED`. Enforce mandatory PKCE S256 for all authorization code clients (both public and confidential). Enforce unconditional super admin exclusion from private tenant apps (under 300 lines).
-- `backend/src/routes/auth-consent.ts`: Gate membership writes on consent approval. Enforce private tenant membership verification and super admin exclusion (under 300 lines).
-- `backend/src/routes/auth-token-auth.ts`: Enforce client authentication rules in token handler. Reject client secrets presented by public clients. Verify secrets for confidential clients. Verify asymmetric assertions for `private_key_jwt` (under 300 lines).
-- `backend/src/routes/auth-token-code.ts`: Enforce mandatory PKCE `code_verifier` for all authorization code clients (both public and confidential) on authorization code exchange (under 300 lines).
-- `backend/src/routes/auth-token-refresh.ts`: Enforce verifier free client bound refresh rotation for public clients. Preserve atomic CAS lease claim with `leaseOwner` and single use replay cascade revocation (under 300 lines).
-- `backend/src/routes/auth-sign-in.ts`: Skip ambient `user_app_registrations` write for open applications when bypass is enabled (under 300 lines).
+- `backend/src/modules/oauth/authorization/authorize.ts`: Enforce open versus private access policy. Gate ambient membership writes using `OPEN_APP_MEMBERSHIP_BYPASS_ENABLED`. Enforce mandatory PKCE S256 for all authorization code clients (both public and confidential). Enforce unconditional super admin exclusion from private tenant apps (under 300 lines).
+- `backend/src/modules/oauth/consent/consent.ts`: Gate membership writes on consent approval. Enforce private tenant membership verification and super admin exclusion (under 300 lines).
+- `backend/src/modules/oauth/tokens/token-auth.ts`: Enforce client authentication rules in token handler. Reject client secrets presented by public clients. Verify secrets for confidential clients. Verify asymmetric assertions for `private_key_jwt` (under 300 lines).
+- `backend/src/modules/oauth/tokens/token-code.ts`: Enforce mandatory PKCE `code_verifier` for all authorization code clients (both public and confidential) on authorization code exchange (under 300 lines).
+- `backend/src/modules/oauth/tokens/token-refresh.ts`: Enforce verifier free client bound refresh rotation for public clients. Preserve atomic CAS lease claim with `leaseOwner` and single use replay cascade revocation (under 300 lines).
+- `backend/src/modules/authentication/credentials/sign-in.ts`: Skip ambient `user_app_registrations` write for open applications when bypass is enabled (under 300 lines).
 - `backend/src/routes/auth-sign-up.ts`: Skip ambient `user_app_registrations` write for open applications when bypass is enabled (under 300 lines).
 - `backend/src/routes/auth-interceptors.ts`: Skip ambient `user_app_registrations` write on social login callbacks for open applications when bypass is enabled (under 300 lines).
 - `backend/src/routes/auth-two-factor-context.ts`: Skip ambient `user_app_registrations` write on 2FA continuation for open applications when bypass is enabled (under 300 lines).
-- `backend/src/routes/admin-client-detail.ts`: Restrict policy field modifications (`clientType`, `accessPolicy`, `isDev`) strictly to verified super admins (under 300 lines).
+- `backend/src/modules/admin/clients/client-detail.ts`: Restrict policy field modifications (`clientType`, `accessPolicy`, `isDev`) strictly to verified super admins (under 300 lines).
 - `backend/tests/security/client-policy-enforcement.test.ts`: Focused security integration test suite verifying all runtime enforcement invariants and consumer integration recipes (under 300 lines).
 
 #### 2. Acceptance criteria mapping

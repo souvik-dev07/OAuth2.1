@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { resolveClientPolicy } from "../../src/identity/client-policy";
+import { resolveClientPolicy } from "../../src/security/policies/client-policy";
 
 describe("OAuth V2 P1a: Authentication Method Classification & Regressions", () => {
   it("flags private_key_jwt with missing jwks and jwks_uri as ambiguous, not public", () => {

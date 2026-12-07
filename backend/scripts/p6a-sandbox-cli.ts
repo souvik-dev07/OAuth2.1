@@ -4,7 +4,7 @@ import {
   runP6aSandboxStart,
   runP6aSandboxResume,
   type P6aAwsClients,
-} from "../src/identity/p6a-sandbox-runner";
+} from "../src/modules/identity/accounts/p6a-sandbox-runner";
 
 interface OfflineBackingStore {
   keys: Record<string, { keyId: string; arn: string; state: "Enabled" | "Disabled" | "PendingDeletion"; tags: Record<string, string> }>;

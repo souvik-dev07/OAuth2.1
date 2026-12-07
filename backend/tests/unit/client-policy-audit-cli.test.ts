@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { MongoClient, Db } from "mongodb";
-import { auditClientPolicies } from "../../src/identity/client-policy";
+import { auditClientPolicies } from "../../src/security/policies/client-policy";
 import { runClientPolicyAudit } from "../../scripts/audit-client-policies";
 import { startSharedMongo, getBaseAdminUri } from "../fixtures/test-docker-mongo";
 

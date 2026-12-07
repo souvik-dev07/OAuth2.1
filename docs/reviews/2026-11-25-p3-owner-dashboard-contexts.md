@@ -6,7 +6,7 @@
 
 ## Review Findings & Security Assessment
 
-1. **Browser, Session, and Purpose Binding** ([owner-contexts.ts](../../backend/src/identity/owner-contexts.ts), [identity-contexts.ts](../../backend/src/routes/identity-contexts.ts)):
+1. **Browser, Session, and Purpose Binding** ([owner-contexts.ts](../../backend/src/modules/identity/contexts/owner-contexts.ts), [identity-contexts.ts](../../backend/src/modules/identity/contexts/contexts.ts)):
    * `POST /api/identity/contexts` requires CSRF protection, validates the browser proof cookie and `entryId` via `resolveVerifiedBrowserEntry`, and issues a 15 minute opaque handle stored only as a digest in `identity_contexts` with `expiresAt` capped by the parent engine session's `expiresAt`.
    * Only `purpose: "owner_dashboard"` is permitted; wrong purpose requests fail closed with `400 ERR_INVALID_PURPOSE` on issuance or `403 ERR_WRONG_CONTEXT_PURPOSE` on resolution.
    * Every `X-Identity-Context` request revalidates the browser proof cookie, `setId` ownership, active entry status, engine session, and principal match (`userId` and `sessionId`).
