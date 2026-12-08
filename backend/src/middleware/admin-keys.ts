@@ -42,25 +42,29 @@ export async function getIdpPublicKeyWithAlg(
   let jwksRecord: any = null;
   let matchedRequestedKid = false;
 
-  if (kid) {
+  // Reject unknown/invalid kid: NEVER fall back to latest key when a specific kid was supplied.
+  if (kid !== undefined) {
+    const trimmedKid = typeof kid === "string" ? kid.trim() : "";
+    if (!trimmedKid) {
+      return null;
+    }
     jwksRecord = await database.collection("jwks").findOne({
       $or: [
-        { kid: kid },
-        { id: kid },
-        ...(ObjectId.isValid(kid) ? [{ _id: new ObjectId(kid) }] : []),
+        { kid: trimmedKid },
+        { id: trimmedKid },
+        ...(ObjectId.isValid(trimmedKid) ? [{ _id: new ObjectId(trimmedKid) }] : []),
       ],
     });
     if (!jwksRecord) {
       jwksRecord = await database.collection("jwks_pqc").findOne({
-        $or: [{ kid: kid }, { id: kid }],
+        $or: [{ kid: trimmedKid }, { id: trimmedKid }],
       });
     }
-    if (jwksRecord) {
-      matchedRequestedKid = true;
+    if (!jwksRecord) {
+      return null;
     }
-  }
-
-  if (!jwksRecord) {
+    matchedRequestedKid = true;
+  } else {
     jwksRecord = await database.collection("jwks").findOne({}, { sort: { createdAt: -1 } });
   }
 

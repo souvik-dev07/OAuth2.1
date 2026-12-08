@@ -22,6 +22,22 @@ interface CachedSigningKey {
 }
 
 const signingKeyCache = new Map<SupportedSigningAlgorithm, CachedSigningKey>();
+const ensuredActiveIndexes = new Set<string>();
+
+async function ensureActiveKeyIndex(database: any, collectionName: string): Promise<void> {
+    if (ensuredActiveIndexes.has(collectionName)) return;
+    try {
+        await database.collection(collectionName).createIndex(
+            { alg: 1 },
+            { unique: true, partialFilterExpression: { active: true }, name: `uniq_active_alg_${collectionName}` }
+        );
+        ensuredActiveIndexes.add(collectionName);
+    } catch (err: any) {
+        if (err?.code === 85 || err?.code === 86 || err?.codeName === "IndexOptionsConflict") {
+            ensuredActiveIndexes.add(collectionName);
+        }
+    }
+}
 
 export async function resolveUserRoleForClient(
     database: any,
@@ -32,8 +48,6 @@ export async function resolveUserRoleForClient(
         return { role: "user", scopedClientId: null };
     }
 
-    // 1. Global Super Admin: MAuth platform dashboard only.
-    // USER-REQUIRED POLICY: Super admins must NEVER receive consumer app-admin privileges or enter consumer admin portals using their platform identity.
     if (isSuperAdmin(userDoc)) {
         return { role: "user", scopedClientId: null };
     }
@@ -42,7 +56,6 @@ export async function resolveUserRoleForClient(
         return { role: "user", scopedClientId: null };
     }
 
-    // 2. Application Administrator: verify explicit assignment for this target clientId
     const userIdStr = (userDoc.id || userDoc._id)?.toString();
     if (userIdStr && database) {
         const isClientAdmin = await checkUserIsClientAdmin(database, userDoc, userIdStr, clientId);
@@ -51,88 +64,158 @@ export async function resolveUserRoleForClient(
         }
     }
 
-    // 3. Default to role: "user" with scopedClientId null
     return { role: "user", scopedClientId: null };
+}
+
+async function buildEncryptedKeyDoc(
+    alg: SupportedSigningAlgorithm,
+    active: boolean
+): Promise<{ doc: Record<string, any>; privateKey: any; kid: string } | null> {
+    const { publicKey, privateKey } = await generateKeyPair(alg, { extractable: true });
+    const publicJwk: any = await exportJWK(publicKey);
+    const privateJwk: any = await exportJWK(privateKey);
+    const kid = alg === "RS256"
+        ? `idp-key-${crypto.randomUUID()}`
+        : `idp-pqc-${alg.toLowerCase()}-${crypto.randomUUID()}`;
+    publicJwk.kid = kid;
+    publicJwk.alg = alg;
+    publicJwk.use = "sig";
+    privateJwk.kid = kid;
+    privateJwk.alg = alg;
+    privateJwk.use = "sig";
+
+    const isPqc = alg !== "RS256";
+    let storedV2: string | undefined;
+    let storedLegacyCompatible: string = JSON.stringify(privateJwk);
+    let keyFormat: "v2-aead" | "unencrypted" = "unencrypted";
+
+    if (config.auth.secret) {
+        const encV2 = sealSigningPrivateKeyV2(privateJwk, {
+            kid,
+            alg,
+            secret: config.auth.secret,
+        });
+        storedV2 = JSON.stringify(encV2);
+        keyFormat = "v2-aead";
+
+        if (!isPqc) {
+            const legacyEnc = await symmetricEncrypt({
+                key: config.auth.secret,
+                data: JSON.stringify(privateJwk),
+            });
+            storedLegacyCompatible = JSON.stringify(legacyEnc);
+        }
+    } else if (config.env === "production") {
+        console.error("[getIdpSigningKey] Critical: AUTH_SECRET is required in production to encrypt signing keys");
+        return null;
+    }
+
+    const now = new Date();
+    const doc: Record<string, any> = {
+        _id: kid as any,
+        id: kid,
+        kid,
+        alg,
+        active,
+        keyFormat,
+        publicKey: JSON.stringify(publicJwk),
+        privateKey: isPqc && storedV2 ? storedV2 : storedLegacyCompatible,
+        ...(storedV2 ? { privateKeyV2: storedV2 } : {}),
+        createdAt: now,
+        updatedAt: now,
+    };
+
+    return { doc, privateKey, kid };
 }
 
 async function generateAndStoreFreshKeypair(
     database: any,
     alg: SupportedSigningAlgorithm = "RS256"
 ): Promise<{ privateKey: any; kid: string; alg: SupportedSigningAlgorithm } | null> {
+    const isPqc = alg !== "RS256";
+    const collectionName = isPqc ? "jwks_pqc" : "jwks";
     try {
-        const { publicKey, privateKey } = await generateKeyPair(alg, { extractable: true });
-        const publicJwk: any = await exportJWK(publicKey);
-        const privateJwk: any = await exportJWK(privateKey);
-        const kid = alg === "RS256"
-            ? `idp-key-${crypto.randomUUID()}`
-            : `idp-pqc-${alg.toLowerCase()}-${crypto.randomUUID()}`;
-        publicJwk.kid = kid;
-        publicJwk.alg = alg;
-        publicJwk.use = "sig";
-        privateJwk.kid = kid;
-        privateJwk.alg = alg;
-        privateJwk.use = "sig";
+        await ensureActiveKeyIndex(database, collectionName);
+        const built = await buildEncryptedKeyDoc(alg, true);
+        if (!built) return null;
 
-        const isPqc = alg !== "RS256";
-        const collectionName = isPqc ? "jwks_pqc" : "jwks";
-
-        let storedV2: string | undefined;
-        let storedLegacyCompatible: string = JSON.stringify(privateJwk);
-        let keyFormat: "v2-aead" | "unencrypted" = "unencrypted";
-
-        if (config.auth.secret) {
-            try {
-                const encV2 = sealSigningPrivateKeyV2(privateJwk, {
-                    kid,
-                    alg,
-                    secret: config.auth.secret,
-                });
-                storedV2 = JSON.stringify(encV2);
-                keyFormat = "v2-aead";
-
-                if (!isPqc) {
-                    // Keep Better Auth's symmetricEncrypt format in `privateKey` so Better Auth's
-                    // internal jwt/oauthProvider plugin continues to decrypt RS256 keys seamlessly.
-                    const legacyEnc = await symmetricEncrypt({
-                        key: config.auth.secret,
-                        data: JSON.stringify(privateJwk),
+        try {
+            await database.collection(collectionName).insertOne(built.doc);
+            console.log(`[getIdpSigningKey] Provisioned active ${alg} keypair (kid: ${built.kid})`);
+            signingKeyCache.set(alg, {
+                privateKey: built.privateKey,
+                kid: built.kid,
+                alg,
+                fetchedAt: Date.now(),
+            });
+            return { privateKey: built.privateKey, kid: built.kid, alg };
+        } catch (insertErr: any) {
+            // Concurrent cold environment won the active key slot: read and use the winner's key
+            if (insertErr?.code === 11000) {
+                const winner = await database.collection(collectionName).findOne(
+                    { alg, active: true },
+                    { sort: { createdAt: -1 } }
+                );
+                if (winner) {
+                    const winnerKid = winner.kid || winner._id?.toString();
+                    const unwrapped = await unwrapSigningPrivateKey(winner.privateKeyV2 ?? winner.privateKey, {
+                        kid: winnerKid,
+                        alg,
+                        secret: config.auth.secret,
+                        allowLegacyRaw: config.env !== "production",
                     });
-                    storedLegacyCompatible = JSON.stringify(legacyEnc);
+                    const imported = await importJWK(unwrapped.jwk as any, alg);
+                    signingKeyCache.set(alg, { privateKey: imported, kid: winnerKid, alg, fetchedAt: Date.now() });
+                    return { privateKey: imported, kid: winnerKid, alg };
                 }
-            } catch (encryptErr) {
-                console.error("[getIdpSigningKey] Critical: Failed to encrypt fresh private key at rest:", encryptErr);
-                return null;
             }
+            throw insertErr;
         }
-
-        const newDoc: Record<string, any> = {
-            _id: kid as any,
-            id: kid,
-            kid,
-            alg,
-            keyFormat,
-            publicKey: JSON.stringify(publicJwk),
-            privateKey: isPqc && storedV2 ? storedV2 : storedLegacyCompatible,
-            ...(storedV2 ? { privateKeyV2: storedV2 } : {}),
-            createdAt: new Date(),
-            updatedAt: new Date(),
-        };
-
-        await database.collection(collectionName).insertOne(newDoc);
-        console.log(`[getIdpSigningKey] Self-healed: generated and stored fresh ${alg} keypair (kid: ${kid})`);
-
-        const entry: CachedSigningKey = {
-            privateKey,
-            kid,
-            alg,
-            fetchedAt: Date.now(),
-        };
-        signingKeyCache.set(alg, entry);
-        return { privateKey, kid, alg };
     } catch (healErr) {
-        console.error(`[getIdpSigningKey] Catastrophic failure self-healing ${alg} keypair:`, healErr);
+        console.error(`[getIdpSigningKey] Failed to provision ${alg} keypair:`, healErr);
         return null;
     }
+}
+
+/**
+ * Atomically rotates the active signing key for `alg`, preserving all previous
+ * public keys in `jwks` / `jwks_pqc` for outstanding tokens.
+ */
+export async function rotateIdpSigningKey(
+    database: any,
+    alg: SupportedSigningAlgorithm = "RS256"
+): Promise<{ kid: string; alg: SupportedSigningAlgorithm } | null> {
+    const isPqc = alg !== "RS256";
+    const collectionName = isPqc ? "jwks_pqc" : "jwks";
+    await ensureActiveKeyIndex(database, collectionName);
+
+    const built = await buildEncryptedKeyDoc(alg, false);
+    if (!built) return null;
+
+    // 1. Insert new key as inactive first so its public key is durable before activation
+    await database.collection(collectionName).insertOne(built.doc);
+
+    // 2. Atomically deactivate prior active keys (preserving publicKey) and activate new key
+    const now = new Date();
+    const filterPrev = isPqc
+        ? { alg, active: true, _id: { $ne: built.doc._id } }
+        : { $or: [{ alg: "RS256" }, { alg: { $exists: false } }], active: true, _id: { $ne: built.doc._id } };
+
+    await database.collection(collectionName).updateMany(filterPrev, {
+        $set: { active: false, retiredAt: now, updatedAt: now },
+    });
+    await database.collection(collectionName).updateOne(
+        { _id: built.doc._id },
+        { $set: { active: true, activatedAt: now, updatedAt: now } }
+    );
+
+    signingKeyCache.set(alg, {
+        privateKey: built.privateKey,
+        kid: built.kid,
+        alg,
+        fetchedAt: Date.now(),
+    });
+    return { kid: built.kid, alg };
 }
 
 let signingKeyOverrideForTesting: (() => Promise<{ privateKey: any; kid: string; alg?: SupportedSigningAlgorithm } | null>) | null = null;
@@ -208,6 +291,7 @@ export async function revokeUserTokensDurable(database: any, userId: string, rev
 
 export function clearSigningKeyCacheForTesting(): void {
     signingKeyCache.clear();
+    ensuredActiveIndexes.clear();
     signingKeyOverrideForTesting = null;
 }
 
@@ -229,13 +313,24 @@ export async function getIdpSigningKey(
     const database = await getDb();
     const isPqc = alg !== "RS256";
     const collectionName = isPqc ? "jwks_pqc" : "jwks";
-    const filter = isPqc
-        ? { privateKey: { $exists: true }, alg }
-        : { privateKey: { $exists: true }, $or: [{ alg: "RS256" }, { alg: { $exists: false } }] };
+    const algFilter = isPqc
+        ? { alg }
+        : { $or: [{ alg: "RS256" }, { alg: { $exists: false } }] };
 
-    const jwksRecord = await database.collection(collectionName).findOne(filter, { sort: { createdAt: -1 } });
+    // Prefer explicitly active key, then fall back to most recent legacy key (where active is unset)
+    let jwksRecord = await database.collection(collectionName).findOne(
+        { ...algFilter, active: true, $or: [{ privateKey: { $exists: true } }, { privateKeyV2: { $exists: true } }] },
+        { sort: { createdAt: -1 } }
+    );
+    if (!jwksRecord) {
+        jwksRecord = await database.collection(collectionName).findOne(
+            { ...algFilter, active: { $ne: false }, $or: [{ privateKey: { $exists: true } }, { privateKeyV2: { $exists: true } }] },
+            { sort: { createdAt: -1 } }
+        );
+    }
+
     if (!jwksRecord || (!jwksRecord.privateKey && !jwksRecord.privateKeyV2)) {
-        console.warn(`[getIdpSigningKey] No valid ${alg} signing key found in database. Self-healing with fresh keypair...`);
+        console.warn(`[getIdpSigningKey] No ${alg} signing key found in database. Provisioning active keypair...`);
         return generateAndStoreFreshKeypair(database, alg);
     }
 
@@ -251,8 +346,7 @@ export async function getIdpSigningKey(
             allowLegacyRaw: config.env !== "production",
         });
 
-        // Transparently migrate legacy keys by storing privateKeyV2 (v2-aead) while
-        // preserving Better Auth's `privateKey` on `jwks` for RS256 compatibility.
+        // Non-destructively upgrade legacy keys by adding privateKeyV2 (v2-aead)
         if ((unwrapped.needsMigration || !jwksRecord.privateKeyV2) && config.auth.secret) {
             try {
                 const upgradedEnvelope = sealSigningPrivateKeyV2(unwrapped.jwk, {
@@ -288,10 +382,9 @@ export async function getIdpSigningKey(
         });
         return { privateKey: importedPrivateKey, kid, alg: recordAlg };
     } catch (err) {
-        console.warn(`[getIdpSigningKey] Existing ${alg} signing key is unreadable or corrupted. Self-healing with fresh keypair...`, err);
-        if (jwksRecord && jwksRecord._id) {
-            await database.collection(collectionName).deleteOne({ _id: jwksRecord._id }).catch(() => {});
-        }
-        return generateAndStoreFreshKeypair(database, alg);
+        // P0 Gap 3: NEVER delete or destructively self-heal existing keys on decryption, import,
+        // configuration, or provider failures. Preserve the record and fail closed.
+        console.error(`[getIdpSigningKey] Signing key ${kid} (${recordAlg}) failed decryption or import; preserving record and failing closed:`, err instanceof Error ? err.message : err);
+        return null;
     }
 }

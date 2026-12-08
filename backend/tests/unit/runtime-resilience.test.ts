@@ -95,18 +95,18 @@ async function runTests() {
       createdAt: new Date(),
     });
 
-    // Call real getIdpSigningKey() — must self-heal
-    const healedSigningKey = await getIdpSigningKey();
-    assert.ok(healedSigningKey, "getIdpSigningKey must return a valid signing key after self-healing");
-    assert.ok(healedSigningKey.privateKey, "Healed signing key must contain privateKey");
-    assert.ok(healedSigningKey.kid, "Healed signing key must contain kid");
-    assert.notEqual(healedSigningKey.kid, "corrupted-test-key", "Healed key kid must be a freshly generated key");
+    // Call real getIdpSigningKey() — must fail closed WITHOUT deleting the corrupted key
+    const failedCorruptKey = await getIdpSigningKey();
+    assert.equal(failedCorruptKey, null, "getIdpSigningKey must fail closed (return null) on corrupted key without destructive self-healing");
 
-    // Verify that the corrupted document was purged from jwks
-    const corruptedDoc = await db.collection("jwks").findOne({ kid: "corrupted-test-key" });
-    assert.equal(corruptedDoc, null, "Corrupted key record must be purged from database on self-healing");
+    // Verify that the corrupted document was PRESERVED in jwks (non-destructive)
+    const preservedCorruptDoc = await db.collection("jwks").findOne({ kid: "corrupted-test-key" });
+    assert.ok(preservedCorruptDoc, "Corrupted key record must be preserved in database (no destructive deletion)");
 
-    // Verify that mintJwtAccessToken succeeds with the healed key
+    // Provision a clean key after removing the test fixture, then verify mintJwtAccessToken succeeds
+    await db.collection("jwks").deleteOne({ kid: "corrupted-test-key" });
+    clearSigningKeyCacheForTesting();
+
     await db.collection("user").insertOne({
       id: "user-heal-test",
       email: "heal@test.local",
@@ -119,7 +119,7 @@ async function runTests() {
       clientId: "client-heal-test",
       expiresInSeconds: 900,
     });
-    assert.ok(mintedJwt, "mintJwtAccessToken must mint a valid token using healed key");
+    assert.ok(mintedJwt, "mintJwtAccessToken must mint a valid token when clean key is provisioned");
 
     // Verify failed recovery: if getIdpSigningKey fails completely (e.g. key generation returns null),
     // mintJwtAccessToken must return null
@@ -281,9 +281,9 @@ async function runTests() {
       "Verifying Token 1 with rotated Key 2 must fail cryptographically"
     );
 
-    // 4. Fallback to latest key when unknown kid is provided
-    const fallbackKey = await getIdpPublicKey("completely-unknown-kid");
-    assert.ok(fallbackKey, "Must fall back to latest key when unknown kid is provided");
+    // 4. Reject unknown kid without falling back to latest key (P0 Gap 4)
+    const unknownKey = await getIdpPublicKey("completely-unknown-kid");
+    assert.equal(unknownKey, null, "Must reject unknown kid without falling back to latest key");
 
     // 5. Verify bounded public key cache (max 50 entries)
     for (let i = 0; i < 55; i++) {

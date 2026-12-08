@@ -10,6 +10,7 @@ import {
     type ProtectedTokenClaimDeps,
     type TokenGrantDeps,
 } from "../discovery/jwt";
+import { isSupportedSigningAlgorithm, type SupportedSigningAlgorithm } from "../../../security/crypto/signing-key-envelope";
 import { AccountKeyAccessError } from "../../identity/accounts/account-key-provider";
 import { resolveAuthorizedProtectedUserInfoClaims } from "../../identity/profile/protected-profile-store";
 
@@ -254,6 +255,21 @@ export async function handleRefreshTokenGrant(
 
                     const currentFamilyId = rotationResult.familyId || existingFamily?.familyId;
 
+                    const rawClientAlg = clientDoc?.signingAlg;
+                    if (rawClientAlg !== undefined && rawClientAlg !== null && !isSupportedSigningAlgorithm(rawClientAlg)) {
+                        await purgeTokensOnMintFailure(database, tokenData, null);
+                        if (rotationResult.familyId) {
+                            await database.collection("oauth_token_families").updateOne(
+                                { familyId: rotationResult.familyId, activeTokenHash: newHash },
+                                { $set: { status: "revoked", revokedAt: new Date(), rotating: false } }
+                            ).catch(() => {});
+                        }
+                        return c.json({ error: "invalid_client", error_description: "Unsupported client signing algorithm" }, 400);
+                    }
+                    const clientSigningAlg: SupportedSigningAlgorithm = isSupportedSigningAlgorithm(rawClientAlg)
+                        ? rawClientAlg
+                        : "RS256";
+
                     const refreshScopes = tokenData.scope || (Array.isArray(claimResult.existingFamily?.scopes) && claimResult.existingFamily.scopes.length > 0 ? claimResult.existingFamily.scopes : "openid");
                     let jwtAt: string | null = null;
                     let resignedIdToken = tokenData.id_token;
@@ -267,13 +283,15 @@ export async function handleRefreshTokenGrant(
                             tokenIssuedAtSec: preRefreshIssuedAtSec,
                             tokenVersion: expectedRefreshTokenVersion,
                             familyId: currentFamilyId || undefined,
+                            signingAlg: clientSigningAlg,
                         }, requestDeps);
                         if (jwtAt && tokenData.id_token) {
                             resignedIdToken = await resignIdTokenWithNewAtHash(
                                 tokenData.id_token,
                                 jwtAt,
                                 buildRefreshIdTokenClaimFilter(refreshScopes, userDoc, requestDeps),
-                                requestDeps.getSigningKey
+                                requestDeps.getSigningKey,
+                                clientSigningAlg
                             );
                         }
                     } catch (mintErr) {
@@ -286,11 +304,17 @@ export async function handleRefreshTokenGrant(
                         }
                         const mapped = mapProtectedTokenError(c, mintErr);
                         if (mapped) return mapped;
-                        throw mintErr;
+                        return c.json(
+                            {
+                                error: "server_error",
+                                error_description: "Signing key unavailable for token issuance",
+                            },
+                            500
+                        );
                     }
 
                     if (!jwtAt) {
-                        console.error("[TOKEN_MINTING] Failed to mint RS256 access token in refresh_token flow; failing closed without opaque fallback");
+                        console.error("[TOKEN_MINTING] Failed to mint access token in refresh_token flow; failing closed");
                         await purgeTokensOnMintFailure(database, tokenData, null);
                         if (rotationResult.familyId) {
                             await database.collection("oauth_token_families").updateOne(
@@ -301,7 +325,7 @@ export async function handleRefreshTokenGrant(
                         return c.json(
                             {
                                 error: "server_error",
-                                error_description: "Failed to mint RS256 access token",
+                                error_description: "Failed to mint signed access token",
                             },
                             500
                         );

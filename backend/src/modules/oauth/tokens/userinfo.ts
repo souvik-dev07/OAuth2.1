@@ -3,7 +3,8 @@ import { decodeProtectedHeader, jwtVerify, decodeJwt } from "jose";
 import { authProvider } from "../../../infrastructure/better-auth/auth";
 import { getDb } from "../../../infrastructure/database/mongo";
 import { config } from "../../../config";
-import { getIdpPublicKey } from "../../../middleware/admin-auth";
+import { getIdpPublicKeyWithAlg } from "../../../middleware/admin-keys";
+import { isSupportedSigningAlgorithm } from "../../../security/crypto/signing-key-envelope";
 import { checkAccountEligibilityWithLedger } from "../../../security/policies/account-eligibility";
 import { hashToken, resolveOAuthClient, checkPrivateAppTokenAccess } from "../../../security/validation/security";
 import { resolveUserRoleForClient } from "../discovery/keys";
@@ -52,18 +53,27 @@ async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Respon
 
         let res = await (deps.authHandler ?? ((req: Request) => authProvider.handler(req)))(c.req.raw);
 
-        // Fallback for RS256 JWT access tokens if Better Auth expects opaque tokens
+        // Fallback for signed JWT access tokens if Better Auth expects opaque tokens
         if (res.status !== 200 && bearerToken && bearerToken.includes(".")) {
             try {
                 let kid: string | undefined;
+                let headerAlg: string | undefined;
                 try {
                     const header = decodeProtectedHeader(bearerToken);
                     kid = header.kid;
+                    headerAlg = header.alg;
                 } catch {}
-                const publicKey = await getIdpPublicKey(kid);
-                if (publicKey) {
-                    const { payload } = await jwtVerify(bearerToken, publicKey, {
-                        algorithms: ["RS256"],
+                if (!kid) {
+                    return c.json(
+                        { error: "invalid_token", error_description: "Token header is missing required kid" },
+                        401,
+                        { "WWW-Authenticate": 'Bearer error="invalid_token", error_description="Token header is missing required kid"' }
+                    );
+                }
+                const resolvedKey = await getIdpPublicKeyWithAlg(kid);
+                if (resolvedKey && (!headerAlg || headerAlg === resolvedKey.alg)) {
+                    const { payload } = await jwtVerify(bearerToken, resolvedKey.key, {
+                        algorithms: [resolvedKey.alg],
                         issuer: config.auth.baseURL,
                     });
                     if (payload && payload.sub) {
@@ -117,6 +127,16 @@ async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Respon
                             return c.json(
                                 { error: "invalid_client", error_description: "Target client is disabled, ambiguous, or not found" },
                                 401
+                            );
+                        }
+                        const expectedClientAlg = isSupportedSigningAlgorithm(clientDoc.signingAlg)
+                            ? clientDoc.signingAlg
+                            : "RS256";
+                        if (resolvedKey.alg !== expectedClientAlg) {
+                            return c.json(
+                                { error: "invalid_token", error_description: "Token signing algorithm does not match client policy" },
+                                401,
+                                { "WWW-Authenticate": 'Bearer error="invalid_token", error_description="Token signing algorithm mismatch"' }
                             );
                         }
 

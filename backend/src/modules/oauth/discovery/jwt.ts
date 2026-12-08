@@ -81,21 +81,29 @@ export async function mintJwtAccessToken(params: {
 }, deps: MintJwtDeps = {}): Promise<string | null> {
     try {
         const database = await (deps.getDb ?? getDb)();
-        let targetAlg: SupportedSigningAlgorithm = isSupportedSigningAlgorithm(params.signingAlg)
-            ? params.signingAlg
-            : "RS256";
-        if (!params.signingAlg && params.clientId && database) {
+        let targetAlg: SupportedSigningAlgorithm = "RS256";
+        if (params.signingAlg !== undefined) {
+            if (!isSupportedSigningAlgorithm(params.signingAlg)) {
+                console.error(`[MINT_JWT_ACCESS_TOKEN] Unsupported signing algorithm: ${params.signingAlg}`);
+                return null;
+            }
+            targetAlg = params.signingAlg;
+        } else if (params.clientId && database) {
             const clientDoc = await database.collection("oauthClient").findOne(
                 { clientId: params.clientId },
                 { projection: { signingAlg: 1 } }
-            ).catch(() => null);
-            if (isSupportedSigningAlgorithm(clientDoc?.signingAlg)) {
+            );
+            if (clientDoc?.signingAlg !== undefined && clientDoc.signingAlg !== null) {
+                if (!isSupportedSigningAlgorithm(clientDoc.signingAlg)) {
+                    console.error(`[MINT_JWT_ACCESS_TOKEN] Unsupported client signingAlg for ${params.clientId}`);
+                    return null;
+                }
                 targetAlg = clientDoc.signingAlg;
             }
         }
 
         const signingKey = await (deps.getSigningKey ?? getIdpSigningKey)(targetAlg);
-        if (!signingKey) return null;
+        if (!signingKey || signingKey.alg !== targetAlg) return null;
         const orConditions: any[] = [{ id: params.userId }];
         if (ObjectId.isValid(params.userId) && String(params.userId).length === 24) {
             orConditions.push({ _id: new ObjectId(params.userId) });
@@ -195,35 +203,35 @@ export async function resignIdTokenWithNewAtHash(
     idToken: string,
     newAccessToken: string,
     claimFilter?: (payload: Record<string, any>) => Record<string, any> | Promise<Record<string, any>>,
-    getSigningKeyFn: typeof getIdpSigningKey = getIdpSigningKey
+    getSigningKeyFn: typeof getIdpSigningKey = getIdpSigningKey,
+    signingAlg: SupportedSigningAlgorithm = "RS256"
 ): Promise<string> {
-    if (!idToken || typeof idToken !== "string") return idToken;
-    const parts = idToken.split(".");
-    if (parts.length !== 3) return idToken;
-    try {
-        let idPayload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf-8"));
-        if (claimFilter) {
-            idPayload = await claimFilter(idPayload);
-        }
-        if (idPayload.at_hash) {
-            const newAtHash = crypto
-                .createHash("sha256")
-                .update(newAccessToken)
-                .digest()
-                .subarray(0, 16)
-                .toString("base64url");
-            idPayload.at_hash = newAtHash;
-        }
-        const signingKey = await getSigningKeyFn();
-        if (!signingKey) return idToken;
-        return await new SignJWT(idPayload)
-            .setProtectedHeader({ alg: signingKey.alg ?? "RS256", kid: signingKey.kid })
-            .sign(signingKey.privateKey);
-    } catch (e) {
-        if (e instanceof AccountKeyAccessError || e instanceof ProtectedFieldError) {
-            throw e;
-        }
-        console.error("[ID_TOKEN_RE_SIGN] Error updating at_hash:", e);
-        return idToken;
+    if (!idToken || typeof idToken !== "string") {
+        throw new Error("Invalid ID token provided for re-signing");
     }
+    const parts = idToken.split(".");
+    if (parts.length !== 3) {
+        throw new Error("Malformed ID token structure");
+    }
+    let idPayload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf-8"));
+    if (claimFilter) {
+        idPayload = await claimFilter(idPayload);
+    }
+    if (idPayload.at_hash) {
+        const newAtHash = crypto
+            .createHash("sha256")
+            .update(newAccessToken)
+            .digest()
+            .subarray(0, 16)
+            .toString("base64url");
+        idPayload.at_hash = newAtHash;
+    }
+    const targetAlg: SupportedSigningAlgorithm = isSupportedSigningAlgorithm(signingAlg) ? signingAlg : "RS256";
+    const signingKey = await getSigningKeyFn(targetAlg);
+    if (!signingKey || (signingKey.alg && signingKey.alg !== targetAlg)) {
+        throw new Error(`Signing key unavailable for algorithm ${targetAlg}`);
+    }
+    return await new SignJWT(idPayload)
+        .setProtectedHeader({ alg: targetAlg, kid: signingKey.kid })
+        .sign(signingKey.privateKey);
 }

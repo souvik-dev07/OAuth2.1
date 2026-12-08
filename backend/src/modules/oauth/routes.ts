@@ -15,7 +15,7 @@ import {
     handleAdminRevocationRoute,
     handleSocialCallback,
 } from "./authorization/interceptors";
-import { handleGetJwks } from "./discovery/jwks";
+import { handleGetJwks, handleGetOpenIdConfiguration } from "./discovery/jwks";
 import { handleVerifyTotp, handleVerifyBackupCode } from "../authentication/mfa/two-factor";
 
 export const auth = new Hono();
@@ -99,9 +99,11 @@ for (const routePath of adminRevocationRoutes) {
 auth.all("/callback/:provider", handleSocialCallback);
 auth.all("/oauth2/callback/:provider", handleSocialCallback);
 
-// 9. Standard OIDC JWKS Aliases (RFC 7517 / RFC 8414)
+// 9. Standard OIDC Discovery & JWKS Aliases (RFC 7517 / RFC 8414)
 auth.get("/jwks.json", handleGetJwks);
 auth.get("/jwks", handleGetJwks);
+auth.get("/openid-configuration", handleGetOpenIdConfiguration);
+auth.get("/oauth-authorization-server", handleGetOpenIdConfiguration);
 
 // 10. Validated Two-Factor Verification & Telemetry
 auth.post("/two-factor/verify-totp", handleVerifyTotp);

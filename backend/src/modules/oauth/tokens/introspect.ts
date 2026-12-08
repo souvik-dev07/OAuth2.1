@@ -3,7 +3,8 @@ import { decodeProtectedHeader, jwtVerify } from "jose";
 import { authProvider } from "../../../infrastructure/better-auth/auth";
 import { getDb } from "../../../infrastructure/database/mongo";
 import { config } from "../../../config";
-import { getIdpPublicKey } from "../../../middleware/admin-auth";
+import { getIdpPublicKeyWithAlg } from "../../../middleware/admin-keys";
+import { isSupportedSigningAlgorithm } from "../../../security/crypto/signing-key-envelope";
 import { checkAccountEligibilityWithLedger } from "../../../security/policies/account-eligibility";
 import { resolveOAuthClient, checkPrivateAppTokenAccess } from "../../../security/validation/security";
 import { resolveUserRoleForClient } from "../discovery/keys";
@@ -151,18 +152,23 @@ export async function handleOAuthIntrospect(c: any): Promise<Response> {
             }
 
             let kid: string | undefined;
+            let headerAlg: string | undefined;
             try {
                 const header = decodeProtectedHeader(token);
                 kid = header.kid;
+                headerAlg = header.alg;
             } catch {}
-            const publicKey = await getIdpPublicKey(kid);
-            if (!publicKey) {
+            if (!kid) {
+                return c.json({ active: false }, 200);
+            }
+            const resolvedKey = await getIdpPublicKeyWithAlg(kid);
+            if (!resolvedKey || (headerAlg && headerAlg !== resolvedKey.alg)) {
                 return c.json({ active: false }, 200);
             }
 
             try {
-                const { payload } = await jwtVerify(token, publicKey, {
-                    algorithms: ["RS256"],
+                const { payload } = await jwtVerify(token, resolvedKey.key, {
+                    algorithms: [resolvedKey.alg],
                     issuer: config.auth.baseURL,
                 });
 
@@ -178,9 +184,15 @@ export async function handleOAuthIntrospect(c: any): Promise<Response> {
                     return c.json({ active: false }, 200);
                 }
 
-                // Check client validity
+                // Check client validity and signing algorithm policy
                 const clientDoc = tokenClientId ? await resolveOAuthClient(database, tokenClientId) : null;
                 if (!clientDoc || clientDoc.disabled || clientDoc.isAmbiguous) {
+                    return c.json({ active: false }, 200);
+                }
+                const expectedClientAlg = isSupportedSigningAlgorithm(clientDoc.signingAlg)
+                    ? clientDoc.signingAlg
+                    : "RS256";
+                if (resolvedKey.alg !== expectedClientAlg) {
                     return c.json({ active: false }, 200);
                 }
                 const hasAccess = await checkPrivateAppTokenAccess(database, payload.sub, clientDoc);

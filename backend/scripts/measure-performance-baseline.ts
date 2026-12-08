@@ -163,7 +163,89 @@ const superLoginRes = await app.request("/api/auth/sign-in/email", {
   }),
   body: JSON.stringify({ email: superEmail, password: superPass }),
 });
-const superCookie = (superLoginRes.headers.get("set-cookie") || "").split(";")[0];
+const superCookieRaw = ((superLoginRes.headers as any).getSetCookie?.() || [superLoginRes.headers.get("set-cookie") || ""])
+  .map((c: string) => c.split(";")[0])
+  .filter(Boolean)
+  .join("; ");
+
+// Enroll and verify TOTP MFA through the legitimate MFA flow
+function generateTotpCode(base32Secret: string): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const ch of base32Secret.replace(/=+$/, "").toUpperCase()) {
+    const idx = alphabet.indexOf(ch);
+    if (idx !== -1) bits += idx.toString(2).padStart(5, "0");
+  }
+  const bytes: number[] = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  const key = Buffer.from(bytes);
+  const counter = BigInt(Math.floor(Date.now() / 1000 / 30));
+  const buf = Buffer.alloc(8);
+  buf.writeBigUInt64BE(counter);
+  const hmac = crypto.createHmac("sha1", key).update(buf).digest();
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const code = ((hmac[offset] & 0x7f) << 24) | ((hmac[offset + 1] & 0xff) << 16) | ((hmac[offset + 2] & 0xff) << 8) | (hmac[offset + 3] & 0xff);
+  return String(code % 1_000_000).padStart(6, "0");
+}
+
+const enableTotpRes = await app.request("/api/auth/two-factor/enable", {
+  method: "POST",
+  headers: new Headers({
+    "content-type": "application/json",
+    host: "localhost:3000",
+    origin: "http://localhost:5174",
+    Cookie: superCookieRaw,
+    "x-gateway-secret": GATEWAY_SECRET,
+    "x-forwarded-for": "198.51.100.252, 10.0.0.1",
+  }),
+  body: JSON.stringify({ password: superPass }),
+});
+const enableTotpJson = await enableTotpRes.json() as { totpURI?: string };
+const totpSecret = new URL(enableTotpJson.totpURI || "").searchParams.get("secret") || "";
+await app.request("/api/auth/two-factor/verify-totp", {
+  method: "POST",
+  headers: new Headers({
+    "content-type": "application/json",
+    host: "localhost:3000",
+    origin: "http://localhost:5174",
+    Cookie: superCookieRaw,
+    "x-gateway-secret": GATEWAY_SECRET,
+    "x-forwarded-for": "198.51.100.252, 10.0.0.1",
+  }),
+  body: JSON.stringify({ code: generateTotpCode(totpSecret) }),
+});
+
+const superMfaLoginRes = await app.request("/api/auth/sign-in/email", {
+  method: "POST",
+  headers: new Headers({
+    "content-type": "application/json",
+    host: "localhost:3000",
+    origin: "http://localhost:5174",
+    "x-gateway-secret": GATEWAY_SECRET,
+    "x-forwarded-for": "198.51.100.253, 10.0.0.1",
+  }),
+  body: JSON.stringify({ email: superEmail, password: superPass }),
+});
+const pendingCookie = ((superMfaLoginRes.headers as any).getSetCookie?.() || [superMfaLoginRes.headers.get("set-cookie") || ""])
+  .map((c: string) => c.split(";")[0])
+  .filter(Boolean)
+  .join("; ");
+const mfaVerifyRes = await app.request("/api/auth/two-factor/verify-totp", {
+  method: "POST",
+  headers: new Headers({
+    "content-type": "application/json",
+    host: "localhost:3000",
+    origin: "http://localhost:5174",
+    Cookie: pendingCookie,
+    "x-gateway-secret": GATEWAY_SECRET,
+    "x-forwarded-for": "198.51.100.253, 10.0.0.1",
+  }),
+  body: JSON.stringify({ code: generateTotpCode(totpSecret) }),
+});
+const mfaSetCookies = (mfaVerifyRes.headers as any).getSetCookie?.() || [];
+const superCookie = mfaSetCookies.length > 0
+  ? mfaSetCookies.map((c: string) => c.split(";")[0]).join("; ")
+  : pendingCookie;
 
 const createClientRes = await app.request("/api/admin/clients", {
   method: "POST",
@@ -173,7 +255,8 @@ const createClientRes = await app.request("/api/admin/clients", {
     origin: "http://localhost:5174",
     referer: "http://localhost:5174/",
     "x-gateway-secret": GATEWAY_SECRET,
-    Cookie: superCookie,
+    "x-csrf-token": "perf-csrf",
+    Cookie: `${superCookie}; csrf_token=perf-csrf`,
     "x-forwarded-for": "198.51.100.253, 10.0.0.1",
   }),
   body: JSON.stringify({
@@ -312,6 +395,70 @@ for (const col of collections) {
   } catch (err: any) {
     console.log(`  (collection ${col} not found or no indexes)`);
   }
+}
+
+// [5/5] Benchmarking RS256 vs ML-DSA-44, ML-DSA-65, ML-DSA-87 (Keygen, Sign, Verify, Sizes)
+console.log("[5/5] Benchmarking RS256 vs ML-DSA-44, ML-DSA-65, ML-DSA-87...");
+const { generateKeyPair: genKp, exportJWK: expJwk, SignJWT: SJwt, jwtVerify: jVerify } = await import("jose");
+const pqcBenchRows: Array<{
+  alg: string;
+  keygenMs: number;
+  signP50: number;
+  signP95: number;
+  signP99: number;
+  verifyP50: number;
+  verifyP95: number;
+  verifyP99: number;
+  jwtBytes: number;
+  jwkBytes: number;
+}> = [];
+for (const alg of ["RS256", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"] as const) {
+  const tk0 = performance.now();
+  const { publicKey, privateKey } = await genKp(alg, { extractable: true });
+  const keygenMs = Number((performance.now() - tk0).toFixed(2));
+  const pubJwk = await expJwk(publicKey);
+  const jwkBytes = Buffer.byteLength(JSON.stringify(pubJwk), "utf8");
+
+  const signLat: number[] = [];
+  const verifyLat: number[] = [];
+  let sampleJwt = "";
+  for (let i = 0; i < 50; i++) {
+    const ts0 = performance.now();
+    sampleJwt = await new SJwt({ sub: "bench-user", scope: "openid profile", jti: String(i) })
+      .setProtectedHeader({ alg, kid: `bench-${alg}` })
+      .setIssuedAt()
+      .setIssuer("http://localhost:3000")
+      .setAudience("bench-client")
+      .setExpirationTime("15m")
+      .sign(privateKey);
+    signLat.push(performance.now() - ts0);
+
+    const tv0 = performance.now();
+    await jVerify(sampleJwt, publicKey, { algorithms: [alg], issuer: "http://localhost:3000", audience: "bench-client" });
+    verifyLat.push(performance.now() - tv0);
+  }
+  const sStats = computePercentiles(signLat);
+  const vStats = computePercentiles(verifyLat);
+  pqcBenchRows.push({
+    alg,
+    keygenMs,
+    signP50: sStats.p50,
+    signP95: sStats.p95,
+    signP99: sStats.p99,
+    verifyP50: vStats.p50,
+    verifyP95: vStats.p95,
+    verifyP99: vStats.p99,
+    jwtBytes: Buffer.byteLength(sampleJwt, "utf8"),
+    jwkBytes,
+  });
+}
+
+console.log("\n=== PQC vs RS256 CRYPTO BENCHMARK (50 iterations each) ===");
+console.log("Alg       | Keygen(ms) | Sign p50/p95/p99 (ms) | Verify p50/p95/p99 (ms) | JWT(B) | PubJWK(B)");
+for (const r of pqcBenchRows) {
+  console.log(
+    `${r.alg.padEnd(9)} | ${String(r.keygenMs).padEnd(10)} | ${`${r.signP50}/${r.signP95}/${r.signP99}`.padEnd(21)} | ${`${r.verifyP50}/${r.verifyP95}/${r.verifyP99}`.padEnd(23)} | ${String(r.jwtBytes).padEnd(6)} | ${r.jwkBytes}`
+  );
 }
 
 await closeDb();

@@ -14,6 +14,7 @@ import {
     type ProtectedTokenClaimDeps,
     type TokenGrantDeps,
 } from "../discovery/jwt";
+import { isSupportedSigningAlgorithm, type SupportedSigningAlgorithm } from "../../../security/crypto/signing-key-envelope";
 
 export function buildCodeIdTokenClaimFilter(
     scope: string | string[],
@@ -212,6 +213,15 @@ export async function handleAuthorizationCodeGrant(
                     );
                 }
 
+                const rawClientAlg = clientDoc?.signingAlg;
+                if (rawClientAlg !== undefined && rawClientAlg !== null && !isSupportedSigningAlgorithm(rawClientAlg)) {
+                    await purgeTokensOnMintFailure(database, tokenData, familyId);
+                    return c.json({ error: "invalid_client", error_description: "Unsupported client signing algorithm" }, 400);
+                }
+                const clientSigningAlg: SupportedSigningAlgorithm = isSupportedSigningAlgorithm(rawClientAlg)
+                    ? rawClientAlg
+                    : "RS256";
+
                 let jwtAt: string | null = null;
                 let resignedIdToken = tokenData.id_token;
                 try {
@@ -224,29 +234,37 @@ export async function handleAuthorizationCodeGrant(
                         tokenIssuedAtSec: codeIssuedAtSec,
                         tokenVersion: expectedTokenVersion,
                         familyId: familyId || undefined,
+                        signingAlg: clientSigningAlg,
                     }, deps);
                     if (jwtAt && tokenData.id_token) {
                         resignedIdToken = await resignIdTokenWithNewAtHash(
                             tokenData.id_token,
                             jwtAt,
                             buildCodeIdTokenClaimFilter(tokenData.scope || "openid", userDoc, deps),
-                            deps.getSigningKey
+                            deps.getSigningKey,
+                            clientSigningAlg
                         );
                     }
                 } catch (mintErr) {
                     await purgeTokensOnMintFailure(database, tokenData, familyId);
                     const mapped = mapProtectedTokenError(c, mintErr);
                     if (mapped) return mapped;
-                    throw mintErr;
+                    return c.json(
+                        {
+                            error: "server_error",
+                            error_description: "Signing key unavailable for token issuance",
+                        },
+                        500
+                    );
                 }
 
                 if (!jwtAt) {
-                    console.error("[TOKEN_MINTING] Failed to mint RS256 access token in authorization_code flow; failing closed without opaque fallback");
+                    console.error("[TOKEN_MINTING] Failed to mint access token in authorization_code flow; failing closed");
                     await purgeTokensOnMintFailure(database, tokenData, familyId);
                     return c.json(
                         {
                             error: "server_error",
-                            error_description: "Failed to mint RS256 access token",
+                            error_description: "Failed to mint signed access token",
                         },
                         500
                     );
