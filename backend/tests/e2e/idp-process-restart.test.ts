@@ -97,7 +97,7 @@ function spawnIdpProcess(targetPort: number = PORT): ChildProcess {
   const targetUrl = `http://127.0.0.1:${targetPort}`;
   const child = spawn(
     process.execPath,
-    [path.join(backendDir, "node_modules/tsx/dist/cli.mjs"), "src/node-server.ts"],
+    [path.join(backendDir, "node_modules/tsx/dist/cli.mjs"), "src/entrypoints/node-server.ts"],
     {
       cwd: backendDir,
       detached: true,

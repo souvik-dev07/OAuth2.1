@@ -184,7 +184,7 @@ async function waitForHttp(url: string, timeoutMs = 15000): Promise<void> {
 console.log("Spawning IdP child process...");
 const idpChild = spawn(
   process.execPath,
-  [path.join(backendDir, "node_modules/tsx/dist/cli.mjs"), "src/node-server.ts"],
+  [path.join(backendDir, "node_modules/tsx/dist/cli.mjs"), "src/entrypoints/node-server.ts"],
   {
     cwd: backendDir,
     detached: true,

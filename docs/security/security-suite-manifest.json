@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "generated_at": "2026-10-02T00:00:00Z",
   "master_command": "npm run test:all-security",
-  "total_blocking_suites": 24,
+  "total_blocking_suites": 25,
   "suites": [
     {
       "name": "test-client-mode-transition",
@@ -252,6 +252,14 @@
       "purpose": "P0 in-process engine HTTP harness with real MongoDB replica set: deterministic A/B request-local selection, consent, signed ID tokens, exchange, refresh, expiry and token privacy. Not production chooser or browser evidence.",
       "blocking": true,
       "classification": "engine_compatibility"
+    },
+    {
+      "name": "pqc-ml-dsa-e2e",
+      "file": "tests/security/pqc-ml-dsa-e2e.test.ts",
+      "command": "npm run test:pqc-e2e",
+      "purpose": "Post-quantum ML-DSA-44/65/87 and RS256 OAuth/OIDC end-to-end HTTP verification, JWKS/discovery, downgrade rejection, atomic transactional key rotation, policy fence, and admin MFA bearer authentication.",
+      "blocking": true,
+      "classification": "security_gate"
     }
   ]
 }

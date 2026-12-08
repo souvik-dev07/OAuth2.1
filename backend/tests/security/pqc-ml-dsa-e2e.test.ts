@@ -47,9 +47,12 @@ const {
   getIdpSigningKey,
   rotateIdpSigningKey,
   clearSigningKeyCacheForTesting,
+  setSigningKeyOverrideForTesting,
 } = await import("../../src/modules/oauth/discovery/keys");
+const { ensureActiveKeyIndex, clearVerifiedActiveIndexesForTesting } = await import("../../src/modules/oauth/discovery/key-storage");
+const { buildClientIssuanceFence, commitClientIssuanceLinearization } = await import("../../src/modules/oauth/clients/client-fence");
 const { mintJwtAccessToken } = await import("../../src/modules/oauth/discovery/jwt");
-const { clearPublicKeyCacheForTesting } = await import("../../src/middleware/admin-keys");
+const { getIdpPublicKeyWithAlg, clearPublicKeyCacheForTesting } = await import("../../src/middleware/admin-keys");
 const { config } = await import("../../src/config");
 
 function generatePkce() {
@@ -421,5 +424,121 @@ describe("V2 Post-Quantum Cryptography (ML-DSA) End-to-End HTTP Security Suite",
       }),
     });
     assert.equal(statsRes.status, 200, "Admin endpoint must accept ML-DSA-44 bearer token with valid MFA");
+  });
+
+  it("rolls back atomic rotation on DB failure, enforces active-key index, and rejects bad kid/alg metadata even with populated cache", async () => {
+    const db = await getDb();
+    clearSigningKeyCacheForTesting();
+    clearPublicKeyCacheForTesting();
+    clearVerifiedActiveIndexesForTesting();
+
+    // 1. Atomic rotation rollback on mid-transaction failure
+    const beforeKey = await getIdpSigningKey("ML-DSA-44");
+    assert.ok(beforeKey);
+    await assert.rejects(
+      () =>
+        rotateIdpSigningKey(db, "ML-DSA-44", {
+          barrierBeforeActivate: async () => {
+            throw new Error("Simulated DB failure between deactivate and activate");
+          },
+        }),
+      /Simulated DB failure/
+    );
+    const afterDoc = await db.collection("jwks_pqc").findOne({ kid: beforeKey.kid });
+    assert.equal(afterDoc?.active, true, "Previous active key must remain active: true after transaction abort");
+    const activeCount = await db.collection("jwks_pqc").countDocuments({ alg: "ML-DSA-44", active: true });
+    assert.equal(activeCount, 1, "Exactly 1 active key must remain after aborted rotation");
+
+    // 2. Conflicting active-key index must fail closed (never swallowed)
+    clearVerifiedActiveIndexesForTesting();
+    const conflictingMockDb = {
+      collection: () => ({
+        indexes: async () => [{ name: "uniq_active_alg_jwks_pqc", key: { alg: 1 }, unique: false }],
+        createIndex: async () => { throw new Error("Should not reach createIndex on conflict"); },
+      }),
+    };
+    await assert.rejects(
+      () => ensureActiveKeyIndex(conflictingMockDb, "jwks_pqc"),
+      /Conflicting index definition/
+    );
+
+    // 3. Populate public-key cache, then test missing/empty/malformed/unknown/latest-collision kid and unsupported alg
+    const populated = await getIdpPublicKeyWithAlg(beforeKey.kid);
+    assert.ok(populated);
+    assert.equal(await getIdpPublicKeyWithAlg(""), null, "Empty kid must be rejected");
+    assert.equal(await getIdpPublicKeyWithAlg("   "), null, "Whitespace kid must be rejected");
+    assert.equal(await getIdpPublicKeyWithAlg("bad\x00kid"), null, "Control-char kid must be rejected");
+    assert.equal(await getIdpPublicKeyWithAlg("unknown-kid-with-populated-cache"), null, "Unknown kid must be rejected even with populated cache");
+    assert.equal(await getIdpPublicKeyWithAlg("latest"), null, "Sentinel 'latest' kid must not hit unkeyed cache");
+
+    // 4. Reject explicitly unsupported alg metadata
+    await db.collection("jwks_pqc").insertOne({
+      kid: "unsupported-alg-kid",
+      alg: "HS256",
+      publicKey: JSON.stringify({ kty: "oct", alg: "HS256", kid: "unsupported-alg-kid", k: "secret" }),
+      createdAt: new Date(),
+    });
+    assert.equal(await getIdpPublicKeyWithAlg("unsupported-alg-kid"), null, "Unsupported alg metadata must be rejected");
+
+    // 5. ClientIssuanceFence rejects concurrent signingAlg policy change
+    const fenceClientId = "client-policy-fence-test";
+    await db.collection("oauthClient").deleteMany({ clientId: fenceClientId });
+    await db.collection("oauthClient").insertOne({
+      clientId: fenceClientId,
+      clientType: "confidential",
+      credentialVersion: 1,
+      signingAlg: "RS256",
+    });
+    const clientDoc = await db.collection("oauthClient").findOne({ clientId: fenceClientId });
+    const fence = buildClientIssuanceFence(fenceClientId, clientDoc)!;
+    // Simulate concurrent policy change to ML-DSA-44 before issuance commits
+    await db.collection("oauthClient").updateOne({ clientId: fenceClientId }, { $set: { signingAlg: "ML-DSA-44" } });
+    const committed = await commitClientIssuanceLinearization(db, fence);
+    assert.equal(committed, false, "ClientIssuanceFence must reject stale signingAlg policy after concurrent update");
+
+    // 6. Signing-provider outage during refresh fails closed with 500
+    const refreshClientId = "client-refresh-outage";
+    const refreshSecret = "secret-refresh-outage-123";
+    const refreshSecretHash = crypto.createHash("sha256").update(refreshSecret).digest("base64url");
+    await db.collection("oauthClient").insertOne({
+      clientId: refreshClientId,
+      clientSecret: refreshSecretHash,
+      name: "Refresh Outage App",
+      redirectUris: ["https://app.example.com/callback"],
+      clientType: "confidential",
+      type: "web",
+      tokenEndpointAuthMethod: "client_secret_post",
+      token_endpoint_auth_method: "client_secret_post",
+      accessPolicy: "open",
+      isPublic: true,
+      isDev: false,
+      signingAlg: "ML-DSA-44",
+      skipConsent: true,
+      createdAt: new Date(),
+    });
+    const signUpOutage = await app.request("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: nextIpHeaders({ "Content-Type": "application/json", Origin: config.frontendUrl }),
+      body: JSON.stringify({ email: "outage-user@example.com", password: "StrongPassword123!", name: "Outage User" }),
+    });
+    const outageCookie = extractCookies(signUpOutage);
+    const { tokenJson: outageTokens } = await runCodeFlowForAlg("ML-DSA-44", refreshClientId, refreshSecret, outageCookie);
+
+    setSigningKeyOverrideForTesting(async () => null);
+    try {
+      const failRefresh = await app.request("/api/auth/oauth2/token", {
+        method: "POST",
+        headers: nextIpHeaders({ "Content-Type": "application/x-www-form-urlencoded" }),
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: outageTokens.refresh_token,
+          client_id: refreshClientId,
+          client_secret: refreshSecret,
+        }).toString(),
+      });
+      assert.equal(failRefresh.status, 500, "Signing-provider outage during refresh must fail closed with 500");
+    } finally {
+      setSigningKeyOverrideForTesting(null);
+    }
   });
 });

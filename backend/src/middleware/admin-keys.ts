@@ -28,11 +28,32 @@ export function clearPublicKeyCacheForTesting(): void {
   publicKeyCache.clear();
 }
 
+function validateAndNormalizeKid(kid: unknown): { valid: boolean; normalized?: string } {
+  if (kid === undefined) {
+    return { valid: true, normalized: undefined };
+  }
+  if (typeof kid !== "string") {
+    return { valid: false };
+  }
+  const trimmed = kid.trim();
+  if (!trimmed || trimmed.length > 256 || /[\x00-\x1f\x7f]/.test(trimmed)) {
+    return { valid: false };
+  }
+  return { valid: true, normalized: trimmed };
+}
+
 export async function getIdpPublicKeyWithAlg(
   kid?: string
 ): Promise<{ key: any; alg: SupportedSigningAlgorithm } | null> {
+  // Validate kid BEFORE accessing public-key caches
+  const kidCheck = validateAndNormalizeKid(kid);
+  if (!kidCheck.valid) {
+    return null;
+  }
+
   const now = Date.now();
-  const cacheKey = kid || "latest";
+  const normalizedKid = kidCheck.normalized;
+  const cacheKey = normalizedKid ? `kid:${normalizedKid}` : "__latest__";
   const cached = publicKeyCache.get(cacheKey);
   if (cached && now - cached.cachedAt < 60_000) {
     return { key: cached.key, alg: cached.alg };
@@ -43,21 +64,17 @@ export async function getIdpPublicKeyWithAlg(
   let matchedRequestedKid = false;
 
   // Reject unknown/invalid kid: NEVER fall back to latest key when a specific kid was supplied.
-  if (kid !== undefined) {
-    const trimmedKid = typeof kid === "string" ? kid.trim() : "";
-    if (!trimmedKid) {
-      return null;
-    }
+  if (normalizedKid !== undefined) {
     jwksRecord = await database.collection("jwks").findOne({
       $or: [
-        { kid: trimmedKid },
-        { id: trimmedKid },
-        ...(ObjectId.isValid(trimmedKid) ? [{ _id: new ObjectId(trimmedKid) }] : []),
+        { kid: normalizedKid },
+        { id: normalizedKid },
+        ...(ObjectId.isValid(normalizedKid) ? [{ _id: new ObjectId(normalizedKid) }] : []),
       ],
     });
     if (!jwksRecord) {
       jwksRecord = await database.collection("jwks_pqc").findOne({
-        $or: [{ kid: trimmedKid }, { id: trimmedKid }],
+        $or: [{ kid: normalizedKid }, { id: normalizedKid }],
       });
     }
     if (!jwksRecord) {
@@ -79,17 +96,29 @@ export async function getIdpPublicKeyWithAlg(
     return null;
   }
 
-  const alg: SupportedSigningAlgorithm = isSupportedSigningAlgorithm(jwk?.alg || jwksRecord.alg)
-    ? (jwk?.alg || jwksRecord.alg)
-    : "RS256";
+  // Reject explicitly unsupported or mismatched algorithm metadata;
+  // allow RS256 compatibility ONLY when algorithm metadata is absent (legacy records).
+  const jwkAlg = jwk?.alg;
+  const recAlg = jwksRecord.alg;
+  if (jwkAlg !== undefined && jwkAlg !== null && !isSupportedSigningAlgorithm(jwkAlg)) {
+    return null;
+  }
+  if (recAlg !== undefined && recAlg !== null && !isSupportedSigningAlgorithm(recAlg)) {
+    return null;
+  }
+  if (jwkAlg && recAlg && jwkAlg !== recAlg) {
+    return null;
+  }
+
+  const alg: SupportedSigningAlgorithm = (jwkAlg ?? recAlg ?? "RS256") as SupportedSigningAlgorithm;
   const importedKey = await importJWK(jwk, alg);
   const cacheEntry: CachedPublicKey = { key: importedKey, alg, cachedAt: now };
 
-  if (cacheKey === "latest" || matchedRequestedKid) {
+  if (cacheKey === "__latest__" || matchedRequestedKid) {
     setInPublicKeyCache(cacheKey, cacheEntry);
   }
-  if (jwksRecord.kid) {
-    setInPublicKeyCache(jwksRecord.kid, cacheEntry);
+  if (jwksRecord.kid && typeof jwksRecord.kid === "string") {
+    setInPublicKeyCache(`kid:${jwksRecord.kid}`, cacheEntry);
   }
 
   return { key: importedKey, alg };

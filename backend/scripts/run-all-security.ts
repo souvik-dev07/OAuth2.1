@@ -65,6 +65,7 @@ const defaultTimeoutMs = 60000;
 const securityTestFiles = [
   "tests/security/p0-engine-transactions.test.ts",
   "tests/security/p0-engine-sessions.test.ts",
+  "tests/security/pqc-ml-dsa-e2e.test.ts",
   "tests/security/test-client-mode-transition.ts",
   "tests/security/cross-client-refresh-matrix.ts",
   "tests/security/full-production-adversarial-suite.ts",

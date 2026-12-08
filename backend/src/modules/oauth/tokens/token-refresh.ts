@@ -10,17 +10,6 @@ import {
     type ProtectedTokenClaimDeps,
     type TokenGrantDeps,
 } from "../discovery/jwt";
-import { isSupportedSigningAlgorithm, type SupportedSigningAlgorithm } from "../../../security/crypto/signing-key-envelope";
-import { AccountKeyAccessError } from "../../identity/accounts/account-key-provider";
-import { resolveAuthorizedProtectedUserInfoClaims } from "../../identity/profile/protected-profile-store";
-
-export function buildRefreshIdTokenClaimFilter(
-    scope: string | string[],
-    userDoc: any,
-    deps: ProtectedTokenClaimDeps = {}
-) {
-    return buildProtectedIdTokenClaimFilter(scope, userDoc, deps);
-}
 import { getTokenBarrierHookForTesting } from "../discovery/keys";
 import { claimRotationRights } from "./token-claim";
 import { AuthenticatedClientContext } from "./token-auth";
@@ -32,25 +21,27 @@ import {
     validatePreRefreshEligibility,
     validatePostRefreshEligibility,
 } from "./token-refresh-validate";
+import {
+    loadRefreshTokenMetadata,
+    persistRefreshedTokens,
+    preResolveRefreshProtectedClaims,
+    releaseRotationLock,
+    resolveRefreshClientSigningAlg,
+    revokeRotatedFamilyOnMintFailure,
+} from "./token-refresh-helpers";
 
-async function releaseRotationLock(
-    database: any,
-    activeTokenHash: string,
-    clientId: string,
-    leaseOwner?: string
-): Promise<void> {
-    const filter: Record<string, any> = { activeTokenHash, clientId, rotating: true };
-    if (leaseOwner) filter.rotationOwner = leaseOwner;
-    await database.collection("oauth_token_families").updateOne(
-        filter,
-        { $set: { rotating: false }, $unset: { rotationOwner: "" } }
-    ).catch(() => {});
+export function buildRefreshIdTokenClaimFilter(
+    scope: string | string[],
+    userDoc: any,
+    deps: ProtectedTokenClaimDeps = {}
+) {
+    return buildProtectedIdTokenClaimFilter(scope, userDoc, deps);
 }
 
 /**
  * Handle refresh_token grant exchange.
  * Enforces atomic rotation locks, replay detection, eligibility gates,
- * RS256 token minting, and conditional issuance linearization.
+ * signed token minting, and conditional issuance linearization.
  */
 export async function handleRefreshTokenGrant(
     c: any,
@@ -75,43 +66,15 @@ export async function handleRefreshTokenGrant(
             await tokenBarrierHook("after_lease_claim", leaseOwner);
         }
 
-        let preRefreshIssuedAtSec: number | undefined;
-        let preRefreshIssuedAtMs: number | undefined;
-        let preRefreshTokenVersion: number | undefined;
-        let preRefreshUserId: string | undefined = existingFamily?.userId;
-        if (existingFamily?.createdAt) {
-            preRefreshIssuedAtMs = new Date(existingFamily.createdAt).getTime();
-            preRefreshIssuedAtSec = Math.floor(preRefreshIssuedAtMs / 1000);
-        }
-        if (existingFamily?.tokenVersion !== undefined) {
-            preRefreshTokenVersion = existingFamily.tokenVersion;
-        }
-        if (!preRefreshUserId || !preRefreshIssuedAtMs) {
-            try {
-                const oldDoc = await database.collection("oauthRefreshToken").findOne({
-                    $or: [
-                        { token: refreshToken },
-                        { token: hashToken(refreshToken, "base64url") },
-                        { token: hashToken(refreshToken, "hex") },
-                    ],
-                });
-                if (oldDoc) {
-                    if (oldDoc.userId && !preRefreshUserId) {
-                        preRefreshUserId = String(oldDoc.userId);
-                    }
-                    if (oldDoc.createdAt) {
-                        preRefreshIssuedAtMs = new Date(oldDoc.createdAt).getTime();
-                        preRefreshIssuedAtSec = Math.floor(preRefreshIssuedAtMs / 1000);
-                    }
-                    if (oldDoc.tokenVersion !== undefined) {
-                        preRefreshTokenVersion = oldDoc.tokenVersion;
-                    }
-                }
-            } catch {}
-        }
+        const {
+            preRefreshIssuedAtSec,
+            preRefreshIssuedAtMs,
+            preRefreshTokenVersion,
+            preRefreshUserId,
+        } = await loadRefreshTokenMetadata(database, refreshToken, existingFamily);
 
         let preCheckUserDoc: any = null;
-        let preflightScopes: string | string[] | undefined =
+        const preflightScopes: string | string[] | undefined =
             clientContext.params?.get("scope") ||
             (Array.isArray(existingFamily?.scopes) && existingFamily.scopes.length > 0 ? existingFamily.scopes : undefined);
 
@@ -138,37 +101,21 @@ export async function handleRefreshTokenGrant(
             preCheckUserDoc = preCheck.userDoc;
         }
 
-        let requestDeps: TokenGrantDeps = deps;
-        if (deps.protectedProfileStore && deps.accountKeyProvider && preRefreshUserId && preCheckUserDoc) {
-            try {
-                const preResolvedProtectedClaims = await resolveAuthorizedProtectedUserInfoClaims({
-                    store: deps.protectedProfileStore,
-                    provider: deps.accountKeyProvider,
-                    accountId: preRefreshUserId,
-                    migrationMode: deps.migrationMode ?? "compat",
-                    userDoc: preCheckUserDoc,
-                    scopes: preflightScopes || "openid profile email",
-                    claims: {},
-                });
-                requestDeps = { ...deps, preResolvedProtectedClaims };
-            } catch (preflightErr) {
-                const isTransientOutage = preflightErr instanceof AccountKeyAccessError && preflightErr.code === "provider_outage";
-                if (isTransientOutage) {
-                    await releaseRotationLock(database, incomingHash, canonicalClientId, leaseOwner);
-                } else {
-                    const revokeRes = await database.collection("oauth_token_families").updateOne(
-                        { activeTokenHash: incomingHash, clientId: canonicalClientId, rotationOwner: leaseOwner },
-                        { $set: { status: "revoked", revokedAt: new Date(), rotating: false }, $unset: { rotationOwner: "" } }
-                    ).catch(() => ({ matchedCount: 0 }));
-                    if (!revokeRes?.matchedCount) {
-                        await releaseRotationLock(database, incomingHash, canonicalClientId, leaseOwner);
-                    }
-                }
-                const mapped = mapProtectedTokenError(c, preflightErr);
-                if (mapped) return mapped;
-                throw preflightErr;
-            }
+        const protectedRes = await preResolveRefreshProtectedClaims({
+            c,
+            database,
+            deps,
+            preRefreshUserId,
+            preCheckUserDoc,
+            preflightScopes,
+            incomingHash,
+            canonicalClientId,
+            leaseOwner,
+        });
+        if (!protectedRes.ok) {
+            return protectedRes.response;
         }
+        const requestDeps = protectedRes.requestDeps;
 
         let res: Response;
         try {
@@ -181,7 +128,7 @@ export async function handleRefreshTokenGrant(
         if (res.status === 200) {
             const tokenData = await res.clone().json().catch(() => null);
             if (tokenData && tokenData.refresh_token) {
-                let resolvedUserId: string | undefined = await resolveTokenSubjectUserId(database, tokenData, preRefreshUserId);
+                const resolvedUserId = await resolveTokenSubjectUserId(database, tokenData, preRefreshUserId);
                 let userDoc: any = null;
 
                 if (resolvedUserId) {
@@ -236,13 +183,7 @@ export async function handleRefreshTokenGrant(
                 if (tokenData && tokenData.access_token) {
                     if (!resolvedUserId) {
                         console.error("[TOKEN_MINTING] Missing resolvedUserId in refresh_token flow; failing closed without opaque fallback");
-                        await purgeTokensOnMintFailure(database, tokenData, null);
-                        if (rotationResult.familyId) {
-                            await database.collection("oauth_token_families").updateOne(
-                                { familyId: rotationResult.familyId, activeTokenHash: newHash },
-                                { $set: { status: "revoked", revokedAt: new Date(), rotating: false } }
-                            ).catch(() => {});
-                        }
+                        await revokeRotatedFamilyOnMintFailure(database, tokenData, rotationResult.familyId, newHash);
                         return c.json({
                             error: "server_error",
                             error_description: "Failed to resolve authenticated user identity for token minting",
@@ -252,23 +193,13 @@ export async function handleRefreshTokenGrant(
                     const expectedRefreshTokenVersion = typeof preRefreshTokenVersion === "number"
                         ? preRefreshTokenVersion
                         : (typeof userDoc?.tokenVersion === "number" ? userDoc.tokenVersion : 1);
-
                     const currentFamilyId = rotationResult.familyId || existingFamily?.familyId;
 
-                    const rawClientAlg = clientDoc?.signingAlg;
-                    if (rawClientAlg !== undefined && rawClientAlg !== null && !isSupportedSigningAlgorithm(rawClientAlg)) {
-                        await purgeTokensOnMintFailure(database, tokenData, null);
-                        if (rotationResult.familyId) {
-                            await database.collection("oauth_token_families").updateOne(
-                                { familyId: rotationResult.familyId, activeTokenHash: newHash },
-                                { $set: { status: "revoked", revokedAt: new Date(), rotating: false } }
-                            ).catch(() => {});
-                        }
+                    const clientSigningAlg = resolveRefreshClientSigningAlg(clientDoc);
+                    if (!clientSigningAlg) {
+                        await revokeRotatedFamilyOnMintFailure(database, tokenData, rotationResult.familyId, newHash);
                         return c.json({ error: "invalid_client", error_description: "Unsupported client signing algorithm" }, 400);
                     }
-                    const clientSigningAlg: SupportedSigningAlgorithm = isSupportedSigningAlgorithm(rawClientAlg)
-                        ? rawClientAlg
-                        : "RS256";
 
                     const refreshScopes = tokenData.scope || (Array.isArray(claimResult.existingFamily?.scopes) && claimResult.existingFamily.scopes.length > 0 ? claimResult.existingFamily.scopes : "openid");
                     let jwtAt: string | null = null;
@@ -295,13 +226,7 @@ export async function handleRefreshTokenGrant(
                             );
                         }
                     } catch (mintErr) {
-                        await purgeTokensOnMintFailure(database, tokenData, null);
-                        if (rotationResult.familyId) {
-                            await database.collection("oauth_token_families").updateOne(
-                                { familyId: rotationResult.familyId, activeTokenHash: newHash },
-                                { $set: { status: "revoked", revokedAt: new Date(), rotating: false } }
-                            ).catch(() => {});
-                        }
+                        await revokeRotatedFamilyOnMintFailure(database, tokenData, rotationResult.familyId, newHash);
                         const mapped = mapProtectedTokenError(c, mintErr);
                         if (mapped) return mapped;
                         return c.json(
@@ -315,13 +240,7 @@ export async function handleRefreshTokenGrant(
 
                     if (!jwtAt) {
                         console.error("[TOKEN_MINTING] Failed to mint access token in refresh_token flow; failing closed");
-                        await purgeTokensOnMintFailure(database, tokenData, null);
-                        if (rotationResult.familyId) {
-                            await database.collection("oauth_token_families").updateOne(
-                                { familyId: rotationResult.familyId, activeTokenHash: newHash },
-                                { $set: { status: "revoked", revokedAt: new Date(), rotating: false } }
-                            ).catch(() => {});
-                        }
+                        await revokeRotatedFamilyOnMintFailure(database, tokenData, rotationResult.familyId, newHash);
                         return c.json(
                             {
                                 error: "server_error",
@@ -331,27 +250,15 @@ export async function handleRefreshTokenGrant(
                         );
                     }
 
-                    await database.collection("oauthAccessToken").insertOne({
-                        token: jwtAt,
-                        clientId: canonicalClientId,
-                        userId: resolvedUserId,
-                        familyId: currentFamilyId || undefined,
-                        expiresAt: new Date(Date.now() + (tokenData.expires_in || 900) * 1000),
-                        createdAt: new Date(),
-                        scopes: tokenData.scope
-                            ? tokenData.scope.split(/\s+/).filter(Boolean)
-                            : (Array.isArray(claimResult.existingFamily?.scopes) && claimResult.existingFamily.scopes.length > 0
-                                ? claimResult.existingFamily.scopes
-                                : ["openid"]),
-                        tokenVersion: expectedRefreshTokenVersion,
-                    }).catch(() => {});
-
-                    if (tokenData.refresh_token) {
-                        await database.collection("oauthRefreshToken").updateOne(
-                            { token: tokenData.refresh_token },
-                            { $set: { familyId: currentFamilyId || undefined, tokenVersion: expectedRefreshTokenVersion } }
-                        ).catch(() => {});
-                    }
+                    await persistRefreshedTokens(database, {
+                        jwtAt,
+                        canonicalClientId,
+                        resolvedUserId,
+                        currentFamilyId,
+                        tokenData,
+                        existingScopes: claimResult.existingFamily?.scopes,
+                        expectedRefreshTokenVersion,
+                    });
 
                     const tokenBarrierHook = getTokenBarrierHookForTesting();
                     if (tokenBarrierHook && resolvedUserId) {
@@ -379,7 +286,7 @@ export async function handleRefreshTokenGrant(
                         );
                         return c.json({
                             error: "invalid_grant",
-                            error_description: "User account was revoked or version transitioned during token refresh",
+                            error_description: "User account was revoked or version transitioned, or client policy changed, during token refresh",
                         }, 401);
                     }
 

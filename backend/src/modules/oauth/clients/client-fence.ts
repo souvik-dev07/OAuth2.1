@@ -15,10 +15,13 @@ export {
     resolveSessionFenceFromTransaction,
 };
 
+import { isSupportedSigningAlgorithm, type SupportedSigningAlgorithm } from "../../../security/crypto/signing-key-envelope";
+
 export interface ClientIssuanceFence {
     clientId: string;
     expectedClientType?: string;
     expectedCredentialVersion?: number;
+    expectedSigningAlg?: SupportedSigningAlgorithm;
 }
 
 /**
@@ -29,10 +32,18 @@ export function buildClientIssuanceFence(canonicalClientId: string, clientDoc: a
     if (!clientDoc?._id && !clientDoc?.clientId && !clientDoc?.client_id && !clientDoc?.id) {
         return undefined;
     }
+    const rawAlg = clientDoc.signingAlg;
+    const expectedSigningAlg: SupportedSigningAlgorithm =
+        rawAlg === undefined || rawAlg === null
+            ? "RS256"
+            : isSupportedSigningAlgorithm(rawAlg)
+                ? rawAlg
+                : (rawAlg as SupportedSigningAlgorithm);
     return {
         clientId: canonicalClientId,
         expectedClientType: clientDoc.clientType,
         expectedCredentialVersion: typeof clientDoc.credentialVersion === "number" ? clientDoc.credentialVersion : 1,
+        expectedSigningAlg,
     };
 }
 
@@ -87,6 +98,19 @@ export async function commitClientIssuanceLinearization(
     ];
     const typeFilter = buildExpectedClientTypeFilter(fence.expectedClientType);
     if (typeFilter) andClauses.push(typeFilter);
+
+    if (fence.expectedSigningAlg) {
+        if (!isSupportedSigningAlgorithm(fence.expectedSigningAlg)) {
+            return false;
+        }
+        if (fence.expectedSigningAlg === "RS256") {
+            andClauses.push({
+                $or: [{ signingAlg: "RS256" }, { signingAlg: { $exists: false } }, { signingAlg: null }],
+            });
+        } else {
+            andClauses.push({ signingAlg: fence.expectedSigningAlg });
+        }
+    }
 
     const condition: Record<string, any> = {
         disabled: { $ne: true },

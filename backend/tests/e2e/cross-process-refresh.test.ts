@@ -101,7 +101,7 @@ await db.collection("oauthClient").insertOne({
 function spawnIdpProcess(): ChildProcess {
   return trackChild("IdP", spawn(
     process.execPath,
-    [path.join(backendDir, "node_modules/tsx/dist/cli.mjs"), "src/node-server.ts"],
+    [path.join(backendDir, "node_modules/tsx/dist/cli.mjs"), "src/entrypoints/node-server.ts"],
     {
       cwd: backendDir,
       detached: true,
