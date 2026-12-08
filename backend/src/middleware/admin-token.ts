@@ -2,7 +2,7 @@ import { decodeProtectedHeader, jwtVerify } from "jose";
 import { config } from "../config";
 import { getDb } from "../infrastructure/database/mongo";
 import { ObjectId } from "mongodb";
-import { getIdpPublicKey } from "./admin-keys";
+import { getIdpPublicKeyWithAlg } from "./admin-keys";
 import { isSuperAdmin } from "./admin-roles";
 import { checkUserIsClientAdmin } from "./admin-membership";
 
@@ -18,13 +18,13 @@ export async function verifyAdminBearerToken(
       const header = decodeProtectedHeader(token);
       kid = header.kid;
     } catch {}
-    const publicKey = await getIdpPublicKey(kid);
-    if (!publicKey) return null;
+    const resolved = await getIdpPublicKeyWithAlg(kid);
+    if (!resolved) return null;
 
-    // STRICT ALGORITHM PINNING: strictly require RS256 (rejects HS256, none, forged)
+    // STRICT ALGORITHM PINNING: strictly pin to the key's registered algorithm (RS256 or ML-DSA-*)
     // STRICT ISSUER VALIDATION: iss must match baseURL
-    const { payload } = await jwtVerify(token, publicKey, {
-      algorithms: ["RS256"],
+    const { payload } = await jwtVerify(token, resolved.key, {
+      algorithms: [resolved.alg],
       issuer: config.auth.baseURL,
     });
 

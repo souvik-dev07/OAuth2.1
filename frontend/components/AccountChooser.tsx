@@ -1,10 +1,10 @@
-import React from 'react';
-import { Button } from '@/components/ui/button';
-import { LogOut, Plus, UserCheck } from 'lucide-react';
+import React from "react";
+import { Button } from "@/components/ui/button";
+import { ChevronRight, LogOut, Plus } from "lucide-react";
 
 export interface BrowserAccountEntry {
   entryId: string;
-  status: 'active' | 'signed_out';
+  status: "active" | "signed_out";
   label: string;
   addedAt?: string;
   lastUsedAt?: string;
@@ -21,6 +21,24 @@ interface AccountChooserProps {
   onUseAnotherAccount: () => void;
 }
 
+function getInitials(label: string): string {
+  const clean = label.trim();
+  if (!clean) return "?";
+  const local = clean.split("@")[0] || clean;
+  const parts = local.split(/[._\s-]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+  return local.slice(0, 2).toUpperCase();
+}
+
+function formatLastUsed(iso?: string): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
 export const AccountChooser: React.FC<AccountChooserProps> = ({
   accounts,
   selectingEntryId,
@@ -31,75 +49,140 @@ export const AccountChooser: React.FC<AccountChooserProps> = ({
   onSignInAgain,
   onUseAnotherAccount,
 }) => {
+  const busy = Boolean(selectingEntryId || signingOutEntryId);
+
   return (
     <div className="space-y-4">
       <div>
         <h2 className="font-heading text-xl font-semibold text-foreground">
           Choose an account
         </h2>
-        <p className="font-sans text-xs text-muted-foreground mt-1">
-          Select an account in this browser to continue, or add another account.
+        <p className="font-sans text-sm text-muted-foreground mt-1">
+          Select an account in this browser to continue, or add another account
         </p>
       </div>
 
       {error && (
-        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
+        >
           {error}
         </div>
       )}
 
-      <div data-testid="chooser-list" className="space-y-2">
-        {accounts.map((acc) =>
-          acc.status === 'active' ? (
-            <div key={acc.entryId} className="flex items-center gap-2 rounded-lg border border-border bg-secondary/30 p-2">
-              <button
-                type="button"
-                data-testid={`choose-account-${acc.label}`}
-                disabled={Boolean(selectingEntryId || signingOutEntryId)}
-                onClick={() => onSelectAccount(acc.entryId)}
-                className="flex-1 flex items-center justify-between text-left px-2.5 py-2 rounded-md hover:bg-secondary/70 transition-colors disabled:opacity-50"
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <UserCheck className="size-4 text-primary shrink-0" />
-                  <span className="font-sans text-sm font-medium text-foreground truncate">{acc.label}</span>
-                </span>
-                <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 px-2 py-0.5 rounded-pill shrink-0">
-                  {selectingEntryId === acc.entryId ? 'Continuing...' : 'Signed in'}
-                </span>
-              </button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                data-testid={`signout-account-${acc.label}`}
-                disabled={Boolean(selectingEntryId || signingOutEntryId)}
-                onClick={() => onSignOutAccount(acc.entryId)}
-                title={`Sign out ${acc.label}`}
-                className="shrink-0 text-xs text-muted-foreground hover:text-destructive"
-              >
-                <LogOut className="size-3.5 mr-1" />
-                {signingOutEntryId === acc.entryId ? '...' : 'Sign out'}
-              </Button>
-            </div>
-          ) : (
-            <div
-              key={acc.entryId}
-              data-testid={`signedout-account-${acc.label}`}
-              className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-secondary/10 px-3.5 py-2.5"
-            >
-              <div className="min-w-0">
-                <p className="font-sans text-sm font-medium text-muted-foreground truncate">{acc.label}</p>
-                <p className="font-mono text-[11px] text-muted-foreground">Signed out</p>
-              </div>
-              <Button type="button" variant="outline" size="sm" onClick={onSignInAgain}>
-                Sign in again
-              </Button>
-            </div>
-          )
-        )}
-      </div>
+      {accounts.length > 0 && (
+        <div
+          data-testid="chooser-list"
+          className="rounded-xl border border-border bg-card divide-y divide-border overflow-hidden"
+        >
+          {accounts.map((acc) => {
+            const initials = getInitials(acc.label);
+            const lastUsed = formatLastUsed(acc.lastUsedAt);
 
-      <Button type="button" variant="outline" className="w-full h-10" onClick={onUseAnotherAccount}>
+            if (acc.status === "active") {
+              const isSelecting = selectingEntryId === acc.entryId;
+              const isSigningOut = signingOutEntryId === acc.entryId;
+
+              return (
+                <div
+                  key={acc.entryId}
+                  className="flex items-center gap-2 px-3 py-2 hover:bg-secondary/40 transition-colors"
+                >
+                  <button
+                    type="button"
+                    data-testid={`choose-account-${acc.label}`}
+                    disabled={busy}
+                    onClick={() => onSelectAccount(acc.entryId)}
+                    className="flex-1 min-w-0 flex items-center gap-3 text-left py-1.5 px-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="size-9 rounded-full bg-secondary border border-border text-foreground font-medium text-xs flex items-center justify-center shrink-0"
+                    >
+                      {initials}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-sans text-sm font-medium text-foreground truncate">
+                        {acc.label}
+                      </span>
+                      <span className="flex items-center gap-1.5 font-sans text-xs text-muted-foreground mt-0.5">
+                        <span
+                          aria-hidden="true"
+                          className="size-1.5 rounded-full bg-success shrink-0"
+                        />
+                        <span>{isSelecting ? "Continuing..." : "Signed in"}</span>
+                        {lastUsed && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">Used {lastUsed}</span>
+                          </>
+                        )}
+                      </span>
+                    </span>
+                    <ChevronRight className="size-4 text-muted-foreground shrink-0" />
+                  </button>
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    data-testid={`signout-account-${acc.label}`}
+                    disabled={busy}
+                    onClick={() => onSignOutAccount(acc.entryId)}
+                    title={`Sign out ${acc.label}`}
+                    className="shrink-0 h-9 px-2.5 text-xs text-muted-foreground hover:text-destructive"
+                  >
+                    <LogOut className="size-3.5 mr-1.5" />
+                    {isSigningOut ? "Signing out..." : "Sign out"}
+                  </Button>
+                </div>
+              );
+            }
+
+            return (
+              <div
+                key={acc.entryId}
+                data-testid={`signedout-account-${acc.label}`}
+                className="flex items-center justify-between gap-3 px-4 py-3 bg-secondary/10"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    aria-hidden="true"
+                    className="size-9 rounded-full bg-muted border border-border text-muted-foreground font-medium text-xs flex items-center justify-center shrink-0"
+                  >
+                    {initials}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-sans text-sm font-medium text-muted-foreground truncate">
+                      {acc.label}
+                    </p>
+                    <p className="font-sans text-xs text-muted-foreground mt-0.5">
+                      Signed out
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9 shrink-0"
+                  onClick={onSignInAgain}
+                >
+                  Sign in again
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <Button
+        type="button"
+        variant="outline"
+        className="w-full h-11 justify-center"
+        onClick={onUseAnotherAccount}
+      >
         <Plus className="size-4 mr-2" />
         Use another account
       </Button>

@@ -5,7 +5,8 @@ import { getDb } from "../../../infrastructure/database/mongo";
 import { config } from "../../../config";
 import { toApprovedDisplayLabel, isEmailShaped } from "../../../security/validation/security";
 import { checkAccountEligibilityWithLedger } from "../../../security/policies/account-eligibility";
-import { getIdpSigningKey, resolveUserRoleForClient } from "./keys";
+import { getIdpSigningKey, resolveUserRoleForClient, type SupportedSigningAlgorithm } from "./keys";
+import { isSupportedSigningAlgorithm } from "../../../security/crypto/signing-key-envelope";
 import { AccountKeyAccessError, type AccountKeyProvider } from "../../identity/accounts/account-key-provider";
 import { filterConsumerClaims } from "../../identity/privacy/claim-policy";
 import { ProtectedFieldError } from "../../identity/profile/protected-envelope";
@@ -76,12 +77,25 @@ export async function mintJwtAccessToken(params: {
     tokenIssuedAtMs?: number;
     tokenVersion?: number;
     familyId?: string;
+    signingAlg?: SupportedSigningAlgorithm;
 }, deps: MintJwtDeps = {}): Promise<string | null> {
     try {
-        const signingKey = await (deps.getSigningKey ?? getIdpSigningKey)();
-        if (!signingKey) return null;
-
         const database = await (deps.getDb ?? getDb)();
+        let targetAlg: SupportedSigningAlgorithm = isSupportedSigningAlgorithm(params.signingAlg)
+            ? params.signingAlg
+            : "RS256";
+        if (!params.signingAlg && params.clientId && database) {
+            const clientDoc = await database.collection("oauthClient").findOne(
+                { clientId: params.clientId },
+                { projection: { signingAlg: 1 } }
+            ).catch(() => null);
+            if (isSupportedSigningAlgorithm(clientDoc?.signingAlg)) {
+                targetAlg = clientDoc.signingAlg;
+            }
+        }
+
+        const signingKey = await (deps.getSigningKey ?? getIdpSigningKey)(targetAlg);
+        if (!signingKey) return null;
         const orConditions: any[] = [{ id: params.userId }];
         if (ObjectId.isValid(params.userId) && String(params.userId).length === 24) {
             orConditions.push({ _id: new ObjectId(params.userId) });
@@ -157,8 +171,9 @@ export async function mintJwtAccessToken(params: {
             finalClaims = filterConsumerClaims(finalClaims, scopes, userDoc);
         }
 
+        const signingAlg = signingKey.alg ?? targetAlg ?? "RS256";
         const jwt = await new SignJWT(finalClaims)
-            .setProtectedHeader({ alg: "RS256", kid: signingKey.kid })
+            .setProtectedHeader({ alg: signingAlg, kid: signingKey.kid })
             .setIssuedAt()
             .setIssuer(config.auth.baseURL)
             .setAudience(params.clientId)
@@ -202,7 +217,7 @@ export async function resignIdTokenWithNewAtHash(
         const signingKey = await getSigningKeyFn();
         if (!signingKey) return idToken;
         return await new SignJWT(idPayload)
-            .setProtectedHeader({ alg: "RS256", kid: signingKey.kid })
+            .setProtectedHeader({ alg: signingKey.alg ?? "RS256", kid: signingKey.kid })
             .sign(signingKey.privateKey);
     } catch (e) {
         if (e instanceof AccountKeyAccessError || e instanceof ProtectedFieldError) {

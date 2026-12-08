@@ -72,7 +72,7 @@ export function AccountTotpPanel({ totpEnabled, onCompleted }: { totpEnabled: bo
   const secret = parseTotpSecret(totpURI);
 
   return (
-    <div className="border-t pt-4 space-y-3">
+    <div className="space-y-3">
       <h2 className="text-sm font-medium">Two-Factor Authentication (TOTP)</h2>
       {error ? <p className="text-xs text-destructive" data-testid="totp-error">{error}</p> : null}
 

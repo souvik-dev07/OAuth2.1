@@ -1,15 +1,27 @@
 import crypto from "crypto";
 import { ObjectId } from "mongodb";
 import { generateKeyPair, exportJWK, importJWK } from "jose";
+import { symmetricEncrypt } from "better-auth/crypto";
 import { getDb } from "../../../infrastructure/database/mongo";
 import { config } from "../../../config";
-import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
-import { isSuperAdmin } from "../../../middleware/admin-auth";
-import { checkUserIsClientAdmin } from "../../../middleware/admin-auth";
+import { isSuperAdmin, checkUserIsClientAdmin } from "../../../middleware/admin-auth";
+import {
+    isSupportedSigningAlgorithm,
+    sealSigningPrivateKeyV2,
+    unwrapSigningPrivateKey,
+    type SupportedSigningAlgorithm,
+} from "../../../security/crypto/signing-key-envelope";
 
-let cachedPrivateKey: any = null;
-let cachedKeyId: string = "";
-let lastPrivateKeyFetch = 0;
+export type { SupportedSigningAlgorithm };
+
+interface CachedSigningKey {
+    privateKey: any;
+    kid: string;
+    alg: SupportedSigningAlgorithm;
+    fetchedAt: number;
+}
+
+const signingKeyCache = new Map<SupportedSigningAlgorithm, CachedSigningKey>();
 
 export async function resolveUserRoleForClient(
     database: any,
@@ -43,58 +55,90 @@ export async function resolveUserRoleForClient(
     return { role: "user", scopedClientId: null };
 }
 
-async function generateAndStoreFreshKeypair(database: any): Promise<{ privateKey: any; kid: string } | null> {
+async function generateAndStoreFreshKeypair(
+    database: any,
+    alg: SupportedSigningAlgorithm = "RS256"
+): Promise<{ privateKey: any; kid: string; alg: SupportedSigningAlgorithm } | null> {
     try {
-        const { publicKey, privateKey } = await generateKeyPair("RS256", { extractable: true });
+        const { publicKey, privateKey } = await generateKeyPair(alg, { extractable: true });
         const publicJwk: any = await exportJWK(publicKey);
         const privateJwk: any = await exportJWK(privateKey);
-        const kid = `idp-key-${crypto.randomUUID()}`;
+        const kid = alg === "RS256"
+            ? `idp-key-${crypto.randomUUID()}`
+            : `idp-pqc-${alg.toLowerCase()}-${crypto.randomUUID()}`;
         publicJwk.kid = kid;
-        publicJwk.alg = "RS256";
+        publicJwk.alg = alg;
         publicJwk.use = "sig";
         privateJwk.kid = kid;
-        privateJwk.alg = "RS256";
+        privateJwk.alg = alg;
         privateJwk.use = "sig";
 
-        let storedPrivateKey: any = typeof privateJwk === "string" ? privateJwk : JSON.stringify(privateJwk);
+        const isPqc = alg !== "RS256";
+        const collectionName = isPqc ? "jwks_pqc" : "jwks";
+
+        let storedV2: string | undefined;
+        let storedLegacyCompatible: string = JSON.stringify(privateJwk);
+        let keyFormat: "v2-aead" | "unencrypted" = "unencrypted";
+
         if (config.auth.secret) {
             try {
-                const enc = await symmetricEncrypt({
-                    key: config.auth.secret,
-                    data: JSON.stringify(privateJwk),
+                const encV2 = sealSigningPrivateKeyV2(privateJwk, {
+                    kid,
+                    alg,
+                    secret: config.auth.secret,
                 });
-                storedPrivateKey = JSON.stringify(enc);
+                storedV2 = JSON.stringify(encV2);
+                keyFormat = "v2-aead";
+
+                if (!isPqc) {
+                    // Keep Better Auth's symmetricEncrypt format in `privateKey` so Better Auth's
+                    // internal jwt/oauthProvider plugin continues to decrypt RS256 keys seamlessly.
+                    const legacyEnc = await symmetricEncrypt({
+                        key: config.auth.secret,
+                        data: JSON.stringify(privateJwk),
+                    });
+                    storedLegacyCompatible = JSON.stringify(legacyEnc);
+                }
             } catch (encryptErr) {
-                console.error("[getIdpSigningKey] Critical: Failed to symmetrically encrypt fresh private key at rest:", encryptErr);
+                console.error("[getIdpSigningKey] Critical: Failed to encrypt fresh private key at rest:", encryptErr);
                 return null;
             }
         }
 
-        const newDoc = {
+        const newDoc: Record<string, any> = {
             _id: kid as any,
             id: kid,
             kid,
+            alg,
+            keyFormat,
             publicKey: JSON.stringify(publicJwk),
-            privateKey: storedPrivateKey,
+            privateKey: isPqc && storedV2 ? storedV2 : storedLegacyCompatible,
+            ...(storedV2 ? { privateKeyV2: storedV2 } : {}),
             createdAt: new Date(),
             updatedAt: new Date(),
         };
 
-        await database.collection("jwks").insertOne(newDoc);
-        console.log(`[getIdpSigningKey] Self-healed: generated and stored fresh RS256 keypair (kid: ${kid})`);
+        await database.collection(collectionName).insertOne(newDoc);
+        console.log(`[getIdpSigningKey] Self-healed: generated and stored fresh ${alg} keypair (kid: ${kid})`);
 
-        cachedPrivateKey = privateKey;
-        cachedKeyId = kid;
-        lastPrivateKeyFetch = Date.now();
-        return { privateKey: cachedPrivateKey, kid: cachedKeyId };
+        const entry: CachedSigningKey = {
+            privateKey,
+            kid,
+            alg,
+            fetchedAt: Date.now(),
+        };
+        signingKeyCache.set(alg, entry);
+        return { privateKey, kid, alg };
     } catch (healErr) {
-        console.error("[getIdpSigningKey] Catastrophic failure self-healing RS256 keypair:", healErr);
+        console.error(`[getIdpSigningKey] Catastrophic failure self-healing ${alg} keypair:`, healErr);
         return null;
     }
 }
 
-let signingKeyOverrideForTesting: (() => Promise<{ privateKey: any; kid: string } | null>) | null = null;
-export function setSigningKeyOverrideForTesting(override: (() => Promise<{ privateKey: any; kid: string } | null>) | null): void {
+let signingKeyOverrideForTesting: (() => Promise<{ privateKey: any; kid: string; alg?: SupportedSigningAlgorithm } | null>) | null = null;
+export function setSigningKeyOverrideForTesting(
+    override: (() => Promise<{ privateKey: any; kid: string; alg?: SupportedSigningAlgorithm } | null>) | null
+): void {
     signingKeyOverrideForTesting = override;
 }
 
@@ -163,75 +207,91 @@ export async function revokeUserTokensDurable(database: any, userId: string, rev
 }
 
 export function clearSigningKeyCacheForTesting(): void {
-    cachedPrivateKey = null;
-    cachedKeyId = "";
-    lastPrivateKeyFetch = 0;
+    signingKeyCache.clear();
     signingKeyOverrideForTesting = null;
 }
 
-export async function getIdpSigningKey(): Promise<{ privateKey: any; kid: string } | null> {
+export async function getIdpSigningKey(
+    requestedAlg: SupportedSigningAlgorithm = "RS256"
+): Promise<{ privateKey: any; kid: string; alg: SupportedSigningAlgorithm } | null> {
     if (signingKeyOverrideForTesting) {
-        return signingKeyOverrideForTesting();
+        const overridden = await signingKeyOverrideForTesting();
+        return overridden ? { ...overridden, alg: overridden.alg ?? "RS256" } : null;
     }
+
+    const alg: SupportedSigningAlgorithm = isSupportedSigningAlgorithm(requestedAlg) ? requestedAlg : "RS256";
     const now = Date.now();
-    if (cachedPrivateKey && cachedKeyId && now - lastPrivateKeyFetch < 60_000) {
-        return { privateKey: cachedPrivateKey, kid: cachedKeyId };
+    const cached = signingKeyCache.get(alg);
+    if (cached && now - cached.fetchedAt < 60_000) {
+        return { privateKey: cached.privateKey, kid: cached.kid, alg: cached.alg };
     }
+
     const database = await getDb();
-    const jwksRecord = await database.collection("jwks").findOne(
-        { privateKey: { $exists: true } },
-        { sort: { createdAt: -1 } }
-    );
-    if (!jwksRecord || !jwksRecord.privateKey) {
-        console.warn("[getIdpSigningKey] No valid signing key found in database. Self-healing with fresh keypair...");
-        return generateAndStoreFreshKeypair(database);
+    const isPqc = alg !== "RS256";
+    const collectionName = isPqc ? "jwks_pqc" : "jwks";
+    const filter = isPqc
+        ? { privateKey: { $exists: true }, alg }
+        : { privateKey: { $exists: true }, $or: [{ alg: "RS256" }, { alg: { $exists: false } }] };
+
+    const jwksRecord = await database.collection(collectionName).findOne(filter, { sort: { createdAt: -1 } });
+    if (!jwksRecord || (!jwksRecord.privateKey && !jwksRecord.privateKeyV2)) {
+        console.warn(`[getIdpSigningKey] No valid ${alg} signing key found in database. Self-healing with fresh keypair...`);
+        return generateAndStoreFreshKeypair(database, alg);
     }
+
+    const kid = jwksRecord.kid || (jwksRecord._id ? jwksRecord._id.toString() : "idp-key");
+    const recordAlg: SupportedSigningAlgorithm = isSupportedSigningAlgorithm(jwksRecord.alg) ? jwksRecord.alg : alg;
+    const encryptedSource = jwksRecord.privateKeyV2 ?? jwksRecord.privateKey;
+
     try {
-        let rawData: any;
-        if (typeof jwksRecord.privateKey === "string") {
+        const unwrapped = await unwrapSigningPrivateKey(encryptedSource, {
+            kid,
+            alg: recordAlg,
+            secret: config.auth.secret,
+            allowLegacyRaw: config.env !== "production",
+        });
+
+        // Transparently migrate legacy keys by storing privateKeyV2 (v2-aead) while
+        // preserving Better Auth's `privateKey` on `jwks` for RS256 compatibility.
+        if ((unwrapped.needsMigration || !jwksRecord.privateKeyV2) && config.auth.secret) {
             try {
-                rawData = JSON.parse(jwksRecord.privateKey);
-            } catch {
-                rawData = jwksRecord.privateKey;
+                const upgradedEnvelope = sealSigningPrivateKeyV2(unwrapped.jwk, {
+                    kid,
+                    alg: recordAlg,
+                    secret: config.auth.secret,
+                });
+                const serializedV2 = JSON.stringify(upgradedEnvelope);
+                await database.collection(collectionName).updateOne(
+                    { _id: jwksRecord._id },
+                    {
+                        $set: {
+                            ...(isPqc ? { privateKey: serializedV2 } : {}),
+                            privateKeyV2: serializedV2,
+                            keyFormat: "v2-aead",
+                            alg: recordAlg,
+                            migratedAt: new Date(),
+                            updatedAt: new Date(),
+                        },
+                    }
+                );
+            } catch (migErr) {
+                console.warn(`[getIdpSigningKey] Non-fatal: failed to auto-migrate signing key ${kid} to v2-aead:`, migErr);
             }
-        } else {
-            rawData = jwksRecord.privateKey;
         }
 
-        let jwk: any;
-        if (rawData && typeof rawData === "object" && rawData.kty) {
-            jwk = rawData;
-        } else if (config.auth.secret) {
-            try {
-                const decrypted = await symmetricDecrypt({ key: config.auth.secret, data: rawData });
-                jwk = typeof decrypted === "string" ? JSON.parse(decrypted) : decrypted;
-            } catch (decErr) {
-                console.warn("[getIdpSigningKey] symmetricDecrypt failed, attempting rawData:", decErr);
-                jwk = rawData;
-            }
-        } else {
-            jwk = rawData;
-        }
-
-        if (typeof jwk === "string") {
-            try {
-                jwk = JSON.parse(jwk);
-            } catch {}
-        }
-
-        if (!jwk || typeof jwk !== "object" || !jwk.kty) {
-            throw new Error("Invalid or unreadable JWK private key format");
-        }
-
-        cachedPrivateKey = await importJWK(jwk, "RS256");
-        cachedKeyId = jwksRecord.kid || (jwksRecord._id ? jwksRecord._id.toString() : "idp-key");
-        lastPrivateKeyFetch = now;
-        return { privateKey: cachedPrivateKey, kid: cachedKeyId };
+        const importedPrivateKey = await importJWK(unwrapped.jwk as any, recordAlg);
+        signingKeyCache.set(alg, {
+            privateKey: importedPrivateKey,
+            kid,
+            alg: recordAlg,
+            fetchedAt: now,
+        });
+        return { privateKey: importedPrivateKey, kid, alg: recordAlg };
     } catch (err) {
-        console.warn("[getIdpSigningKey] Existing signing key is unreadable or corrupted. Self-healing with fresh keypair...", err);
+        console.warn(`[getIdpSigningKey] Existing ${alg} signing key is unreadable or corrupted. Self-healing with fresh keypair...`, err);
         if (jwksRecord && jwksRecord._id) {
-            await database.collection("jwks").deleteOne({ _id: jwksRecord._id }).catch(() => {});
+            await database.collection(collectionName).deleteOne({ _id: jwksRecord._id }).catch(() => {});
         }
-        return generateAndStoreFreshKeypair(database);
+        return generateAndStoreFreshKeypair(database, alg);
     }
 }

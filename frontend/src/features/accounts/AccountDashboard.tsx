@@ -1,13 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { ArrowLeftRight, Database, Lock, Shield, User } from "lucide-react";
 import { AccountChooser, type BrowserAccountEntry } from "@/components/AccountChooser";
 import { AccountTotpPanel } from "@/components/AccountTotpPanel";
 import { AccountSessionsAppsPanel } from "@/components/AccountSessionsAppsPanel";
+import { Button } from "@/components/ui/button";
 import { csrfHeaders } from "@/lib/csrf";
 import { clearOwnerContextHandle, fetchOwnerContextMe, issueOwnerContext } from "@/lib/identityContext";
 
 export default function AccountDashboard() {
-  const [account, setAccount] = useState<{ entryId: string; userId: string; label: string; expiresAt: string; totpEnabled?: boolean } | null>(null);
+  const [account, setAccount] = useState<{
+    entryId: string;
+    userId: string;
+    label: string;
+    expiresAt: string;
+    totpEnabled?: boolean;
+  } | null>(null);
   const [accounts, setAccounts] = useState<BrowserAccountEntry[]>([]);
   const [selectingEntryId, setSelectingEntryId] = useState<string | null>(null);
   const [signingOutEntryId, setSigningOutEntryId] = useState<string | null>(null);
@@ -60,7 +68,7 @@ export default function AccountDashboard() {
   if (!account) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4 bg-background">
-        <div className="w-full max-w-md space-y-3">
+        <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6">
           <AccountChooser
             accounts={accounts}
             selectingEntryId={selectingEntryId}
@@ -81,43 +89,97 @@ export default function AccountDashboard() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-background">
-      <div className="w-full max-w-md rounded-lg border bg-card p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h1 className="text-lg font-semibold">Account Dashboard</h1>
-          <div className="flex items-center gap-3">
-            <Link to="/account/profile" className="text-xs underline text-muted-foreground hover:text-foreground" data-testid="edit-profile-link">Profile</Link>
-            <Link to="/account/privacy" className="text-xs underline text-muted-foreground hover:text-foreground" data-testid="privacy-link">Privacy</Link>
-            <Link to="/account/data" className="text-xs underline text-muted-foreground hover:text-foreground" data-testid="data-link">Data</Link>
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="border-b border-border bg-card">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2.5">
+              <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground">
+                Account Dashboard
+              </h1>
+            </div>
+            <div className="flex items-center gap-3 flex-wrap text-xs text-muted-foreground">
+              <span data-testid="dashboard-account-label">
+                Signed in as <span className="font-medium text-foreground">{account.label}</span>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono text-[11px]" data-testid="dashboard-user-id">
+                Subject: {account.userId}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-9"
+              onClick={() => {
+                clearOwnerContextHandle();
+                setAccount(null);
+                void loadAccounts();
+              }}
+            >
+              <ArrowLeftRight className="size-3.5 mr-1.5" />
+              Switch account in this tab
+            </Button>
           </div>
         </div>
-        <p className="text-sm text-muted-foreground" data-testid="dashboard-account-label">
-          Signed in as <span className="font-medium text-foreground">{account.label}</span>
-        </p>
-        <p className="text-xs text-muted-foreground" data-testid="dashboard-user-id">
-          Subject: {account.userId}
-        </p>
-        <AccountTotpPanel
-          totpEnabled={Boolean(account.totpEnabled)}
-          onCompleted={() => {
-            clearOwnerContextHandle();
-            setAccount(null);
-            void loadAccounts();
-          }}
-        />
-        <AccountSessionsAppsPanel />
-        <button
-          type="button"
-          className="text-sm underline text-muted-foreground hover:text-foreground"
-          onClick={() => {
-            clearOwnerContextHandle();
-            setAccount(null);
-            void loadAccounts();
-          }}
+
+        <nav
+          aria-label="Account sections"
+          className="max-w-5xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto border-t border-border/60"
         >
-          Switch account in this tab
-        </button>
-      </div>
+          <span className="inline-flex items-center gap-2 px-3 py-2.5 text-xs font-medium text-foreground border-b-2 border-primary">
+            <Shield className="size-3.5" />
+            Security &amp; Activity
+          </span>
+          <Link
+            to="/account/profile"
+            data-testid="edit-profile-link"
+            className="inline-flex items-center gap-2 px-3 py-2.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <User className="size-3.5" />
+            Profile
+          </Link>
+          <Link
+            to="/account/privacy"
+            data-testid="privacy-link"
+            className="inline-flex items-center gap-2 px-3 py-2.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <Lock className="size-3.5" />
+            Privacy
+          </Link>
+          <Link
+            to="/account/data"
+            data-testid="data-link"
+            className="inline-flex items-center gap-2 px-3 py-2.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <Database className="size-3.5" />
+            Data &amp; Export
+          </Link>
+        </nav>
+      </header>
+
+      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-5 rounded-xl border border-border bg-card p-5 space-y-4">
+            <AccountTotpPanel
+              totpEnabled={Boolean(account.totpEnabled)}
+              onCompleted={() => {
+                clearOwnerContextHandle();
+                setAccount(null);
+                void loadAccounts();
+              }}
+            />
+          </div>
+
+          <div className="lg:col-span-7">
+            <AccountSessionsAppsPanel />
+          </div>
+        </div>
+      </main>
     </div>
   );
 }
