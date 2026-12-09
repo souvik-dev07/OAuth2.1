@@ -142,3 +142,6 @@ Per reporting rules, V1 AWS Lambda CloudWatch metrics were **not** independently
 - **Warm Lambda `Duration` p95 (n=530–535):** `256 MB` `123.96 ms` → **`512 MB` `44.62 ms` (-64.0%)** → `1024 MB` `20.31 ms`.
 - **Estimated Total Cost (`ap-south-1`):** `~$1.85/1M` (256 MB), **`~$1.88/1M` (512 MB)**, `~$2.16/1M` (1024 MB).
 - **CI Reproducibility:** Fixed unanchored `logs` / `logs/` in `.gitignore`, `backend/.gitignore`, and `frontend/.gitignore`; registered `test:redis-namespace-isolation` (`66/66` local security suites passing). Remote GitHub Actions re-run remains `NOT VERIFIED` until pushed.
+
+### UserInfo Optimization Update (2026-12-10)
+- Direct PQC verifier routing + parallel family/role lookup in `userinfo.ts` reduced live 512 MB `ML-DSA-44` UserInfo p50 from **`380.89 ms` to `74.44 ms`** (**-80.5%**) and p95 from **`624.58 ms` to `160.52 ms`** (**-74.3%**), matching `RS256` (`76.92 ms` p50).

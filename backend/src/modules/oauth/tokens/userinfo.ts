@@ -6,7 +6,8 @@ import { config } from "../../../config";
 import { getIdpPublicKeyWithAlg } from "../../../middleware/admin-keys";
 import { isSupportedSigningAlgorithm } from "../../../security/crypto/signing-key-envelope";
 import { checkAccountEligibilityWithLedger } from "../../../security/policies/account-eligibility";
-import { hashToken, resolveOAuthClient, checkPrivateAppTokenAccess } from "../../../security/validation/security";
+import { BoundedEmergencyLimiter } from "../../../middleware/rate-limit";
+import { hashToken, resolveOAuthClient, checkPrivateAppTokenAccess, getTrustedClientIp } from "../../../security/validation/security";
 import { resolveUserRoleForClient } from "../discovery/keys";
 import { filterConsumerClaims } from "../../identity/privacy/claim-policy";
 import { AccountKeyAccessError, type AccountKeyProvider } from "../../identity/accounts/account-key-provider";
@@ -46,23 +47,52 @@ export async function handleOAuthUserInfo(c: any): Promise<Response> {
     return runOAuthUserInfo(c, {});
 }
 
+const PQC_USERINFO_ALGS = new Set(["ML-DSA-44", "ML-DSA-65", "ML-DSA-87"]);
+const pqcUserInfoLimiter = new BoundedEmergencyLimiter(10000);
+
 async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Response> {
     try {
         const authHeader = c.req.header("authorization") || c.req.header("Authorization");
         const bearerToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
 
-        let res = await (deps.authHandler ?? ((req: Request) => authProvider.handler(req)))(c.req.raw);
+        // Inspect only the unverified protected header for verifier routing (claims remain untrusted until jwtVerify).
+        // PQC (ML-DSA-*) tokens are not supported by Better Auth's RS256-only JWKS verifier, so routing them directly
+        // avoids a guaranteed JWKSNoMatchingKey failure and redundant DB/JWKS work while preserving rate limiting.
+        let routedHeaderAlg: string | undefined;
+        let routedKid: string | undefined;
+        let skipBetterAuth = false;
+        if (!deps.authHandler && bearerToken && bearerToken.includes(".")) {
+            try {
+                const header = decodeProtectedHeader(bearerToken);
+                routedHeaderAlg = header.alg;
+                routedKid = header.kid;
+                if (typeof routedHeaderAlg === "string" && PQC_USERINFO_ALGS.has(routedHeaderAlg)) {
+                    skipBetterAuth = true;
+                    const ip = getTrustedClientIp(c);
+                    const rl = pqcUserInfoLimiter.increment(`userinfo_pqc:${ip}`, Date.now(), 60_000, 60);
+                    if (!rl.allowed) {
+                        return c.json({ error: "too_many_requests", message: "Too many requests. Please try again later." }, 429);
+                    }
+                }
+            } catch {}
+        }
+
+        let res: Response = skipBetterAuth
+            ? new Response(null, { status: 401 })
+            : await (deps.authHandler ?? ((req: Request) => authProvider.handler(req)))(c.req.raw);
 
         // Fallback for signed JWT access tokens if Better Auth expects opaque tokens
         if (res.status !== 200 && bearerToken && bearerToken.includes(".")) {
             try {
-                let kid: string | undefined;
-                let headerAlg: string | undefined;
-                try {
-                    const header = decodeProtectedHeader(bearerToken);
-                    kid = header.kid;
-                    headerAlg = header.alg;
-                } catch {}
+                let kid: string | undefined = routedKid;
+                let headerAlg: string | undefined = routedHeaderAlg;
+                if (!kid && !headerAlg) {
+                    try {
+                        const header = decodeProtectedHeader(bearerToken);
+                        kid = header.kid;
+                        headerAlg = header.alg;
+                    } catch {}
+                }
                 if (!kid) {
                     return c.json(
                         { error: "invalid_token", error_description: "Token header is missing required kid" },
@@ -156,21 +186,23 @@ async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Respon
                             );
                         }
 
-                        if (payload && (payload as any).family_id) {
-                            const familyDoc = await database.collection("oauth_token_families").findOne({
-                                familyId: String((payload as any).family_id),
-                                ...(targetClientId ? { clientId: targetClientId } : {}),
-                            });
-                            if (!familyDoc || familyDoc.status === "revoked") {
-                                return c.json(
-                                    { error: "invalid_token", error_description: "Token family has been revoked" },
-                                    401,
-                                    { "WWW-Authenticate": 'Bearer error="invalid_token", error_description="Token family has been revoked"' }
-                                );
-                            }
+                        const familyId = payload && (payload as any).family_id ? String((payload as any).family_id) : null;
+                        const [familyDoc, resolved] = await Promise.all([
+                            familyId
+                                ? database.collection("oauth_token_families").findOne({
+                                      familyId,
+                                      ...(targetClientId ? { clientId: targetClientId } : {}),
+                                  })
+                                : Promise.resolve(null),
+                            (deps.resolveRole ?? resolveUserRoleForClient)(database, userDoc, targetClientId),
+                        ]);
+                        if (familyId && (!familyDoc || familyDoc.status === "revoked")) {
+                            return c.json(
+                                { error: "invalid_token", error_description: "Token family has been revoked" },
+                                401,
+                                { "WWW-Authenticate": 'Bearer error="invalid_token", error_description="Token family has been revoked"' }
+                            );
                         }
-
-                        const resolved = await (deps.resolveRole ?? resolveUserRoleForClient)(database, userDoc, targetClientId);
 
                         // Scope and Privacy Enforcement (Slice 2)
                         const scopes = ((payload.scope as string) || "openid").split(" ").map(s => s.trim().toLowerCase());

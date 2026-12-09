@@ -250,3 +250,10 @@ Required live flows: register/OTP, password/social login, account chooser, new-d
 ## 12. Review limitations and decisions
 
 Remote source inspection covered selected backend files, not every frontend, dependency, infrastructure or test file. No benchmark, exploit reproduction, local command, installation, migration, deployment or repository modification was performed. The only created artifact is this planning document. Actual AWS configuration, local unpushed changes, JOSE compatibility, password hash parameters, full device-risk call graph, UI MFA and production security remain unverified. Proposed priorities, performance budgets, WebAuthn rollout and ingress selection require approval and measurement. This is a practical upgrade plan, not a guarantee of future-proof security, zero latency cost or absence of backdoors.
+
+---
+
+## Implementation Status Update (2026-12-10)
+
+- **Implemented & Verified:** Modular monolith refactor, `RS256` + `ML-DSA-44/65/87` signing/verification/JWKS/introspect/userinfo/revoke, `v2-aead` signing-key encryption & migration, atomic `withTransaction` key rotation, unique active-key index, `ClientIssuanceFence` policy binding, direct PQC UserInfo routing (`74.44 ms` p50 on 512 MB AWS Lambda), `REDIS_KEY_PREFIX` namespace isolation, and `swyra-auth-v2-dev` cloud qualification (`512 MB`, `nodejs24.x`).
+- **Remaining Blockers / `NOT VERIFIED`:** Live mail provider delivery for `IDENTITY_REGISTRATION_MODE=verified`; `ML-KEM` (`X25519MLKEM768`) TLS transport (not advertised by default API Gateway ingress).

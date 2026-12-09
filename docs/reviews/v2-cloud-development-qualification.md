@@ -225,3 +225,18 @@ Measured via `aws-full-qualification.mjs` with bounded concurrency (`7 + 7 + 7`,
 4. **Verified Registration (`IDENTITY_REGISTRATION_MODE=verified`):** Remains `disabled` in cloud dev; requires `IDENTITY_OTP_VERIFIER_KEY_REF`, `IDENTITY_LOOKUP_KEY_REF`, `IDENTITY_MAIL_PAYLOAD_KEY_REF`, `IDENTITY_MAIL_FROM`, and a non-`test_sink` `IDENTITY_MAIL_TRANSPORT` (`ses` | `approved_smtp` | `signed_webhook`).
 5. **ML-KEM Transport:** Remains **NOT VERIFIED** (`TLSv1.3` `TLS_AES_128_GCM_SHA256` on default API Gateway ingress; `X25519MLKEM768` not negotiated).
 6. **GitHub Remote CI:** **NOT VERIFIED** until changes are pushed and remote workflow completes.
+
+---
+
+## 16. `ML-DSA` UserInfo Optimization & Verified Baseline (2026-12-10)
+
+- **Optimization (`backend/src/modules/oauth/tokens/userinfo.ts`):**
+  - Inspected only the unverified protected header (`decodeProtectedHeader`) for verifier routing (`ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`) to skip the guaranteed-to-fail Better Auth `RS256`-only JWKS lookup (`ERR_JWKS_NO_MATCHING_KEY`) while preserving rate limiting (`BoundedEmergencyLimiter` 60/60s per IP), `RS256`/opaque-token `authProvider.handler` routing, and all signature/issuer/audience/client-policy/revocation/eligibility/tenant-isolation/protected-profile checks.
+  - Parallelized `oauth_token_families` and `resolveUserRoleForClient` lookups via `Promise.all`.
+- **Deployed Lambda (`swyra-auth-v2-dev`, `512 MB`, `CodeSha256: whwcpC0nYBBeE8HZHCtl83ob1w8ukaxNUHdwZn35DoQ=`):**
+  - `GET /api/auth/oauth2/userinfo` (`ML-DSA-44`, n=20, 0 errors): p50 **`74.44 ms`**, p95 **`160.52 ms`** (down from **`380.89 ms` p50 / `624.58 ms` p95** — **-80.5% p50, -74.3% p95**), matching `RS256` (`76.92 ms` p50).
+  - `GET /api/identity/me` (n=50, 0 errors): p50 **`81.59 ms`**, p95 **`203.29 ms`**.
+  - `GET /.well-known/jwks.json` (n=200, 0 errors): p50 **`59.44 ms`**, p95 **`93.61 ms`**.
+  - Bounded Cold Compute (`Init + Exec`, n=21 on `/health`, 0 throttles): p50 **`1,155.58 ms`**, p95 **`1,321.48 ms`** (`Init` p50 `680.09 ms`, `Cold Exec` p50 `574.42 ms`).
+  - Warm Lambda `Duration` (n=437): p50 **`8.85 ms`**, p95 **`87.42 ms`**, mean billed **`78.47 ms`**, peak memory p95 **`201 MB`**.
+- **CI Fix:** Added missing `working-directory: backend` to `Run Redis Namespace Isolation Tests` in `.github/workflows/ci.yml` after `Frontend Lint & Build` passed on run `48410227010`.

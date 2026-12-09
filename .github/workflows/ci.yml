@@ -194,6 +194,7 @@ jobs:
         run: npm run test:pqc-e2e
 
       - name: Run Redis Namespace Isolation Tests
+        working-directory: backend
         run: npm run test:redis-namespace-isolation
 
       - name: Stop Shared Test MongoDB Service (Docker)
