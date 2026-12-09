@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "generated_at": "2026-10-02T00:00:00Z",
   "master_command": "npm run test:all-security",
-  "total_blocking_suites": 25,
+  "total_blocking_suites": 26,
   "suites": [
     {
       "name": "test-client-mode-transition",
@@ -258,6 +258,14 @@
       "file": "tests/security/pqc-ml-dsa-e2e.test.ts",
       "command": "npm run test:pqc-e2e",
       "purpose": "Post-quantum ML-DSA-44/65/87 and RS256 OAuth/OIDC end-to-end HTTP verification, JWKS/discovery, downgrade rejection, atomic transactional key rotation, policy fence, and admin MFA bearer authentication.",
+      "blocking": true,
+      "classification": "security_gate"
+    },
+    {
+      "name": "redis-namespace-isolation",
+      "file": "tests/security/redis-namespace-isolation.test.ts",
+      "command": "npm run test:redis-namespace-isolation",
+      "purpose": "Verifies REDIS_KEY_PREFIX namespace isolation across CORS caching, Lua invalidation, lease cleanup, global invalidation, and rate limiting.",
       "blocking": true,
       "classification": "security_gate"
     }

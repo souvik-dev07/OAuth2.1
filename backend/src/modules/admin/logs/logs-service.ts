@@ -1,0 +1,208 @@
+import { ObjectId } from "mongodb";
+import { toApprovedDisplayLabel } from "../../../security/validation/security";
+import type { AccountKeyProvider } from "../../identity/accounts/account-key-provider";
+import {
+  readProtectedProfile,
+  type ProtectedProfileCollection,
+} from "../../identity/profile/protected-profile-store";
+import { AggregatedLogsParams, AggregatedLogsResult, NormalizedLogEntry } from "./logs-types";
+import { buildLogsFilters, buildLogsPipeline } from "./logs-pipeline";
+
+export interface AdminLogsDeps {
+  protectedProfileStore?: ProtectedProfileCollection;
+  accountKeyProvider?: AccountKeyProvider;
+  migrationMode?: "compat" | "strict";
+}
+
+function sanitizeAuditValue(value: unknown, keyHint = ""): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeAuditValue(item, keyHint));
+  }
+  if (typeof value === "string") {
+    return keyHint.toLowerCase().includes("email") || value.includes("@")
+      ? toApprovedDisplayLabel(value)
+      : value;
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = sanitizeAuditValue(v, k);
+    }
+    return out;
+  }
+  return value;
+}
+
+function sanitizeAuditDetails(details: unknown): Record<string, unknown> | null {
+  if (!details || typeof details !== "object" || Array.isArray(details)) {
+    return null;
+  }
+  return sanitizeAuditValue(details) as Record<string, unknown>;
+}
+
+export async function getAggregatedLogs(
+  database: any,
+  params: AggregatedLogsParams,
+  deps: AdminLogsDeps = {}
+): Promise<AggregatedLogsResult> {
+  const { page, limit } = params;
+  const filterContext = buildLogsFilters(params);
+  const { authFilter, auditFilter, unmappedSessionPipeline } = filterContext;
+
+  const [authCount, auditCount, sessionCountDocs] = await Promise.all([
+    database.collection("auth_events").countDocuments(authFilter),
+    database.collection("admin_audit").countDocuments(auditFilter),
+    database.collection("session").aggregate([
+      ...unmappedSessionPipeline,
+      { $count: "total" },
+    ]).toArray(),
+  ]);
+
+  const sessionCount = (sessionCountDocs && sessionCountDocs[0]?.total) || 0;
+  const totalCount = authCount + auditCount + sessionCount;
+  const totalPages = Math.ceil(totalCount / limit) || 1;
+
+  if (totalCount === 0) {
+    return {
+      entries: [],
+      totalCount: 0,
+      page,
+      limit,
+      totalPages: 1,
+    };
+  }
+
+  const pipeline = buildLogsPipeline(filterContext, page, limit);
+  const docs = await database.collection("auth_events").aggregate(pipeline).toArray();
+
+  const paginated: NormalizedLogEntry[] = docs.map((doc: any) => {
+    const rawIp = typeof doc.ipAddress === "string" ? doc.ipAddress.trim() : null;
+    const ipAddress = (rawIp && rawIp.toLowerCase() !== "unknown") ? rawIp : null;
+    const ts = doc.timestamp;
+    const createdAt = ts ? new Date(ts).toISOString() : null;
+
+    let appName: string | null = null;
+    if (doc.source === "admin_audit") {
+      appName = "Platform Console";
+    } else if (doc.source === "session") {
+      appName = "Unknown application";
+    } else {
+      appName = doc.clientName || doc.clientId || (doc.clientId === null ? "Platform Console" : null);
+    }
+
+    return {
+      userId: doc.userId ? String(doc.userId) : (doc.targetIdentifier || "unknown"),
+      userEmail: doc.targetIdentifier || (doc.userId ? String(doc.userId) : null),
+      action: doc.eventType || "auth_event",
+      outcome: doc.outcome || null,
+      ipAddress,
+      createdAt,
+      appName,
+      applicationName: appName,
+      clientId: doc.clientId || null,
+      reason: doc.reason || null,
+      details: sanitizeAuditDetails(doc.details),
+    };
+  });
+
+  // Single batch user resolution for any unpopulated emails
+  const unresolvedUserIds = new Set<string>();
+  paginated.forEach((entry) => {
+    if (entry.userId && (!entry.userEmail || entry.userEmail === entry.userId || entry.userEmail === "unknown")) {
+      unresolvedUserIds.add(entry.userId);
+    }
+  });
+
+  if (unresolvedUserIds.size > 0) {
+    const stringIds = Array.from(unresolvedUserIds);
+    const emailMap = new Map<string, string>();
+    const useProtected = Boolean(deps.protectedProfileStore && deps.accountKeyProvider);
+
+    if (useProtected && deps.migrationMode === "strict") {
+      await Promise.all(
+        stringIds.map(async (uid) => {
+          const resolved = await readProtectedProfile({
+            store: deps.protectedProfileStore!,
+            provider: deps.accountKeyProvider!,
+            accountId: uid,
+            migrationMode: "strict",
+            fields: ["email"],
+          });
+          emailMap.set(uid, resolved.email);
+        })
+      );
+    } else {
+      const objectIds = stringIds
+        .filter((id) => ObjectId.isValid(id))
+        .map((id) => {
+          try {
+            return new ObjectId(id);
+          } catch {
+            return null;
+          }
+        })
+        .filter((id): id is ObjectId => id !== null);
+
+      const userDocs = await database
+        .collection("user")
+        .find(
+          {
+            $or: [
+              ...(objectIds.length > 0 ? [{ _id: { $in: objectIds } }] : []),
+              { id: { $in: stringIds } },
+            ],
+          },
+          { projection: { email: 1, id: 1 } }
+        )
+        .toArray();
+
+      const legacyMap = new Map<string, any>();
+      userDocs.forEach((u: any) => {
+        legacyMap.set(String(u._id), u);
+        if (u.id) legacyMap.set(String(u.id), u);
+      });
+
+      if (useProtected) {
+        await Promise.all(
+          stringIds.map(async (uid) => {
+            const resolved = await readProtectedProfile({
+              store: deps.protectedProfileStore!,
+              provider: deps.accountKeyProvider!,
+              accountId: uid,
+              migrationMode: deps.migrationMode ?? "compat",
+              legacyUserDoc: legacyMap.get(uid) ?? null,
+              fields: ["email"],
+            });
+            emailMap.set(uid, resolved.email);
+          })
+        );
+      } else {
+        userDocs.forEach((u: any) => {
+          if (u.email) {
+            emailMap.set(String(u._id), u.email);
+            if (u.id) emailMap.set(String(u.id), u.email);
+          }
+        });
+      }
+    }
+
+    paginated.forEach((entry) => {
+      if (entry.userId && (!entry.userEmail || entry.userEmail === entry.userId || entry.userEmail === "unknown")) {
+        const found = emailMap.get(entry.userId);
+        if (found) {
+          entry.userEmail = toApprovedDisplayLabel(found);
+        }
+      } else if (entry.userEmail && entry.userEmail.includes("@")) {
+        entry.userEmail = toApprovedDisplayLabel(entry.userEmail);
+      }
+    });
+  }
+
+  return {
+    entries: paginated,
+    totalCount,
+    page,
+    limit,
+    totalPages,
+  };
+}

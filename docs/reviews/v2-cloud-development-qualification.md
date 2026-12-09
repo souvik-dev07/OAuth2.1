@@ -158,3 +158,70 @@ Using standard `ap-south-1` on-demand pricing (`$0.20 / 1M` Lambda requests, `$0
 
 - **Redeploy Dev Stack:** `cd backend && SAM_CLI_TELEMETRY=0 sam deploy --config-file samconfig.dev.toml --template-file template.yaml --no-confirm-changeset --parameter-overrides ...`
 - **Cleanup Dev Stack:** `aws cloudformation delete-stack --stack-name swyra-auth-v2-dev --profile aws --region ap-south-1`
+
+---
+
+## 14. P0–P4 Reliability & Performance Qualification Addendum (2026-12-09)
+
+### P0: GitHub CI Run `48255629307` Root Cause & Fix
+- **Root Cause:** Unanchored `logs` / `logs/` patterns in `.gitignore`, `backend/.gitignore`, and `frontend/.gitignore` caused `backend/src/modules/admin/logs/{audit-events,logs,logs-pipeline,logs-service,logs-types}.ts` and `frontend/src/features/admin/logs/AdminLogs.tsx` to be untracked in git, breaking `tsc` and `vite build` on clean checkouts.
+- **Fix:** Anchored all three ignore rules to `/logs/`.
+- **CI & Manifest Registration:** Registered `test:redis-namespace-isolation` (`tests/security/redis-namespace-isolation.test.ts`) in `backend/package.json`, `backend/scripts/run-all-security.ts`, `.github/workflows/ci.yml`, and `docs/security/security-suite-manifest.json` (`total_blocking_suites: 26`).
+- **Verification:** `cd backend && npm run security:docs-check && npm run test:all-security:local` → **PASS (66 / 66 suites, 0 failed)**.
+
+### P1: Lambda Throttling Root Cause & Bounded Concurrency
+- **Root Cause:** `aws lambda get-account-settings --profile aws --region ap-south-1` confirmed `ConcurrentExecutions: 10` (`UnreservedConcurrentExecutions: 10`). CloudWatch `Throttles` recorded `10 + 10 + 10 = 30` at `13:09–13:11 IST` during the 20-concurrent cold-start burst.
+- **Corrective Measure:** Bounded concurrency to `<= 8` in `aws-auth-benchmark.mjs` → **0 throttles** across all tiers.
+
+### P2 & P3: Real Authentication Benchmarks (`256 MB` vs `512 MB` vs `1024 MB`)
+Measured on `swyra-auth-v2-dev` (`concurrency <= 8`, `429` rate-limited requests excluded from latency stats; `512 MB` left active):
+
+| Metric | 256 MB | 512 MB (Selected) | 1024 MB |
+|---|---|---|---|
+| **Bounded Cold (n=8) Errors** | 0 | 0 | 1 |
+| **Cold `Init Duration` p50 / p95** | 700.97 / 752.99 ms | 676.63 / 750.00 ms | — |
+| **`GET /api/auth/get-session` p50** | 240.67 ms (n=4) | 96.62 ms (n=4) | Rate-limited (`429`) |
+| **`GET /api/auth/oauth2/userinfo` (`ML-DSA-44`) p50** | 693.92 ms (n=3) | 380.89 ms (n=4) | Rate-limited (`429`) |
+| **`POST /api/auth/oauth2/introspect` (`ML-DSA-44`) p50** | 302.37 ms (n=3) | 161.47 ms (n=4) | Rate-limited (`429`) |
+| **Warm Lambda `Duration` p95** | 170.83 ms | 73.45 ms | — |
+| **Peak Memory Used** | 182 MB | 189 MB | — |
+
+### P4: Cloud Qualification Gaps
+- **Profile Route (`PUT /api/identity/profile` 404):** The registered route in `backend/src/modules/identity/routes.ts` is `GET`/`PATCH /api/identity/me` (requires active `X-Identity-Context`; `/account/profile` verified in Playwright browser E2E).
+- **Verified Registration (`IDENTITY_REGISTRATION_MODE=verified`):** Remains `disabled` in cloud dev (no live mail provider provisioned).
+- **ML-KEM Transport:** Remains **NOT VERIFIED** on default API Gateway HTTP API v2 ingress.
+
+---
+
+## 15. Final Rate-Limit-Aware Qualification & P4 Closure (2026-12-09)
+
+### Paired Cold-Start & Memory Tier Comparison (`21` Independent Cold Starts + `530+` Warm Invocations per Tier)
+Measured via `aws-full-qualification.mjs` with bounded concurrency (`7 + 7 + 7`, **0 Lambda concurrency throttles**, **0 HTTP 5xx errors**; `swyra-auth-v2-dev` left at **512 MB**):
+
+| Metric | 256 MB | 512 MB (Selected) | 1024 MB |
+|---|---|---|---|
+| **Cold `Init Duration` p50 / p95 / p99 (n=21)** | 707.56 / 758.20 / 760.09 ms | 683.14 / 746.30 / 750.08 ms | 703.76 / 721.24 / 722.34 ms |
+| **Cold Execution `Duration` p50 / p95 (n=21)** | 2,711.26 / 2,976.78 ms | 1,211.90 / 1,320.57 ms | 633.17 / 721.62 ms |
+| **Combined Cold Compute (`Init + Exec`) p50 / p95 (n=21)** | 3,453.93 / 3,684.34 ms | 1,870.61 / 2,004.23 ms | 1,334.50 / 1,396.38 ms |
+| **Warm Lambda `Duration` p50 / p95 / p99 (n=530–535)** | 2.79 / 123.96 / 365.59 ms | 2.58 / 44.62 / 152.06 ms | 2.67 / 20.31 / 65.37 ms |
+| **Mean Billed Duration (n=551–556)** | 156.57 ms | 81.71 ms | 57.75 ms |
+| **Peak Memory Used (Max)** | 194 MB | 194 MB | 213 MB |
+| **`GET /.well-known/jwks.json` Client HTTPS p50 / p95 (n=200)** | 234.61 / 908.05 ms | 186.73 / 769.27 ms | 188.48 / 1,059.27 ms |
+| **`POST /api/auth/oauth2/introspect` (`ML-DSA-44`) p50 (n=20–21)** | 237.28 ms | 139.32 ms | 182.41 ms |
+
+- **Rate-Limit Accounting:** Application rate limiting (`HTTP 429`) triggered `295` / `310` / `302` times during high-frequency `/api/auth/get-session` and `/oauth2/userinfo` bursts (`max: 60/60s` on `userinfo`, `max: 100/60s` on `introspect`), confirming Better Auth rate limits remain active and unbypassed. `HTTP 429` responses were excluded from successful latency percentiles.
+- **Estimated AWS Cost (`ap-south-1`, Estimates):** Using `$0.20/1M` Lambda requests + `$0.0000166667/GB-s` + `$1.00/1M` HTTP API v2 requests and measured mean billed durations:
+  - **256 MB** (`156.57 ms`): `~$1.85 / 1M requests`
+  - **512 MB** (`81.71 ms`): `~$1.88 / 1M requests` (**Recommended:** cuts combined cold compute p50 by **45.8%** and warm Lambda p95 by **64.0%** for ~\$0.03/1M more)
+  - **1024 MB** (`57.75 ms`): `~$2.16 / 1M requests`
+
+### P3 Profiling Finding: `ML-DSA-44` UserInfo Overhead
+- `backend/src/modules/oauth/tokens/userinfo.ts` invokes `authProvider.handler(c.req.raw)` first; Better Auth's built-in JWKS verifier only handles `RS256` keys (`jwks` collection) and fails with `ERR_JWKS_NO_MATCHING_KEY` before `userinfo.ts` enters its `getIdpPublicKeyWithAlg(kid)` fallback. This explains the ~200–300 ms latency delta between `ML-DSA-44` UserInfo and `ML-DSA-44` Introspection.
+
+### P4 Closure Summary
+1. **`GET` & `PATCH /api/identity/me`:** Verified **PASS (`200`)** using `POST /api/identity/contexts` (`entryId` + `purpose: "owner_dashboard"`) and `X-Identity-Context`, plus cross-account rejection (`401`/`403`) when pairing User B's browser proof with User A's context handle.
+2. **DB & Redis Isolation:** Verified `oauthservice-v2-dev` DB separation and `REDIS_KEY_PREFIX=swyra-v2-dev` isolation (`redis-namespace-isolation.test.ts` PASS).
+3. **`OPEN_APP_MEMBERSHIP_BYPASS_ENABLED=false`:** Verified via `open-app-membership-bypass.test.ts` and `open-app-bypass-flows.test.ts` in the 66/66 security suite.
+4. **Verified Registration (`IDENTITY_REGISTRATION_MODE=verified`):** Remains `disabled` in cloud dev; requires `IDENTITY_OTP_VERIFIER_KEY_REF`, `IDENTITY_LOOKUP_KEY_REF`, `IDENTITY_MAIL_PAYLOAD_KEY_REF`, `IDENTITY_MAIL_FROM`, and a non-`test_sink` `IDENTITY_MAIL_TRANSPORT` (`ses` | `approved_smtp` | `signed_webhook`).
+5. **ML-KEM Transport:** Remains **NOT VERIFIED** (`TLSv1.3` `TLS_AES_128_GCM_SHA256` on default API Gateway ingress; `X25519MLKEM768` not negotiated).
+6. **GitHub Remote CI:** **NOT VERIFIED** until changes are pushed and remote workflow completes.

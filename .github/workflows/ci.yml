@@ -193,6 +193,9 @@ jobs:
           INTERNAL_GATEWAY_SECRET: "ci_internal_gateway_secret_minimum_32_characters_key"
         run: npm run test:pqc-e2e
 
+      - name: Run Redis Namespace Isolation Tests
+        run: npm run test:redis-namespace-isolation
+
       - name: Stop Shared Test MongoDB Service (Docker)
         if: always()
         run: npm run test:mongo:stop

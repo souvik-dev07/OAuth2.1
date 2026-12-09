@@ -4,7 +4,7 @@ nginx
 .agents
 .gemini
 node_modules
-logs
+/logs/
 .kiro
 .vscode
 .qoder
