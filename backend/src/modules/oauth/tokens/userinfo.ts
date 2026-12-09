@@ -129,9 +129,17 @@ async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Respon
                                 401
                             );
                         }
-                        const expectedClientAlg = isSupportedSigningAlgorithm(clientDoc.signingAlg)
-                            ? clientDoc.signingAlg
-                            : "RS256";
+                        if (
+                            clientDoc.signingAlg !== undefined &&
+                            clientDoc.signingAlg !== null &&
+                            !isSupportedSigningAlgorithm(clientDoc.signingAlg)
+                        ) {
+                            return c.json(
+                                { error: "invalid_client", error_description: "Target client signing algorithm policy is unsupported" },
+                                401
+                            );
+                        }
+                        const expectedClientAlg = clientDoc.signingAlg ?? "RS256";
                         if (resolvedKey.alg !== expectedClientAlg) {
                             return c.json(
                                 { error: "invalid_token", error_description: "Token signing algorithm does not match client policy" },

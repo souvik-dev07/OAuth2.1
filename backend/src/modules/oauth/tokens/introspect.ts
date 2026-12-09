@@ -189,9 +189,14 @@ export async function handleOAuthIntrospect(c: any): Promise<Response> {
                 if (!clientDoc || clientDoc.disabled || clientDoc.isAmbiguous) {
                     return c.json({ active: false }, 200);
                 }
-                const expectedClientAlg = isSupportedSigningAlgorithm(clientDoc.signingAlg)
-                    ? clientDoc.signingAlg
-                    : "RS256";
+                if (
+                    clientDoc.signingAlg !== undefined &&
+                    clientDoc.signingAlg !== null &&
+                    !isSupportedSigningAlgorithm(clientDoc.signingAlg)
+                ) {
+                    return c.json({ active: false }, 200);
+                }
+                const expectedClientAlg = clientDoc.signingAlg ?? "RS256";
                 if (resolvedKey.alg !== expectedClientAlg) {
                     return c.json({ active: false }, 200);
                 }

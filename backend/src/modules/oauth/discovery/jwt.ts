@@ -226,7 +226,10 @@ export async function resignIdTokenWithNewAtHash(
             .toString("base64url");
         idPayload.at_hash = newAtHash;
     }
-    const targetAlg: SupportedSigningAlgorithm = isSupportedSigningAlgorithm(signingAlg) ? signingAlg : "RS256";
+    if (!isSupportedSigningAlgorithm(signingAlg)) {
+        throw new Error(`Unsupported ID token signing algorithm: ${String(signingAlg)}`);
+    }
+    const targetAlg: SupportedSigningAlgorithm = signingAlg;
     const signingKey = await getSigningKeyFn(targetAlg);
     if (!signingKey || (signingKey.alg && signingKey.alg !== targetAlg)) {
         throw new Error(`Signing key unavailable for algorithm ${targetAlg}`);

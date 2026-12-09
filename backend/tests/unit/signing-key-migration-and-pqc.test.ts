@@ -200,4 +200,36 @@ describe("Signing Key V2 AEAD Encryption, Migration, and ML-DSA PQC", () => {
     const verified2 = await jwtVerify(token, reimported, { algorithms: ["ML-DSA-44"] });
     assert.equal(verified2.payload.sub, "pqc-user-1");
   });
+
+  it("enforces explicit $and algorithm filter on RS256 lookup and rejects unsupported signingAlg fallbacks", async () => {
+    const db = await getDb();
+    await db.collection("jwks").deleteMany({});
+    clearSigningKeyCacheForTesting();
+
+    // Insert a bogus HS256 record in jwks with active:true and newer createdAt.
+    // With the old { ...algFilter, $or: [...] } overwrite bug, RS256 lookup would match it!
+    await db.collection("jwks").insertOne({
+      kid: "bogus-hs256-in-jwks",
+      alg: "HS256",
+      active: true,
+      privateKey: "not-rs256",
+      createdAt: new Date(Date.now() + 60_000),
+    });
+
+    // RS256 lookup must ignore HS256 and provision/return an RS256 key
+    const rsKey = await getIdpSigningKey("RS256");
+    assert.ok(rsKey);
+    assert.equal(rsKey.alg, "RS256");
+    assert.notEqual(rsKey.kid, "bogus-hs256-in-jwks");
+
+    // resignIdTokenWithNewAtHash must throw on unsupported algorithm instead of falling back to RS256
+    const { resignIdTokenWithNewAtHash } = await import("../../src/modules/oauth/discovery/jwt");
+    const sampleToken = await new (await import("jose")).SignJWT({ sub: "u1", at_hash: "abc" })
+      .setProtectedHeader({ alg: "RS256", kid: rsKey.kid })
+      .sign(rsKey.privateKey);
+    await assert.rejects(
+      () => resignIdTokenWithNewAtHash(sampleToken, "new-at", undefined, getIdpSigningKey, "HS256" as any),
+      /Unsupported ID token signing algorithm/
+    );
+  });
 });

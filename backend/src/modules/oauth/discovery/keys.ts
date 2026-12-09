@@ -184,14 +184,15 @@ export async function getIdpSigningKey(
     const algFilter = isPqc
         ? { alg }
         : { $or: [{ alg: "RS256" }, { alg: { $exists: false } }] };
+    const keyMaterialFilter = { $or: [{ privateKey: { $exists: true } }, { privateKeyV2: { $exists: true } }] };
 
     let jwksRecord = await database.collection(collectionName).findOne(
-        { ...algFilter, active: true, $or: [{ privateKey: { $exists: true } }, { privateKeyV2: { $exists: true } }] },
+        { $and: [algFilter, { active: true }, keyMaterialFilter] },
         { sort: { createdAt: -1 } }
     );
     if (!jwksRecord) {
         jwksRecord = await database.collection(collectionName).findOne(
-            { ...algFilter, active: { $ne: false }, $or: [{ privateKey: { $exists: true } }, { privateKeyV2: { $exists: true } }] },
+            { $and: [algFilter, { active: { $ne: false } }, keyMaterialFilter] },
             { sort: { createdAt: -1 } }
         );
     }
