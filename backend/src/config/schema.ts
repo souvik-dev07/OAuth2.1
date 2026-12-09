@@ -29,6 +29,7 @@ export const envSchema = z.object({
     UPSTASH_REDIS_API_KEY: z.string().optional(),
     REDIS_URL: z.string().optional(),
     REDIS_TOKEN: z.string().optional(),
+    REDIS_KEY_PREFIX: z.string().regex(/^[a-zA-Z0-9_-]+$/).default('swyra'),
 
     // Optional internal gateway secret for protecting private management endpoints from direct external invoke
     INTERNAL_GATEWAY_SECRET: z.string().min(32).optional(),

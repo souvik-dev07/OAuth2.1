@@ -44,6 +44,9 @@ export const config = {
         get enabled(): boolean {
             return Boolean(this.url && this.token)
         },
+        get keyPrefix(): string {
+            return process.env.REDIS_KEY_PREFIX || parsedEnv.REDIS_KEY_PREFIX || 'swyra'
+        },
     },
 
     auth: {

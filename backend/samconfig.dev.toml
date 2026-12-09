@@ -1,0 +1,13 @@
+version = 0.1
+
+[default.global.parameters]
+region = "ap-south-1"
+profile = "aws"
+
+[default.deploy.parameters]
+stack_name = "swyra-auth-v2-dev"
+resolve_s3 = true
+s3_prefix = "swyra-auth-v2-dev"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = false
+image_repositories = []

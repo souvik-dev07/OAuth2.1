@@ -34,37 +34,37 @@ export const rateLimiters = redis
       signIn: new Ratelimit({
         redis,
         limiter: Ratelimit.slidingWindow(20, "60 s"),
-        prefix: "swyra:rl:signin",
+        prefix: `${config.redis.keyPrefix}:rl:signin`,
       }),
       twoFactor: new Ratelimit({
         redis,
         limiter: Ratelimit.slidingWindow(10, "60 s"),
-        prefix: "swyra:rl:2fa",
+        prefix: `${config.redis.keyPrefix}:rl:2fa`,
       }),
       signUp: new Ratelimit({
         redis,
         limiter: Ratelimit.slidingWindow(5, "60 s"),
-        prefix: "swyra:rl:signup",
+        prefix: `${config.redis.keyPrefix}:rl:signup`,
       }),
       passwordReset: new Ratelimit({
         redis,
         limiter: Ratelimit.slidingWindow(5, "60 s"),
-        prefix: "swyra:rl:pwreset",
+        prefix: `${config.redis.keyPrefix}:rl:pwreset`,
       }),
       adminProvision: new Ratelimit({
         redis,
         limiter: Ratelimit.slidingWindow(5, "60 s"),
-        prefix: "swyra:rl:adminprovision",
+        prefix: `${config.redis.keyPrefix}:rl:adminprovision`,
       }),
       corsLookup: new Ratelimit({
         redis,
         limiter: Ratelimit.slidingWindow(30, "60 s"),
-        prefix: "swyra:rl:corslookup",
+        prefix: `${config.redis.keyPrefix}:rl:corslookup`,
       }),
       credentialStuffingTarget: new Ratelimit({
         redis,
         limiter: Ratelimit.slidingWindow(15, "300 s"),
-        prefix: "swyra:rl:target",
+        prefix: `${config.redis.keyPrefix}:rl:target`,
       }),
     }
   : undefined;

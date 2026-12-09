@@ -29,10 +29,11 @@ export function setGlobalInvalidationMidHookForTesting(
 export async function getCachedOriginRedis(origin: string): Promise<boolean | null> {
   if (!redis) return null;
   try {
-    const originKey = `swyra:origin:${origin}`;
-    const verKey = `swyra:origin:ver:${origin}`;
-    const invKey = `swyra:origin:inv:${origin}`;
-    const globalInvKey = "swyra:inv:global";
+    const prefix = config.redis.keyPrefix;
+    const originKey = `${prefix}:origin:${origin}`;
+    const verKey = `${prefix}:origin:ver:${origin}`;
+    const invKey = `${prefix}:origin:inv:${origin}`;
+    const globalInvKey = `${prefix}:inv:global`;
 
     const res = await redis.eval(
       GET_ORIGIN_CACHE_LUA,
@@ -57,8 +58,9 @@ export async function setOriginLeaseRedis(
 ): Promise<boolean> {
   if (!redis || !version || version <= 0) return false;
   try {
-    const leaseKey = `swyra:origin:lease:${origin}`;
-    const leasesKey = "swyra:origin:leases";
+    const prefix = config.redis.keyPrefix;
+    const leaseKey = `${prefix}:origin:lease:${origin}`;
+    const leasesKey = `${prefix}:origin:leases`;
     const res = await redis.eval(
       SET_ORIGIN_LEASE_LUA,
       [leaseKey, leasesKey],
@@ -84,13 +86,14 @@ export async function cleanupAbandonedOriginLeasesRedis(
 ): Promise<{ nextCursor: string; cleanedCount: number; processedCount: number }> {
   if (!redis) return { nextCursor: "0", cleanedCount: 0, processedCount: 0 };
   try {
-    const leasesKey = "swyra:origin:leases";
-    const cursorKey = "swyra:origin:leases:cursor";
-    const leftoversKey = "swyra:origin:leases:leftovers";
+    const prefix = config.redis.keyPrefix;
+    const leasesKey = `${prefix}:origin:leases`;
+    const cursorKey = `${prefix}:origin:leases:cursor`;
+    const leftoversKey = `${prefix}:origin:leases:leftovers`;
     const res = await redis.eval(
       CLEANUP_ABANDONED_LEASES_LUA,
       [leasesKey, cursorKey, leftoversKey],
-      [cursor, String(batchSize), String(maxEntries)],
+      [cursor, String(batchSize), String(maxEntries), prefix],
     );
     if (!res || !Array.isArray(res)) return { nextCursor: "0", cleanedCount: 0, processedCount: 0 };
     return {
@@ -111,12 +114,13 @@ export async function setCachedOriginRedis(
 ): Promise<boolean> {
   if (!redis) return false;
   try {
-    const originKey = `swyra:origin:${origin}`;
-    const invKey = `swyra:origin:inv:${origin}`;
-    const globalInvKey = "swyra:inv:global";
-    const verKey = `swyra:origin:ver:${origin}`;
-    const leaseKey = `swyra:origin:lease:${origin}`;
-    const leasesKey = "swyra:origin:leases";
+    const prefix = config.redis.keyPrefix;
+    const originKey = `${prefix}:origin:${origin}`;
+    const invKey = `${prefix}:origin:inv:${origin}`;
+    const globalInvKey = `${prefix}:inv:global`;
+    const verKey = `${prefix}:origin:ver:${origin}`;
+    const leaseKey = `${prefix}:origin:lease:${origin}`;
+    const leasesKey = `${prefix}:origin:leases`;
 
     const res = await redis.eval(
       SET_ORIGIN_CACHE_LUA,
@@ -141,22 +145,23 @@ export async function invalidateCachedOriginRedis(
   version?: number,
 ): Promise<void> {
   if (!redis) return;
+  const prefix = config.redis.keyPrefix;
   const marker = typeof version === "number" && version > 0 ? version : 0;
   if (origins && origins.length > 0) {
     await redis.eval(
       INVALIDATE_ORIGIN_CACHE_LUA,
       origins,
-      [String(marker), "0"],
+      [String(marker), "0", prefix],
     );
     return;
   }
 
   // Global invalidation: write global tombstone marker and atomically delete active leases container.
-  // The marker key uses a DIFFERENT prefix (swyra:inv:global) so it cannot be
-  // matched and deleted by the swyra:origin:* scan below.
+  // The marker key uses a DIFFERENT prefix (<prefix>:inv:global) so it cannot be
+  // matched and deleted by the <prefix>:origin:* scan below.
   await redis.eval(
     INVALIDATE_GLOBAL_ORIGIN_CACHE_LUA,
-    ["swyra:inv:global", "swyra:origin:leases"],
+    [`${prefix}:inv:global`, `${prefix}:origin:leases`],
     [String(marker), "0"],
   );
 
@@ -168,19 +173,19 @@ export async function invalidateCachedOriginRedis(
   let cursor: string | number = 0;
   do {
     const result: [string, string[]] = await redis.scan(cursor, {
-      match: "swyra:origin:*",
+      match: `${prefix}:origin:*`,
       count: 100,
     });
     const [nextCursor, keys] = result;
     // Delete only cached origin decisions, version keys, and individual lease keys.
-    // Preserve swyra:origin:inv:* so per-origin invalidation markers remain intact!
+    // Preserve <prefix>:origin:inv:* so per-origin invalidation markers remain intact!
     const originKeys = keys.filter(
       (k) =>
-        (k.startsWith("swyra:origin:") ||
-          k.startsWith("swyra:origin:ver:") ||
-          k.startsWith("swyra:origin:lease:")) &&
-        !k.startsWith("swyra:origin:inv:") &&
-        k !== "swyra:origin:leases"
+        (k.startsWith(`${prefix}:origin:`) ||
+          k.startsWith(`${prefix}:origin:ver:`) ||
+          k.startsWith(`${prefix}:origin:lease:`)) &&
+        !k.startsWith(`${prefix}:origin:inv:`) &&
+        k !== `${prefix}:origin:leases`
     );
     if (originKeys.length > 0) await redis.del(...originKeys);
     cursor = nextCursor;

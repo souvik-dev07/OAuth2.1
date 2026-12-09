@@ -91,10 +91,12 @@ export const INVALIDATE_ORIGIN_CACHE_LUA = `
 -- LUA_INVALIDATE_ORIGIN_CACHE
 local invalidationVersion = tonumber(ARGV[1]) or 0
 local ttl = tonumber(ARGV[2]) or 0
+local prefix = ARGV[3] or "swyra"
+if prefix == "" then prefix = "swyra" end
 for i = 1, #KEYS do
     local origin = KEYS[i]
-    local invKey = "swyra:origin:inv:" .. origin
-    local leaseKey = "swyra:origin:lease:" .. origin
+    local invKey = prefix .. ":origin:inv:" .. origin
+    local leaseKey = prefix .. ":origin:lease:" .. origin
     local currentInv = redis.call("get", invKey)
     local curNum = tonumber(currentInv)
 
@@ -110,10 +112,10 @@ for i = 1, #KEYS do
             redis.call("expire", invKey, ttl)
         end
     end
-    redis.call("del", "swyra:origin:" .. origin)
-    redis.call("del", "swyra:origin:ver:" .. origin)
+    redis.call("del", prefix .. ":origin:" .. origin)
+    redis.call("del", prefix .. ":origin:ver:" .. origin)
     redis.call("del", leaseKey)
-    redis.call("hdel", "swyra:origin:leases", origin)
+    redis.call("hdel", prefix .. ":origin:leases", origin)
 end
 return 1
 `;
@@ -191,8 +193,11 @@ end
 local cleaned = 0
 local processed = 0
 
+local prefix = ARGV[4] or "swyra"
+if prefix == "" then prefix = "swyra" end
+
 local function checkAndCleanEntry(origin, version)
-    local leaseKey = "swyra:origin:lease:" .. origin
+    local leaseKey = prefix .. ":origin:lease:" .. origin
     local activeVal = redis.call('get', leaseKey)
     local activeVer = tonumber(activeVal)
 

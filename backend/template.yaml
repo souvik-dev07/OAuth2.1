@@ -34,6 +34,41 @@ Parameters:
     NoEcho: true
     Default: ""
     Description: Optional Upstash Redis REST Token for distributed rate limiting and token cache
+  FunctionNameParam:
+    Type: String
+    Default: ""
+    Description: Optional explicit Lambda function name (empty preserves CloudFormation-generated name)
+  MemorySizeParam:
+    Type: Number
+    Default: 256
+    AllowedValues: [256, 512, 1024, 1536]
+  ArchitectureParam:
+    Type: String
+    Default: x86_64
+    AllowedValues: [x86_64, arm64]
+  RedisKeyPrefix:
+    Type: String
+    Default: "swyra"
+  AllowDevClientsInProduction:
+    Type: String
+    Default: "false"
+  OpenAppMembershipBypassEnabled:
+    Type: String
+    Default: "false"
+  IdentityRegistrationMode:
+    Type: String
+    Default: "disabled"
+  DeploymentEnvironment:
+    Type: String
+    Default: "production"
+  EnableHttpApi:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+
+Conditions:
+  HasCustomFunctionName: !Not [!Equals [!Ref FunctionNameParam, ""]]
+  UseHttpApi: !Equals [!Ref EnableHttpApi, "true"]
 
 Globals:
   Function:
@@ -41,12 +76,77 @@ Globals:
     Runtime: nodejs24.x
 
 Resources:
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: HasCustomFunctionName
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${FunctionNameParam}"
+      RetentionInDays: 14
+
+  DevHttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Condition: UseHttpApi
+    Properties:
+      Name: !Sub "${AWS::StackName}-http-api"
+      ProtocolType: HTTP
+
+  DevHttpApiIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Condition: UseHttpApi
+    Properties:
+      ApiId: !Ref DevHttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt ApiFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  DevHttpApiRouteProxy:
+    Type: AWS::ApiGatewayV2::Route
+    Condition: UseHttpApi
+    Properties:
+      ApiId: !Ref DevHttpApi
+      RouteKey: "ANY /{proxy+}"
+      Target: !Sub "integrations/${DevHttpApiIntegration}"
+
+  DevHttpApiRouteRoot:
+    Type: AWS::ApiGatewayV2::Route
+    Condition: UseHttpApi
+    Properties:
+      ApiId: !Ref DevHttpApi
+      RouteKey: "ANY /"
+      Target: !Sub "integrations/${DevHttpApiIntegration}"
+
+  DevHttpApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Condition: UseHttpApi
+    Properties:
+      ApiId: !Ref DevHttpApi
+      StageName: "$default"
+      AutoDeploy: true
+      DefaultRouteSettings:
+        DetailedMetricsEnabled: true
+
+  DevHttpApiPermission:
+    Type: AWS::Lambda::Permission
+    Condition: UseHttpApi
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${DevHttpApi}/*/*"
+
   ApiFunction:
     Type: AWS::Serverless::Function
     Properties:
+      FunctionName: !If [HasCustomFunctionName, !Ref FunctionNameParam, !Ref "AWS::NoValue"]
       Handler: index.handler
       CodeUri: dist/
-      MemorySize: 256
+      MemorySize: !Ref MemorySizeParam
+      Architectures:
+        - !Ref ArchitectureParam
+      LoggingConfig: !If
+        - HasCustomFunctionName
+        - LogGroup: !Ref ApiLogGroup
+        - !Ref "AWS::NoValue"
 
       Environment:
         Variables:
@@ -58,9 +158,13 @@ Resources:
           GOOGLE_CLIENT_SECRET: !Ref GoogleClientSecret
           FRONTEND_URL: !Ref FrontendUrl
           INTERNAL_GATEWAY_SECRET: !Ref InternalGatewaySecret
-          ALLOW_DEV_CLIENTS_IN_PRODUCTION: "false"
+          ALLOW_DEV_CLIENTS_IN_PRODUCTION: !Ref AllowDevClientsInProduction
           TRUSTED_PROXY_CIDRS: !Ref TrustedProxyCidrs
           AUTH_PUBLIC_SIGNUP_ENABLED: "true"
+          OPEN_APP_MEMBERSHIP_BYPASS_ENABLED: !Ref OpenAppMembershipBypassEnabled
+          IDENTITY_REGISTRATION_MODE: !Ref IdentityRegistrationMode
+          REDIS_KEY_PREFIX: !Ref RedisKeyPrefix
+          DEPLOYMENT_ENVIRONMENT: !Ref DeploymentEnvironment
           UPSTASH_REDIS_REST_URL: !Ref UpstashRedisRestUrl
           UPSTASH_REDIS_REST_TOKEN: !Ref UpstashRedisRestToken
       FunctionUrlConfig:
@@ -70,3 +174,10 @@ Outputs:
   ApiUrl:
     Description: Lambda Function URL
     Value: !GetAtt ApiFunctionUrl.FunctionUrl
+  HttpApiUrl:
+    Condition: UseHttpApi
+    Description: API Gateway HTTP API v2 endpoint
+    Value: !Sub "https://${DevHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  FunctionName:
+    Description: Deployed Lambda Function Name
+    Value: !Ref ApiFunction
