@@ -6,8 +6,8 @@ import { config } from "../../../config";
 import { getIdpPublicKeyWithAlg } from "../../../middleware/admin-keys";
 import { isSupportedSigningAlgorithm } from "../../../security/crypto/signing-key-envelope";
 import { checkAccountEligibilityWithLedger } from "../../../security/policies/account-eligibility";
-import { BoundedEmergencyLimiter } from "../../../middleware/rate-limit";
-import { hashToken, resolveOAuthClient, checkPrivateAppTokenAccess, getTrustedClientIp } from "../../../security/validation/security";
+import { createRateLimiter } from "../../../middleware/rate-limit";
+import { hashToken, resolveOAuthClient, checkPrivateAppTokenAccess } from "../../../security/validation/security";
 import { resolveUserRoleForClient } from "../discovery/keys";
 import { filterConsumerClaims } from "../../identity/privacy/claim-policy";
 import { AccountKeyAccessError, type AccountKeyProvider } from "../../identity/accounts/account-key-provider";
@@ -48,7 +48,13 @@ export async function handleOAuthUserInfo(c: any): Promise<Response> {
 }
 
 const PQC_USERINFO_ALGS = new Set(["ML-DSA-44", "ML-DSA-65", "ML-DSA-87"]);
-const pqcUserInfoLimiter = new BoundedEmergencyLimiter(10000);
+const pqcUserInfoRateLimit = createRateLimiter({
+    windowMs: 60_000,
+    limit: 60,
+    prefix: "oauth_userinfo_pqc",
+    limiterName: "userInfo",
+    sensitivity: "auth",
+});
 
 async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Response> {
     try {
@@ -57,7 +63,7 @@ async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Respon
 
         // Inspect only the unverified protected header for verifier routing (claims remain untrusted until jwtVerify).
         // PQC (ML-DSA-*) tokens are not supported by Better Auth's RS256-only JWKS verifier, so routing them directly
-        // avoids a guaranteed JWKSNoMatchingKey failure and redundant DB/JWKS work while preserving rate limiting.
+        // avoids a guaranteed JWKSNoMatchingKey failure and redundant DB/JWKS work while preserving distributed rate limiting.
         let routedHeaderAlg: string | undefined;
         let routedKid: string | undefined;
         let skipBetterAuth = false;
@@ -68,10 +74,12 @@ async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Respon
                 routedKid = header.kid;
                 if (typeof routedHeaderAlg === "string" && PQC_USERINFO_ALGS.has(routedHeaderAlg)) {
                     skipBetterAuth = true;
-                    const ip = getTrustedClientIp(c);
-                    const rl = pqcUserInfoLimiter.increment(`userinfo_pqc:${ip}`, Date.now(), 60_000, 60);
-                    if (!rl.allowed) {
-                        return c.json({ error: "too_many_requests", message: "Too many requests. Please try again later." }, 429);
+                    let rateLimitPassed = false;
+                    const rlRes = await pqcUserInfoRateLimit(c, async () => {
+                        rateLimitPassed = true;
+                    });
+                    if (!rateLimitPassed && rlRes) {
+                        return rlRes;
                     }
                 }
             } catch {}

@@ -27,7 +27,9 @@ export type AuthEventType =
   | "password_reset"
   | "account_lockout"
   | "device_risk_elevated"
-  | "device_risk_high";
+  | "device_risk_high"
+  | "suspicious_login_challenge"
+  | "credential_compromise_lockdown";
 
 export interface AuthAuditEvent {
   _id?: any;

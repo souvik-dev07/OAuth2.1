@@ -1,0 +1,97 @@
+import crypto from "node:crypto";
+import { ObjectId, type Db } from "mongodb";
+import { recordAuthEvent } from "../../../infrastructure/database/state";
+
+export interface CompromisedPasswordResult {
+  compromised: boolean;
+  count: number;
+  screened: boolean;
+}
+
+/**
+ * k-Anonymity SHA-1 prefix check against Pwned Passwords range API.
+ * Never transmits plaintext passwords or full hashes; sends only the 5-char hex prefix.
+ */
+export async function checkCompromisedPassword(
+  password: string,
+  opts?: { fetchFn?: typeof fetch; timeoutMs?: number }
+): Promise<CompromisedPasswordResult> {
+  if (!password || typeof password !== "string") {
+    return { compromised: false, count: 0, screened: false };
+  }
+  if (process.env.NODE_ENV === "test" && !opts?.fetchFn && process.env.ENABLE_HIBP_IN_TEST !== "true") {
+    return { compromised: false, count: 0, screened: false };
+  }
+  const sha1 = crypto.createHash("sha1").update(password, "utf8").digest("hex").toUpperCase();
+  const prefix = sha1.slice(0, 5);
+  const suffix = sha1.slice(5);
+  const fetchFn = opts?.fetchFn ?? fetch;
+
+  try {
+    const res = await fetchFn(`https://api.pwnedpasswords.com/range/${prefix}`, {
+      headers: { "Add-Padding": "true", "User-Agent": "SWYRA-Auth-V2" },
+      signal: AbortSignal.timeout(opts?.timeoutMs ?? 2000),
+    });
+    if (!res.ok) {
+      return { compromised: false, count: 0, screened: false };
+    }
+    const text = await res.text();
+    for (const line of text.split(/\r?\n/)) {
+      const [hashSuffix, countStr] = line.trim().split(":");
+      if (hashSuffix === suffix) {
+        const count = Number(countStr) || 1;
+        return { compromised: count > 0, count, screened: true };
+      }
+    }
+    return { compromised: false, count: 0, screened: true };
+  } catch {
+    return { compromised: false, count: 0, screened: false };
+  }
+}
+
+export async function handleCompromisedAccountLockdown(
+  database: Db,
+  params: {
+    userId: string;
+    reason: string;
+    ipAddress?: string | null;
+    userAgent?: string | null;
+  }
+): Promise<void> {
+  const { userId, reason, ipAddress = null, userAgent = null } = params;
+  const filters: any[] = [{ id: userId }];
+  if (ObjectId.isValid(userId) && userId.length === 24) {
+    filters.push({ _id: new ObjectId(userId) });
+  }
+  const now = new Date();
+  await Promise.all([
+    database.collection("user").updateOne(
+      { $or: filters },
+      { $set: { compromisedCredential: true, tokensRevokedAt: now }, $inc: { tokenVersion: 1 } }
+    ),
+    database.collection("session").deleteMany({ userId }),
+    database.collection("oauth_token_families").updateMany(
+      { userId, status: { $ne: "revoked" } },
+      { $set: { status: "revoked", revokedAt: now, revokeReason: reason } }
+    ),
+    recordAuthEvent({
+      eventType: "credential_compromise_lockdown",
+      outcome: "denied",
+      userId,
+      ipAddress,
+      userAgent,
+      reason,
+    }),
+  ]);
+}
+
+export async function clearCompromisedAccountState(database: Db, userId: string): Promise<void> {
+  const filters: any[] = [{ id: userId }];
+  if (ObjectId.isValid(userId) && userId.length === 24) {
+    filters.push({ _id: new ObjectId(userId) });
+  }
+  await database.collection("user").updateOne(
+    { $or: filters },
+    { $set: { compromisedCredential: false, updatedAt: new Date() } }
+  );
+}

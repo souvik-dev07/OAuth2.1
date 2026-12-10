@@ -15,8 +15,57 @@ export let redis = redisEnabled
     })
   : null;
 
+function buildRateLimiters(client: Redis | null) {
+  if (!client) return undefined;
+  return {
+    signIn: new Ratelimit({
+      redis: client,
+      limiter: Ratelimit.slidingWindow(20, "60 s"),
+      prefix: `${config.redis.keyPrefix}:rl:signin`,
+    }),
+    twoFactor: new Ratelimit({
+      redis: client,
+      limiter: Ratelimit.slidingWindow(10, "60 s"),
+      prefix: `${config.redis.keyPrefix}:rl:2fa`,
+    }),
+    signUp: new Ratelimit({
+      redis: client,
+      limiter: Ratelimit.slidingWindow(5, "60 s"),
+      prefix: `${config.redis.keyPrefix}:rl:signup`,
+    }),
+    passwordReset: new Ratelimit({
+      redis: client,
+      limiter: Ratelimit.slidingWindow(5, "60 s"),
+      prefix: `${config.redis.keyPrefix}:rl:pwreset`,
+    }),
+    adminProvision: new Ratelimit({
+      redis: client,
+      limiter: Ratelimit.slidingWindow(5, "60 s"),
+      prefix: `${config.redis.keyPrefix}:rl:adminprovision`,
+    }),
+    corsLookup: new Ratelimit({
+      redis: client,
+      limiter: Ratelimit.slidingWindow(30, "60 s"),
+      prefix: `${config.redis.keyPrefix}:rl:corslookup`,
+    }),
+    credentialStuffingTarget: new Ratelimit({
+      redis: client,
+      limiter: Ratelimit.slidingWindow(15, "300 s"),
+      prefix: `${config.redis.keyPrefix}:rl:target`,
+    }),
+    userInfo: new Ratelimit({
+      redis: client,
+      limiter: Ratelimit.slidingWindow(60, "60 s"),
+      prefix: `${config.redis.keyPrefix}:rl:userinfo`,
+    }),
+  };
+}
+
+export let rateLimiters = buildRateLimiters(redis);
+
 export function setRedisClientForTesting(client: Redis | null): void {
   redis = client;
+  rateLimiters = buildRateLimiters(client);
 }
 
 if (!redisEnabled && config.env === "production") {
@@ -29,45 +78,7 @@ if (!redisEnabled && config.env === "production") {
   );
 }
 
-export const rateLimiters = redis
-  ? {
-      signIn: new Ratelimit({
-        redis,
-        limiter: Ratelimit.slidingWindow(20, "60 s"),
-        prefix: `${config.redis.keyPrefix}:rl:signin`,
-      }),
-      twoFactor: new Ratelimit({
-        redis,
-        limiter: Ratelimit.slidingWindow(10, "60 s"),
-        prefix: `${config.redis.keyPrefix}:rl:2fa`,
-      }),
-      signUp: new Ratelimit({
-        redis,
-        limiter: Ratelimit.slidingWindow(5, "60 s"),
-        prefix: `${config.redis.keyPrefix}:rl:signup`,
-      }),
-      passwordReset: new Ratelimit({
-        redis,
-        limiter: Ratelimit.slidingWindow(5, "60 s"),
-        prefix: `${config.redis.keyPrefix}:rl:pwreset`,
-      }),
-      adminProvision: new Ratelimit({
-        redis,
-        limiter: Ratelimit.slidingWindow(5, "60 s"),
-        prefix: `${config.redis.keyPrefix}:rl:adminprovision`,
-      }),
-      corsLookup: new Ratelimit({
-        redis,
-        limiter: Ratelimit.slidingWindow(30, "60 s"),
-        prefix: `${config.redis.keyPrefix}:rl:corslookup`,
-      }),
-      credentialStuffingTarget: new Ratelimit({
-        redis,
-        limiter: Ratelimit.slidingWindow(15, "300 s"),
-        prefix: `${config.redis.keyPrefix}:rl:target`,
-      }),
-    }
-  : undefined;
+// rateLimiters initialized via buildRateLimiters(redis) above
 
 export type RateLimiterName = keyof NonNullable<typeof rateLimiters>;
 

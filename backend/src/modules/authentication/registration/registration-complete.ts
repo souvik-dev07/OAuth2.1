@@ -17,6 +17,7 @@ import {
   getRegistrationTxEngine,
 } from "./registration-tx-engine";
 import { resolveAndEnrollSession } from "../../identity/sessions/browser-session-registry";
+import { checkCompromisedPassword } from "../credentials/compromised-password";
 import { AccountKeyAccessError, type AccountKeyProvider } from "../../identity/accounts/account-key-provider";
 import type { ProtectedProfileCollection } from "../../identity/profile/protected-profile-store";
 import type { UsernameBloomFilter } from "./username-bloom-filter";
@@ -172,6 +173,10 @@ export async function completeVerifiedRegistration(
   }
   if (typeof input.password !== "string" || !isStrongPassword(input.password)) {
     return { status: 400, body: { error: "invalid_request", code: "ERR_WEAK_PASSWORD", requestId } };
+  }
+  const compromisedCheck = await checkCompromisedPassword(input.password);
+  if (compromisedCheck.compromised) {
+    return { status: 400, body: { error: "compromised_password", code: "ERR_COMPROMISED_PASSWORD", requestId } };
   }
   const acceptedTermsVersion = typeof input.acceptedTermsVersion === "string" ? input.acceptedTermsVersion.trim() : "";
   if (!acceptedTermsVersion || acceptedTermsVersion.length > 32) {

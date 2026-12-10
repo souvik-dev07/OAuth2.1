@@ -17,6 +17,8 @@ import {
 } from "./authorization/interceptors";
 import { handleGetJwks, handleGetOpenIdConfiguration } from "./discovery/jwks";
 import { handleVerifyTotp, handleVerifyBackupCode } from "../authentication/mfa/two-factor";
+import { checkCompromisedPassword, clearCompromisedAccountState } from "../authentication/credentials/compromised-password";
+import { getDb } from "../../infrastructure/database/mongo";
 
 export const auth = new Hono();
 
@@ -108,6 +110,42 @@ auth.get("/oauth-authorization-server", handleGetOpenIdConfiguration);
 // 10. Validated Two-Factor Verification & Telemetry
 auth.post("/two-factor/verify-totp", handleVerifyTotp);
 auth.post("/two-factor/verify-backup-code", handleVerifyBackupCode);
+
+// 10.5 Password reset & password change compromised-credential screening
+async function handlePasswordMutationWithScreening(c: any): Promise<Response> {
+    const cloned = c.req.raw.clone();
+    const body = await cloned.json().catch(() => null);
+    const candidate = body && typeof body === "object" ? (body.newPassword ?? body.password) : null;
+    if (typeof candidate === "string" && candidate.length > 0) {
+        const check = await checkCompromisedPassword(candidate);
+        if (check.compromised) {
+            return c.json(
+                {
+                    status: false,
+                    error: "compromised_password",
+                    message: "This password has appeared in a known data breach. Please choose a different password.",
+                },
+                400
+            );
+        }
+    }
+    const res = await authProvider.handler(c.req.raw);
+    if (res.ok && c.req.path.endsWith("/change-password")) {
+        try {
+            const session = await authProvider.api.getSession({ headers: c.req.raw.headers });
+            if (session?.user?.id) {
+                const database = await getDb();
+                await clearCompromisedAccountState(database, session.user.id);
+            }
+        } catch {
+            // non-fatal cleanup
+        }
+    }
+    return res;
+}
+
+auth.post("/reset-password", handlePasswordMutationWithScreening);
+auth.post("/change-password", handlePasswordMutationWithScreening);
 
 // 11. Catch-all delegate to Better Auth
 auth.all("/*", async (c) => {

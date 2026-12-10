@@ -8,6 +8,7 @@ import {
 } from "../../../security/validation/security";
 import { config } from "../../../config";
 import { extractClientContext } from "../../oauth/clients/client-context";
+import { checkCompromisedPassword } from "./compromised-password";
 
 /**
  * Handle user registration (/sign-up/email).
@@ -117,7 +118,20 @@ export async function handleSignUpEmail(c: any): Promise<Response> {
     // Explicit sanitized payload to prevent mass assignment / privilege injection
     const sanitizedBody: Record<string, any> = {};
     if (body?.email && typeof body.email === "string") sanitizedBody.email = body.email.trim();
-    if (body?.password && typeof body.password === "string") sanitizedBody.password = body.password;
+    if (body?.password && typeof body.password === "string") {
+        const compromisedCheck = await checkCompromisedPassword(body.password);
+        if (compromisedCheck.compromised) {
+            return c.json(
+                {
+                    status: false,
+                    error: "compromised_password",
+                    message: "This password has appeared in a known data breach. Please choose a different password.",
+                },
+                400
+            );
+        }
+        sanitizedBody.password = body.password;
+    }
     if (body?.name && typeof body.name === "string") sanitizedBody.name = body.name.trim();
     if (body?.callbackURL && typeof body.callbackURL === "string") sanitizedBody.callbackURL = body.callbackURL;
 

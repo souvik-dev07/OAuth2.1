@@ -67,6 +67,7 @@ const securityTestFiles = [
   "tests/security/p0-engine-sessions.test.ts",
   "tests/security/pqc-ml-dsa-e2e.test.ts",
   "tests/security/redis-namespace-isolation.test.ts",
+  "tests/security/v2-device-security.test.ts",
   "tests/security/test-client-mode-transition.ts",
   "tests/security/cross-client-refresh-matrix.ts",
   "tests/security/full-production-adversarial-suite.ts",

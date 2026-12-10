@@ -16,6 +16,7 @@ import { BrandMark } from '@/components/BrandMark';
 import { AccountChooser, type BrowserAccountEntry } from '@/components/AccountChooser';
 import { apiFetch } from '@/lib/api';
 import { csrfHeaders } from '@/lib/csrf';
+import { assertBrowserPasskey, isWebAuthnSupported } from '@/lib/webauthn';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Eye, EyeOff } from 'lucide-react';
@@ -48,6 +49,9 @@ export const SignIn: React.FC = () => {
   const [selectingEntryId, setSelectingEntryId] = useState<string | null>(null);
   const [signingOutEntryId, setSigningOutEntryId] = useState<string | null>(null);
   const [chooserError, setChooserError] = useState<string | null>(null);
+  const [stepUpChallenge, setStepUpChallenge] = useState<{ challengeId: string; reasons: string[] } | null>(null);
+  const [stepUpTotpCode, setStepUpTotpCode] = useState('');
+  const [stepUpBusy, setStepUpBusy] = useState(false);
   const initialError = searchParams.get('error_description') || searchParams.get('error');
   const [error, setError] = useState<string | null>(
     initialError && initialError !== 'login_required' && initialError !== 'consent_required'
@@ -178,16 +182,92 @@ export const SignIn: React.FC = () => {
     }
   };
 
+  const finishAuthenticatedNavigation = async (resData?: Record<string, unknown>, fromCustomStepUp = false) => {
+    if (resData?.twoFactorRedirect) {
+      const twoFactorUrl = `/two-factor?${searchParams.toString()}`;
+      window.location.assign(twoFactorUrl);
+      return;
+    }
+
+    if (fromCustomStepUp && typeof resData?.url === 'string' && resData.url) {
+      setRedirecting(true);
+      window.location.assign(resData.url);
+      return;
+    }
+
+    if (!fromCustomStepUp && searchParams.has('sig')) {
+      setRedirecting(true);
+      return;
+    }
+
+    if (transactionId && !resData?.url) {
+      const listRes = await apiFetch('/api/identity/accounts');
+      const listJson = listRes.ok ? await listRes.json() : null;
+      const activeList: BrowserAccountEntry[] = Array.isArray(listJson?.accounts)
+        ? listJson.accounts.filter((a: BrowserAccountEntry) => a.status === 'active')
+        : [];
+      activeList.sort((a, b) => new Date(b.lastUsedAt || 0).getTime() - new Date(a.lastUsedAt || 0).getTime());
+      if (activeList[0]) {
+        await selectEntryAndContinue(activeList[0].entryId, selectionRevision);
+        return;
+      }
+    }
+
+    setRedirecting(true);
+    if (callbackURL) {
+      window.location.assign(callbackURL);
+    } else {
+      window.location.assign('/admin');
+    }
+  };
+
   const handleSignIn = async (values: z.infer<typeof signInSchema>) => {
     setLoading(true);
     setError(null);
 
     try {
-      const res = await authClient.signIn.email({
-        email: values.email,
-        password: values.password,
-        rememberMe: false,
-      });
+      let stepUpPayload: { challengeId: string; reasons: string[] } | null = null;
+      const res = await authClient.signIn.email(
+        {
+          email: values.email,
+          password: values.password,
+          rememberMe: false,
+        },
+        {
+          onError: async (ctx) => {
+            if (ctx.response?.status === 403) {
+              const errBody = (ctx.error && typeof ctx.error === 'object' ? ctx.error : null) as Record<string, unknown> | null;
+              const body = errBody ?? (await ctx.response.clone().json().catch(() => null));
+              if (body?.error === 'step_up_required' && typeof body?.challengeId === 'string') {
+                stepUpPayload = {
+                  challengeId: body.challengeId,
+                  reasons: Array.isArray(body.reasons) ? body.reasons.map(String) : ['suspicious_login'],
+                };
+              }
+            }
+          },
+        }
+      );
+
+      if (stepUpPayload) {
+        setStepUpChallenge(stepUpPayload);
+        setLoading(false);
+        return;
+      }
+
+      const resErr = res.error as Record<string, unknown> | null | undefined;
+      if (
+        resErr &&
+        (resErr.error === 'step_up_required' || resErr.code === 'step_up_required') &&
+        typeof resErr.challengeId === 'string'
+      ) {
+        setStepUpChallenge({
+          challengeId: resErr.challengeId,
+          reasons: Array.isArray(resErr.reasons) ? resErr.reasons.map(String) : ['suspicious_login'],
+        });
+        setLoading(false);
+        return;
+      }
 
       if (res.error) {
         setError(res.error.message || 'Authentication failed. Please verify credentials.');
@@ -195,42 +275,68 @@ export const SignIn: React.FC = () => {
         return;
       }
 
-      const resData = res.data as Record<string, unknown> | undefined;
-      if (resData?.twoFactorRedirect) {
-        const twoFactorUrl = `/two-factor?${searchParams.toString()}`;
-        window.location.assign(twoFactorUrl);
-        return;
-      }
-
-      if (searchParams.has('sig')) {
-        setRedirecting(true);
-        return;
-      }
-
-      if (transactionId && !resData?.url) {
-        const listRes = await apiFetch('/api/identity/accounts');
-        const listJson = listRes.ok ? await listRes.json() : null;
-        const activeList: BrowserAccountEntry[] = Array.isArray(listJson?.accounts)
-          ? listJson.accounts.filter((a: BrowserAccountEntry) => a.status === 'active')
-          : [];
-        activeList.sort((a, b) => new Date(b.lastUsedAt || 0).getTime() - new Date(a.lastUsedAt || 0).getTime());
-        if (activeList[0]) {
-          await selectEntryAndContinue(activeList[0].entryId, selectionRevision);
-          return;
-        }
-      }
-
-      setRedirecting(true);
-      if (callbackURL) {
-        window.location.assign(callbackURL);
-      } else {
-        window.location.assign('/admin');
-      }
+      await finishAuthenticatedNavigation(res.data as Record<string, unknown> | undefined);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'A network error occurred.';
       setError(msg);
       toast.error(msg);
       setLoading(false);
+    }
+  };
+
+  const handleStepUpPasskey = async () => {
+    if (!stepUpChallenge) return;
+    setStepUpBusy(true);
+    setError(null);
+    try {
+      const assertion = await assertBrowserPasskey(stepUpChallenge.challengeId);
+      const res = await apiFetch('/api/identity/devices/step-up/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
+        body: JSON.stringify({
+          challengeId: stepUpChallenge.challengeId,
+          webauthn: assertion,
+          trustDevice: true,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok) {
+        setError((data?.message as string) || (data?.error as string) || 'Passkey verification failed.');
+        setStepUpBusy(false);
+        return;
+      }
+      await finishAuthenticatedNavigation(data, true);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Passkey verification failed.');
+      setStepUpBusy(false);
+    }
+  };
+
+  const handleStepUpTotp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!stepUpChallenge || !stepUpTotpCode.trim()) return;
+    setStepUpBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch('/api/identity/devices/step-up/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
+        body: JSON.stringify({
+          challengeId: stepUpChallenge.challengeId,
+          totpCode: stepUpTotpCode.trim(),
+          trustDevice: true,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok) {
+        setError((data?.message as string) || (data?.error as string) || 'Invalid verification code.');
+        setStepUpBusy(false);
+        return;
+      }
+      await finishAuthenticatedNavigation(data, true);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Verification failed.');
+      setStepUpBusy(false);
     }
   };
 
@@ -365,7 +471,66 @@ export const SignIn: React.FC = () => {
             )}
 
             <CardContent className="p-6 sm:p-8 w-full">
-              {accounts.length > 0 && !showCredentialForm && (transactionId || callbackURL) ? (
+              {stepUpChallenge ? (
+                <div className="space-y-4" data-testid="step-up-challenge-panel">
+                  <div>
+                    <h2 className="font-heading text-2xl font-semibold text-foreground tracking-tight">
+                      Verify your device
+                    </h2>
+                    <p className="font-sans text-xs text-muted-foreground mt-1">
+                      Additional verification is required before releasing your session ({stepUpChallenge.reasons.join(', ')}).
+                    </p>
+                  </div>
+
+                  {error && (
+                    <div role="alert" className="rounded-lg border border-destructive/20 bg-destructive/10 p-3.5 font-sans text-xs text-destructive">
+                      {error}
+                    </div>
+                  )}
+
+                  {isWebAuthnSupported() && (
+                    <Button
+                      type="button"
+                      className="w-full"
+                      disabled={stepUpBusy}
+                      onClick={() => void handleStepUpPasskey()}
+                      data-testid="step-up-passkey-btn"
+                    >
+                      {stepUpBusy ? 'Verifying...' : 'Verify with Passkey'}
+                    </Button>
+                  )}
+
+                  <form onSubmit={(e) => void handleStepUpTotp(e)} className="space-y-3 pt-2 border-t border-border">
+                    <label className="block text-xs font-medium text-foreground">
+                      Or enter 6-digit authenticator code
+                    </label>
+                    <Input
+                      value={stepUpTotpCode}
+                      onChange={(e) => setStepUpTotpCode(e.target.value)}
+                      placeholder="123456"
+                      inputMode="numeric"
+                      maxLength={8}
+                      disabled={stepUpBusy}
+                    />
+                    <div className="flex items-center gap-2">
+                      <Button type="submit" variant="secondary" className="flex-1" disabled={stepUpBusy || !stepUpTotpCode.trim()}>
+                        Verify Code
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={stepUpBusy}
+                        onClick={() => {
+                          setStepUpChallenge(null);
+                          setError(null);
+                        }}
+                      >
+                        Back
+                      </Button>
+                    </div>
+                  </form>
+                </div>
+              ) : accounts.length > 0 && !showCredentialForm && (transactionId || callbackURL) ? (
                 <AccountChooser
                   accounts={accounts}
                   selectingEntryId={selectingEntryId}

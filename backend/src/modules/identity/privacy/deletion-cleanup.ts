@@ -100,6 +100,10 @@ export async function processNextDeletionCleanupJob(
         database.collection("oauthConsent").deleteMany({ $or: uFilters }),
         database.collection("user_app_registrations").deleteMany({ $or: uFilters }),
         database.collection("export_jobs").deleteMany({ ownerUserId: userId }),
+        database.collection("trusted_devices").deleteMany({ userId }),
+        database.collection("webauthn_credentials").deleteMany({ userId }),
+        database.collection("webauthn_challenges").deleteMany({ userId }),
+        database.collection("device_step_up_challenges").deleteMany({ userId }),
       ]);
 
       await Promise.all([

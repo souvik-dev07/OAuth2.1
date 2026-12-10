@@ -9,6 +9,7 @@ import { config } from "../../../config";
 import { getBrowserSessionCookieName } from "../../identity/sessions/browser-session-registry";
 import { attachOrdinaryBrowserSessionToResponse } from "../../identity/sessions/session-adapter";
 import { claimMatchedTotpStep, releaseTotpTimeStep, TotpReplayError } from "./totp-replay-guard";
+import { isAccountDeniedInLedger } from "../../../security/policies/account-eligibility";
 import {
     resolveValidatedMfaOauthContext,
     resolveCandidateMfaUser,
@@ -55,6 +56,20 @@ export async function handleVerifyTotp(c: Context) {
 
     let claimedStep: number | null = null;
     if (candidateUser?.id) {
+        const candDoc = await findUserById(database, candidateUser.id);
+        if (
+            !candDoc ||
+            candDoc.banned ||
+            candDoc.disabled === true ||
+            candDoc.isActive === false ||
+            candDoc.status === "deleting" ||
+            candDoc.status === "deleted" ||
+            Boolean(candDoc.deletedAt) ||
+            candDoc.compromisedCredential === true ||
+            (await isAccountDeniedInLedger(database, candidateUser.id))
+        ) {
+            return c.json({ error: "access_denied", message: "Account unavailable or requires password recovery" }, 403);
+        }
         const body = await c.req.raw.clone().json().catch(() => null);
         const code = typeof body?.code === "string" ? body.code.trim() : "";
         if (code) {

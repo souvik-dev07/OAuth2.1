@@ -4,6 +4,7 @@ import { ArrowLeftRight, Database, Lock, Shield, User } from "lucide-react";
 import { AccountChooser, type BrowserAccountEntry } from "@/components/AccountChooser";
 import { AccountTotpPanel } from "@/components/AccountTotpPanel";
 import { AccountSessionsAppsPanel } from "@/components/AccountSessionsAppsPanel";
+import { AccountTrustedDevicesPanel } from "@/components/AccountTrustedDevicesPanel";
 import { Button } from "@/components/ui/button";
 import { csrfHeaders } from "@/lib/csrf";
 import { clearOwnerContextHandle, fetchOwnerContextMe, issueOwnerContext } from "@/lib/identityContext";
@@ -175,8 +176,9 @@ export default function AccountDashboard() {
             />
           </div>
 
-          <div className="lg:col-span-7">
+          <div className="lg:col-span-7 space-y-6">
             <AccountSessionsAppsPanel />
+            <AccountTrustedDevicesPanel />
           </div>
         </div>
       </main>

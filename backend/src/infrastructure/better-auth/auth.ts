@@ -72,6 +72,10 @@ export const authProvider = betterAuth({
                     { $or: uFilters, status: { $ne: "revoked" } },
                     { $set: { status: "revoked", revokedAt: now } }
                 ),
+                database.collection("user").updateOne(
+                    { $or: [{ id: user.id }, ...(ObjectId.isValid(user.id) && user.id.length === 24 ? [{ _id: new ObjectId(user.id) }] : [])] },
+                    { $set: { compromisedCredential: false, tokensRevokedAt: now, updatedAt: now }, $inc: { tokenVersion: 1 } }
+                ),
             ]);
         },
     },

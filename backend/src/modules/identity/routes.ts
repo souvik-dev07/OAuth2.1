@@ -36,6 +36,15 @@ import {
   totpSubjectRateLimit,
 } from "../authentication/mfa/totp";
 import { handleMailCallback } from "../../infrastructure/mail/mail-webhooks";
+import {
+  handleListDevices,
+  handleRevokeDevice,
+  handleWebAuthnRegisterOptions,
+  handleWebAuthnRegisterVerify,
+  handleWebAuthnAssertOptions,
+  handleWebAuthnAssertVerify,
+  handleVerifyLoginStepUp,
+} from "./devices/devices";
 
 const identity = new Hono();
 
@@ -59,6 +68,8 @@ identity.use("/apps", csrfProtection);
 identity.use("/apps/*", csrfProtection);
 identity.use("/me", csrfProtection);
 identity.use("/me/*", csrfProtection);
+identity.use("/devices", csrfProtection);
+identity.use("/devices/*", csrfProtection);
 
 identity.get("/registration/config", handleGetRegistrationConfig);
 identity.get("/registration/intent/:intentId", handleGetRegistrationIntentStatus);
@@ -94,6 +105,14 @@ identity.patch("/me", totpIpRateLimit, handlePatchOwnerMe);
 identity.post("/me/export", totpIpRateLimit, handleCreateOwnerExport);
 identity.get("/me/export/:jobId", handleGetOwnerExportStatus);
 identity.get("/me/export/:jobId/download", handleDownloadOwnerExport);
+
+identity.get("/devices", handleListDevices);
+identity.post("/devices/:deviceId/revoke", totpIpRateLimit, handleRevokeDevice);
+identity.post("/devices/webauthn/register/options", totpIpRateLimit, handleWebAuthnRegisterOptions);
+identity.post("/devices/webauthn/register/verify", totpIpRateLimit, handleWebAuthnRegisterVerify);
+identity.post("/devices/webauthn/assert/options", totpIpRateLimit, handleWebAuthnAssertOptions);
+identity.post("/devices/webauthn/assert/verify", totpIpRateLimit, handleWebAuthnAssertVerify);
+identity.post("/devices/step-up/verify", totpIpRateLimit, handleVerifyLoginStepUp);
 identity.post("/me/deletion", totpIpRateLimit, handleRequestOwnerDeletion);
 identity.get("/deletion/status", handleGetDeletionStatus);
 identity.get("/privacy", handleGetOwnerPrivacy);

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { getCookie } from "hono/cookie";
 import { ObjectId } from "mongodb";
 import { DEVICE_BINDING_COOKIE, extractCoarseDeviceSignals } from "../../../security/device/device-risk";
+import { evaluatePreIssuanceLoginRisk, registerTrustedDevice } from "../../../security/device/trusted-devices";
 import { authProvider } from "../../../infrastructure/better-auth/auth";
 import { getDb } from "../../../infrastructure/database/mongo";
 import {
@@ -164,6 +165,86 @@ export async function handleSignInEmail(c: any): Promise<Response> {
                 );
             }
         }
+        // Pre-issuance suspicious-login risk gate BEFORE Better Auth creates any session
+        const incomingDev = getCookie(c, DEVICE_BINDING_COOKIE);
+        const preSignals = extractCoarseDeviceSignals(c.req.raw.headers, incomingDev);
+        if (user && typeof body.password === "string") {
+            const preRisk = await evaluatePreIssuanceLoginRisk(database, { user, signals: preSignals });
+            const requiresCustomStepUp = preRisk.blockLogin || (preRisk.requireStepUp && !user.twoFactorEnabled);
+            if (requiresCustomStepUp) {
+                const preUserId = String(user.id || user._id);
+                const preUserFilters: any[] = [{ userId: preUserId }];
+                if (ObjectId.isValid(preUserId) && preUserId.length === 24) {
+                    preUserFilters.push({ userId: new ObjectId(preUserId) });
+                }
+                const credAcc = await database.collection("account").findOne({
+                    $or: preUserFilters,
+                    providerId: "credential",
+                });
+                let passwordValid = false;
+                if (credAcc && typeof credAcc.password === "string") {
+                    const ctx = await (authProvider as any).$context;
+                    passwordValid = await ctx.password.verify({
+                        hash: credAcc.password,
+                        password: body.password,
+                    });
+                } else {
+                    await executeDummyHash();
+                }
+
+                if (!passwordValid) {
+                    await recordAuthEvent({
+                        eventType: "sign_in",
+                        outcome: "failure",
+                        targetIdentifier,
+                        clientId: boundClientId,
+                        clientName: boundClientName,
+                        ipAddress: safeIp,
+                        userAgent: safeUserAgent,
+                        reason: "invalid_credentials",
+                    });
+                    return c.json(
+                        { status: false, error: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" },
+                        401
+                    );
+                }
+
+                const challengeId = `stepup_${crypto.randomBytes(12).toString("hex")}`;
+                await database.collection("device_step_up_challenges").insertOne({
+                    challengeId,
+                    userId: preUserId,
+                    tokenVersion: typeof user.tokenVersion === "number" ? user.tokenVersion : 1,
+                    deviceKeyDigest: preSignals.deviceKeyDigest,
+                    uaFamily: preSignals.uaFamily,
+                    ipPrefix: preSignals.ipPrefix,
+                    reasons: preRisk.reasons,
+                    status: "pending",
+                    createdAt: new Date(),
+                    expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+                });
+                await recordAuthEvent({
+                    eventType: "suspicious_login_challenge",
+                    outcome: "denied",
+                    userId: preUserId,
+                    targetIdentifier,
+                    clientId: boundClientId,
+                    clientName: boundClientName,
+                    ipAddress: safeIp,
+                    userAgent: safeUserAgent,
+                    reason: preRisk.reasons.join(",") || "suspicious_login",
+                });
+                return c.json(
+                    {
+                        status: false,
+                        error: "step_up_required",
+                        challengeId,
+                        reasons: preRisk.reasons,
+                        message: "Additional verification required before releasing session",
+                    },
+                    403
+                );
+            }
+        }
     }
 
     // Forward authentication request to Better Auth
@@ -242,6 +323,14 @@ export async function handleSignInEmail(c: any): Promise<Response> {
                 { _id: new ObjectId(sessionId) },
                 { $set: { deviceBinding } }
             ).catch(() => {});
+            if (authUserId && deviceBinding.deviceKeyDigest) {
+                await registerTrustedDevice(database, {
+                    userId: authUserId,
+                    deviceKeyDigest: deviceBinding.deviceKeyDigest,
+                    uaFamily: deviceBinding.uaFamily,
+                    ipPrefix: deviceBinding.ipPrefix,
+                }).catch(() => {});
+            }
         }
         if (attached.capacityExceeded) {
             await recordAuthEvent({

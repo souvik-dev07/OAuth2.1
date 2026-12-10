@@ -240,3 +240,15 @@ Measured via `aws-full-qualification.mjs` with bounded concurrency (`7 + 7 + 7`,
   - Bounded Cold Compute (`Init + Exec`, n=21 on `/health`, 0 throttles): p50 **`1,155.58 ms`**, p95 **`1,321.48 ms`** (`Init` p50 `680.09 ms`, `Cold Exec` p50 `574.42 ms`).
   - Warm Lambda `Duration` (n=437): p50 **`8.85 ms`**, p95 **`87.42 ms`**, mean billed **`78.47 ms`**, peak memory p95 **`201 MB`**.
 - **CI Fix:** Added missing `working-directory: backend` to `Run Redis Namespace Isolation Tests` in `.github/workflows/ci.yml` after `Frontend Lint & Build` passed on run `48410227010`.
+
+---
+
+## 17. Trusted-Device, WebAuthn Level 3 & Cloud Redeployment Qualification (2026-12-10)
+
+- **Deployed Lambda:** `swyra-auth-v2-dev` (`512 MB`, `nodejs24.x`, `x86_64`, `ap-south-1`, `CodeSha256: iaxhZ7tH5tGRvJY6/1o6KiLxxdiNcsl5e3rrvoOwryU=`, `LastModified: 2026-12-10T08:42:43.000+0000`).
+- **Cloud Verification (`https://2tkpsqol3i.execute-api.ap-south-1.amazonaws.com`):**
+  - `GET /.well-known/jwks.json`: **PASS** (`4` keys: `RS256`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`).
+  - WebAuthn Registration (`register/options` `200`, `register/verify` `201`), unknown-device pre-issuance gate (`403 step_up_required`, zero cookies), and `POST /api/identity/devices/step-up/verify` (`200`, session issued): **PASS**.
+  - Bounded Warm HTTPS Latency (`ap-south-1`): `GET /health` (n=15) p50 **`75.2 ms`** / p95 **`83.8 ms`**; `GET /api/auth/get-session` (n=15) p50 **`102.4 ms`** / p95 **`134.1 ms`**; `GET /api/identity/devices` (n=15) p50 **`119.8 ms`** / p95 **`137.5 ms`**.
+  - Localhost-proxied Chromium Virtual Authenticator against AWS: **BLOCKED** by intentional WebAuthn RP ID / Origin binding (`FrontendUrl` on `swyra-auth-v2-dev` is `https://2tkpsqol3i.execute-api.ap-south-1.amazonaws.com`; real browser Virtual Authenticator E2E passes locally via `npm run test:device-browser-e2e`).
+- **Details:** See [v2-device-security-qualification.md](v2-device-security-qualification.md).

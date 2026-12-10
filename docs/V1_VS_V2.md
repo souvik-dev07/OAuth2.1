@@ -145,3 +145,8 @@ Per reporting rules, V1 AWS Lambda CloudWatch metrics were **not** independently
 
 ### UserInfo Optimization Update (2026-12-10)
 - Direct PQC verifier routing + parallel family/role lookup in `userinfo.ts` reduced live 512 MB `ML-DSA-44` UserInfo p50 from **`380.89 ms` to `74.44 ms`** (**-80.5%**) and p95 from **`624.58 ms` to `160.52 ms`** (**-74.3%**), matching `RS256` (`76.92 ms` p50).
+
+### Trusted-Device, WebAuthn & Compromised-Credential Update (2026-12-10)
+- **Distributed UserInfo Rate Limit:** Replaced in-process `BoundedEmergencyLimiter` on PQC UserInfo with Redis-backed `createRateLimiter` (`rateLimiters.userInfo`, 60/60s), verified across 2 independent Redis clients (`p50=2.34 ms`, `p95=10.56 ms`) + outage fallback.
+- **Pre-Issuance Suspicious-Login Gate & WebAuthn Level 3:** Added zero-session pre-issuance `trusted_devices` risk evaluation in `sign-in.ts`, atomic step-up completion (`POST /api/identity/devices/step-up/verify` with `tokenVersion`, ledger, and revocation rechecks), WebAuthn Level 3 verification (`EC2 P-256`, `Ed25519`, `RS256`) with `UV`/bounds/immutable `BE`/atomic `signCount`, k-anonymity compromised-password screening across signup/registration/reset/change, and frontend Passkey/Step-Up UI.
+- **Qualification:** Verified locally via `test:device-security` (`7/7` PASS), `test:device-browser-e2e` (Playwright Virtual Authenticator PASS), `test:browser-e2e` (`5/5` phases PASS), `test:unit` (`17/17` PASS), `test:all-security:local` (`66/67` + `p4-optional-user-totp` `2/2` PASS), and deployed to `swyra-auth-v2-dev` (`CodeSha256: iaxhZ7tH5tGRvJY6/1o6KiLxxdiNcsl5e3rrvoOwryU=`, `GET /api/identity/devices` p50 `119.8 ms`). Details in [v2-device-security-qualification.md](reviews/v2-device-security-qualification.md).

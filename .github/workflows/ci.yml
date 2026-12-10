@@ -197,6 +197,19 @@ jobs:
         working-directory: backend
         run: npm run test:redis-namespace-isolation
 
+      - name: Run Device & WebAuthn Security Tests
+        working-directory: backend
+        env:
+          NODE_ENV: test
+          BETTER_AUTH_SECRET: "ci_better_auth_secret_minimum_32_characters_long_key"
+          BETTER_AUTH_URL: http://localhost:3000
+          FRONTEND_URL: http://localhost:5174
+          GOOGLE_CLIENT_ID: test-google-id
+          GOOGLE_CLIENT_SECRET: test-google-secret
+          TRUSTED_PROXY_CIDRS: "10.0.0.0/8,127.0.0.1/32"
+          INTERNAL_GATEWAY_SECRET: "ci_internal_gateway_secret_minimum_32_characters_key"
+        run: npm run test:device-security
+
       - name: Stop Shared Test MongoDB Service (Docker)
         if: always()
         run: npm run test:mongo:stop
@@ -208,6 +221,10 @@ jobs:
       - name: Build Standalone Node Server Bundle
         working-directory: backend
         run: npm run build:node
+
+      - name: Run Playwright WebAuthn Virtual Authenticator Browser E2E
+        working-directory: backend
+        run: npm run test:device-browser-e2e
 
       - name: Validate SAM CloudFormation Template
         working-directory: backend
