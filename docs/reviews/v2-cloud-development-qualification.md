@@ -245,10 +245,10 @@ Measured via `aws-full-qualification.mjs` with bounded concurrency (`7 + 7 + 7`,
 
 ## 17. Trusted-Device, WebAuthn Level 3 & Cloud Redeployment Qualification (2026-12-10)
 
-- **Deployed Lambda:** `swyra-auth-v2-dev` (`512 MB`, `nodejs24.x`, `x86_64`, `ap-south-1`, `CodeSha256: iaxhZ7tH5tGRvJY6/1o6KiLxxdiNcsl5e3rrvoOwryU=`, `LastModified: 2026-12-10T08:42:43.000+0000`).
-- **Cloud Verification (`https://2tkpsqol3i.execute-api.ap-south-1.amazonaws.com`):**
-  - `GET /.well-known/jwks.json`: **PASS** (`4` keys: `RS256`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`).
-  - WebAuthn Registration (`register/options` `200`, `register/verify` `201`), unknown-device pre-issuance gate (`403 step_up_required`, zero cookies), and `POST /api/identity/devices/step-up/verify` (`200`, session issued): **PASS**.
-  - Bounded Warm HTTPS Latency (`ap-south-1`): `GET /health` (n=15) p50 **`75.2 ms`** / p95 **`83.8 ms`**; `GET /api/auth/get-session` (n=15) p50 **`102.4 ms`** / p95 **`134.1 ms`**; `GET /api/identity/devices` (n=15) p50 **`119.8 ms`** / p95 **`137.5 ms`**.
-  - Localhost-proxied Chromium Virtual Authenticator against AWS: **BLOCKED** by intentional WebAuthn RP ID / Origin binding (`FrontendUrl` on `swyra-auth-v2-dev` is `https://2tkpsqol3i.execute-api.ap-south-1.amazonaws.com`; real browser Virtual Authenticator E2E passes locally via `npm run test:device-browser-e2e`).
+- **Deployed Candidate Commit:** `a682b8d`
+- **Deployed Lambda:** `swyra-auth-v2-dev` (`512 MB`, `nodejs24.x`, `x86_64`, `ap-south-1`, `CodeSha256: npTH3KVJfoMlIwBsXlOX0m73c4sX0QXqgvvx+Nf7X9k=`, `LastModified: 2026-12-10T10:13:40.000+0000`, `WebAuthnRpId=localhost`, `WebAuthnAllowedOrigins=https://localhost:5175`).
+- **Live AWS HTTPS Browser Qualification (`https://localhost:5175` -> `https://2tkpsqol3i.execute-api.ap-south-1.amazonaws.com`):**
+  - Disallowed WebAuthn origin (`https://evil.example`): **PASS (`403`)**.
+  - Chromium Virtual Authenticator Passkey enrollment (`https://localhost:5175/account`), wrong-password (`401`), unknown-device pre-issuance gate (`403 step_up_required`, zero session cookies), Passkey step-up (`200` with `rpId=localhost`), challenge replay (`409`), and device revocation (`200`): **PASS**.
+  - Bounded Warm HTTPS Latency (`n=10`, 250ms spacing): `POST /api/auth/sign-in/email` (known-device) p50 **`676.1 ms`** / p95 **`980.3 ms`** (`err=0`); `GET /api/auth/get-session` p50 **`102.1 ms`** / p95 **`364.6 ms`** (`err=1`); `GET /api/identity/devices` (n=15) p50 **`119.8 ms`** / p95 **`137.5 ms`**.
 - **Details:** See [v2-device-security-qualification.md](v2-device-security-qualification.md).
