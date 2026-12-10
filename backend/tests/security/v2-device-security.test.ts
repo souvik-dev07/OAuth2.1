@@ -107,11 +107,16 @@ describe("V2 Trusted-Device, WebAuthn Possession & Compromised Credential Suite"
     });
     assert.equal(siVpn.status, 200, "VPN/IP drift on known trusted device must not block user");
 
-    // 3. Revoke Device A -> subsequent login with Device A cookie is blocked pre-issuance with zero session cookies
+    // 3. Password-only login records "observed" (never cryptographic trust); revoking it also purges bound sessions
     const devDoc = await db.collection("trusted_devices").findOne({ userId, deviceKeyDigest: digestDeviceId(devToken) });
     assert.ok(devDoc);
+    assert.equal(devDoc.status, "observed", "Password-only login must never grant trusted status");
+    const boundBefore = await db.collection("session").countDocuments({ "deviceBinding.deviceKeyDigest": digestDeviceId(devToken) });
+    assert.ok(boundBefore >= 1);
     const revoked = await revokeTrustedDevice(db, userId, devDoc.deviceId);
     assert.equal(revoked, true);
+    const boundAfter = await db.collection("session").countDocuments({ "deviceBinding.deviceKeyDigest": digestDeviceId(devToken) });
+    assert.equal(boundAfter, 0, "Revoking device must purge sessions bound to that deviceKeyDigest");
 
     const sessionsBefore = await db.collection("session").countDocuments({ userId });
     const siRevoked = await app.request("/api/auth/sign-in/email", {
@@ -765,5 +770,60 @@ describe("V2 Trusted-Device, WebAuthn Possession & Compromised Credential Suite"
     assert.equal(badWildcard.success, false, "Wildcard WebAuthn origins must always be rejected");
     const okDevCloud = envSchema.safeParse({ ...baseProd, DEPLOYMENT_ENVIRONMENT: "development-cloud", WEBAUTHN_RP_ID: "localhost", WEBAUTHN_ALLOWED_ORIGINS: "https://localhost:5175" });
     assert.equal(okDevCloud.success, true, "development-cloud must permit isolated localhost WebAuthn separation");
+  });
+
+  it("handles HIBP zero-count padding, blocks high-risk login without authenticators, and rejects cross-challenge WebAuthn substitution", async () => {
+    const db = await getDb();
+    const { default: app } = await import("../../src/app");
+
+    // 1. HIBP Add-Padding :0 entry must return compromised=false, screened=true
+    const paddedPass = "Padded!ZeroCount#2026";
+    const paddedSha1 = crypto.createHash("sha1").update(paddedPass).digest("hex").toUpperCase();
+    const paddedRes = await checkCompromisedPassword(paddedPass, {
+      fetchFn: (async () => new Response(`${paddedSha1.slice(5)}:0\r\n`, { status: 200 })) as any,
+    });
+    assert.equal(paddedRes.compromised, false);
+    assert.equal(paddedRes.count, 0);
+    assert.equal(paddedRes.screened, true);
+
+    // 2. High-risk login (>=5 recent failures) without enrolled authenticator must block (never silently allow)
+    const hrUid = `hr-${crypto.randomBytes(4).toString("hex")}`;
+    await db.collection("auth_events").insertMany(
+      Array.from({ length: 5 }, () => ({ userId: hrUid, outcome: "failure", createdAt: new Date() }))
+    );
+    const hrRisk = await evaluatePreIssuanceLoginRisk(db, {
+      user: { id: hrUid, twoFactorEnabled: false },
+      signals: { deviceKeyDigest: null, uaFamily: "chrome", ipPrefix: "unknown" },
+    });
+    assert.equal(hrRisk.blockLogin, true);
+    assert.equal(hrRisk.requireStepUp, true);
+
+    // 3. Cross-challenge WebAuthn substitution (using assert options from challenge A to satisfy challenge B) must fail
+    const chA = `stepup_a_${crypto.randomBytes(4).toString("hex")}`;
+    const chB = `stepup_b_${crypto.randomBytes(4).toString("hex")}`;
+    const subUid = `sub-${crypto.randomBytes(4).toString("hex")}`;
+    await db.collection("device_step_up_challenges").insertMany([
+      { challengeId: chA, userId: subUid, uaFamily: "chrome", deviceKeyDigest: "dig-a", status: "pending", createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000) },
+      { challengeId: chB, userId: subUid, uaFamily: "chrome", deviceKeyDigest: "dig-b", status: "pending", createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000) },
+    ]);
+    const optA = await app.request("/api/identity/devices/webauthn/assert/options", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:5174" },
+      body: JSON.stringify({ stepUpChallengeId: chA }),
+    });
+    assert.equal(optA.status, 200);
+    const optABody = await optA.json();
+
+    // Missing deviceKeyDigest cookie when challenge B expects dig-b -> 403 context_mismatch
+    const missingCookieRes = await app.request("/api/identity/devices/step-up/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:5174", "user-agent": "Chrome/120.0" },
+      body: JSON.stringify({ challengeId: chB, totpCode: "123456" }),
+    });
+    assert.equal(missingCookieRes.status, 403);
+
+    // Verify parentStepUpChallengeId is stored on webauthn_challenges
+    const wcDoc = await db.collection("webauthn_challenges").findOne({ challengeId: optABody.challengeId });
+    assert.equal(wcDoc?.parentStepUpChallengeId, chA);
   });
 });

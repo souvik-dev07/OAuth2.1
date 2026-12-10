@@ -328,10 +328,24 @@ export async function createRealRedisServer(
     process.removeListener("SIGINT", cleanupContainer);
     process.removeListener("SIGTERM", cleanupContainer);
     if (dedicatedContainerName) {
-      try {
-        execSync(`docker stop -t 1 ${dedicatedContainerName}`, { stdio: "ignore" });
-      } catch {}
+      const targetName = dedicatedContainerName;
       dedicatedContainerName = null;
+      try {
+        execSync(`docker stop -t 1 ${targetName}`, { stdio: "ignore" });
+      } catch {}
+      try {
+        execSync(`docker rm -f ${targetName}`, { stdio: "ignore" });
+      } catch {}
+      const deadline = Date.now() + 3000;
+      while (Date.now() < deadline) {
+        try {
+          const left = execSync(`docker ps -a -q -f name=^/${targetName}$`, { stdio: "pipe" }).toString().trim();
+          if (!left) break;
+        } catch {
+          break;
+        }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      }
     }
   };
 

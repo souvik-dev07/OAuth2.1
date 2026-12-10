@@ -100,7 +100,7 @@ export function coseKeyToPublicKey(coseBytes: Buffer): { keyObject: crypto.KeyOb
 
 export async function issueWebAuthnChallenge(
   database: Db,
-  params: { userId: string; purpose: WebAuthnPurpose; rpId: string; origin: string; ttlMs?: number }
+  params: { userId: string; purpose: WebAuthnPurpose; rpId: string; origin: string; parentStepUpChallengeId?: string; ttlMs?: number }
 ): Promise<{ challengeId: string; challenge: string; expiresAt: Date }> {
   const challengeId = `wac_${crypto.randomBytes(12).toString("hex")}`;
   const challenge = crypto.randomBytes(32).toString("base64url");
@@ -110,6 +110,7 @@ export async function issueWebAuthnChallenge(
     challengeId,
     userId: params.userId,
     purpose: params.purpose,
+    parentStepUpChallengeId: params.parentStepUpChallengeId ?? null,
     challenge,
     rpId: params.rpId,
     origin: params.origin,
@@ -122,17 +123,21 @@ export async function issueWebAuthnChallenge(
 
 async function consumeChallenge(
   database: Db,
-  params: { challengeId: string; userId: string; purpose: WebAuthnPurpose }
+  params: { challengeId: string; userId: string; purpose: WebAuthnPurpose; expectedParentStepUpChallengeId?: string }
 ) {
   const now = new Date();
+  const filter: Record<string, any> = {
+    challengeId: params.challengeId,
+    userId: params.userId,
+    purpose: params.purpose,
+    consumedAt: null,
+    expiresAt: { $gt: now },
+  };
+  if (params.expectedParentStepUpChallengeId !== undefined) {
+    filter.parentStepUpChallengeId = params.expectedParentStepUpChallengeId;
+  }
   const doc = await database.collection("webauthn_challenges").findOneAndUpdate(
-    {
-      challengeId: params.challengeId,
-      userId: params.userId,
-      purpose: params.purpose,
-      consumedAt: null,
-      expiresAt: { $gt: now },
-    },
+    filter,
     { $set: { consumedAt: now } },
     { returnDocument: "before" }
   );
@@ -245,6 +250,7 @@ export async function verifyWebAuthnAssertion(
     userId: string;
     challengeId: string;
     purpose: "authenticate" | "step_up";
+    expectedParentStepUpChallengeId?: string;
     credentialId: string;
     clientDataJSON: string;
     authenticatorData: string;
@@ -256,6 +262,7 @@ export async function verifyWebAuthnAssertion(
     challengeId: params.challengeId,
     userId: params.userId,
     purpose: params.purpose,
+    expectedParentStepUpChallengeId: params.expectedParentStepUpChallengeId,
   });
 
   const cred = await database.collection("webauthn_credentials").findOne({

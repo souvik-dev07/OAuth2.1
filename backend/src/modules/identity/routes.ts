@@ -39,6 +39,7 @@ import { handleMailCallback } from "../../infrastructure/mail/mail-webhooks";
 import {
   handleListDevices,
   handleRevokeDevice,
+  handleRevokeCredential,
   handleWebAuthnRegisterOptions,
   handleWebAuthnRegisterVerify,
   handleWebAuthnAssertOptions,
@@ -108,6 +109,7 @@ identity.get("/me/export/:jobId/download", handleDownloadOwnerExport);
 
 identity.get("/devices", handleListDevices);
 identity.post("/devices/:deviceId/revoke", totpIpRateLimit, handleRevokeDevice);
+identity.post("/devices/credentials/:credentialId/revoke", totpIpRateLimit, handleRevokeCredential);
 identity.post("/devices/webauthn/register/options", totpIpRateLimit, handleWebAuthnRegisterOptions);
 identity.post("/devices/webauthn/register/verify", totpIpRateLimit, handleWebAuthnRegisterVerify);
 identity.post("/devices/webauthn/assert/options", totpIpRateLimit, handleWebAuthnAssertOptions);

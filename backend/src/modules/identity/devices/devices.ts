@@ -15,6 +15,7 @@ import { isAccountDeniedInLedger } from "../../../security/policies/account-elig
 import {
   listTrustedDevices,
   revokeTrustedDevice,
+  revokeWebAuthnCredential,
   registerTrustedDevice,
 } from "../../../security/device/trusted-devices";
 import {
@@ -97,6 +98,17 @@ function resolveWebAuthnOriginAndRpId(c: Context): { ok: true; origin: string; r
   return { ok: true, origin, rpId };
 }
 
+export async function handleRevokeCredential(c: Context): Promise<Response> {
+  const database = await getDb();
+  const owner = await resolveOwner(c, database);
+  if (!owner.ok) return owner.response;
+  const credentialId = c.req.param("credentialId") || "";
+  if (!credentialId) return c.json({ error: "invalid_request" }, 400);
+  const revoked = await revokeWebAuthnCredential(database, owner.userId, credentialId);
+  if (!revoked) return c.json({ error: "not_found" }, 404);
+  return c.json({ revoked: true, credentialId });
+}
+
 export async function handleWebAuthnRegisterOptions(c: Context): Promise<Response> {
   const database = await getDb();
   const owner = await resolveOwner(c, database);
@@ -175,6 +187,7 @@ export async function handleWebAuthnAssertOptions(c: Context): Promise<Response>
   let userId = typeof body?.userId === "string" ? body.userId : "";
   let purpose: "authenticate" | "step_up" = body?.purpose === "step_up" ? "step_up" : "authenticate";
 
+  let parentStepUpChallengeId: string | undefined;
   if (!userId && typeof body?.stepUpChallengeId === "string" && body.stepUpChallengeId) {
     const stepUp = await database.collection("device_step_up_challenges").findOne({
       challengeId: body.stepUpChallengeId,
@@ -184,6 +197,7 @@ export async function handleWebAuthnAssertOptions(c: Context): Promise<Response>
     if (!stepUp) return c.json({ error: "invalid_or_expired_challenge" }, 404);
     userId = String(stepUp.userId);
     purpose = "step_up";
+    parentStepUpChallengeId = String(stepUp.challengeId);
   }
   if (!userId) return c.json({ error: "invalid_request" }, 400);
 
@@ -196,6 +210,7 @@ export async function handleWebAuthnAssertOptions(c: Context): Promise<Response>
       purpose,
       rpId,
       origin,
+      parentStepUpChallengeId,
     }),
     database
       .collection("webauthn_credentials")
@@ -252,10 +267,10 @@ export async function handleVerifyLoginStepUp(c: Context): Promise<Response> {
 
   const incomingDev = getCookie(c, DEVICE_BINDING_COOKIE);
   const signals = extractCoarseDeviceSignals(c.req.raw.headers, incomingDev);
-  if (challenge.uaFamily && signals.uaFamily && challenge.uaFamily !== signals.uaFamily) {
+  if (challenge.uaFamily && signals.uaFamily !== challenge.uaFamily) {
     return c.json({ error: "context_mismatch", message: "Browser context mismatch for step-up challenge" }, 403);
   }
-  if (challenge.deviceKeyDigest && signals.deviceKeyDigest && challenge.deviceKeyDigest !== signals.deviceKeyDigest) {
+  if (challenge.deviceKeyDigest && signals.deviceKeyDigest !== challenge.deviceKeyDigest) {
     return c.json({ error: "context_mismatch", message: "Device binding mismatch for step-up challenge" }, 403);
   }
 
@@ -272,6 +287,7 @@ export async function handleVerifyLoginStepUp(c: Context): Promise<Response> {
         userId: String(challenge.userId),
         challengeId: String(w.challengeId),
         purpose: "step_up",
+        expectedParentStepUpChallengeId: challengeId,
         credentialId: String(w.credentialId),
         clientDataJSON: String(w.clientDataJSON),
         authenticatorData: String(w.authenticatorData),
@@ -415,11 +431,23 @@ export async function handleVerifyLoginStepUp(c: Context): Promise<Response> {
   finalHeaders.append("Set-Cookie", `${DEVICE_BINDING_COOKIE}=${rotatedDev}; Path=/; HttpOnly; SameSite=Lax${secureFlag}`);
 
   const sessionId = attached.sessionId || (createdSession.id ? String(createdSession.id) : null);
-  if (sessionId && ObjectId.isValid(sessionId)) {
-    await database.collection("session").updateOne(
+  try {
+    if (!sessionId || !ObjectId.isValid(sessionId)) {
+      throw new Error("Missing valid created sessionId");
+    }
+    const upd = await database.collection("session").updateOne(
       { _id: new ObjectId(sessionId) },
       { $set: { deviceBinding: nextSignals, twoFactorVerified: true, mfaVerifiedAt: now } }
-    ).catch(() => {});
+    );
+    if (upd.matchedCount !== 1) {
+      throw new Error("Failed to bind security metadata to created session");
+    }
+  } catch (err) {
+    await database.collection("session").deleteOne({ token: createdSession.token }).catch(() => {});
+    if (sessionId && ObjectId.isValid(sessionId)) {
+      await database.collection("session").deleteOne({ _id: new ObjectId(sessionId) }).catch(() => {});
+    }
+    return c.json({ error: "session_binding_failed", message: "Unable to finalize authenticated session" }, 500);
   }
 
   if (body?.trustDevice !== false && nextSignals.deviceKeyDigest) {
@@ -429,8 +457,9 @@ export async function handleVerifyLoginStepUp(c: Context): Promise<Response> {
       uaFamily: nextSignals.uaFamily,
       ipPrefix: nextSignals.ipPrefix,
       credentialId: verifiedCredentialId,
+      trustLevel: factorUsed === "webauthn" ? "cryptographic" : "mfa_verified",
       now,
-    }).catch(() => {});
+    });
   }
 
   await recordAuthEvent({

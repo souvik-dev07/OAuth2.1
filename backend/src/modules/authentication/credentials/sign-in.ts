@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { getCookie } from "hono/cookie";
 import { ObjectId } from "mongodb";
 import { DEVICE_BINDING_COOKIE, extractCoarseDeviceSignals } from "../../../security/device/device-risk";
-import { evaluatePreIssuanceLoginRisk, registerTrustedDevice } from "../../../security/device/trusted-devices";
+import { evaluatePreIssuanceLoginRisk, recordObservedDevice } from "../../../security/device/trusted-devices";
 import { authProvider } from "../../../infrastructure/better-auth/auth";
 import { getDb } from "../../../infrastructure/database/mongo";
 import {
@@ -324,7 +324,7 @@ export async function handleSignInEmail(c: any): Promise<Response> {
                 { $set: { deviceBinding } }
             ).catch(() => {});
             if (authUserId && deviceBinding.deviceKeyDigest) {
-                await registerTrustedDevice(database, {
+                await recordObservedDevice(database, {
                     userId: authUserId,
                     deviceKeyDigest: deviceBinding.deviceKeyDigest,
                     uaFamily: deviceBinding.uaFamily,

@@ -39,8 +39,11 @@ export async function checkCompromisedPassword(
     for (const line of text.split(/\r?\n/)) {
       const [hashSuffix, countStr] = line.trim().split(":");
       if (hashSuffix === suffix) {
-        const count = Number(countStr) || 1;
-        return { compromised: count > 0, count, screened: true };
+        const count = Number(countStr);
+        if (Number.isFinite(count) && count > 0) {
+          return { compromised: true, count, screened: true };
+        }
+        return { compromised: false, count: 0, screened: true };
       }
     }
     return { compromised: false, count: 0, screened: true };
@@ -64,15 +67,37 @@ export async function handleCompromisedAccountLockdown(
     filters.push({ _id: new ObjectId(userId) });
   }
   const now = new Date();
+  const sFilters: any[] = [{ userId }];
+  if (ObjectId.isValid(userId) && userId.length === 24) {
+    sFilters.push({ userId: new ObjectId(userId) });
+  }
   await Promise.all([
     database.collection("user").updateOne(
       { $or: filters },
-      { $set: { compromisedCredential: true, tokensRevokedAt: now }, $inc: { tokenVersion: 1 } }
+      { $set: { compromisedCredential: true, tokensRevokedAt: now, updatedAt: now }, $inc: { tokenVersion: 1 } }
     ),
-    database.collection("session").deleteMany({ userId }),
+    database.collection("session").deleteMany({ $or: sFilters }),
+    database.collection("oauthRefreshToken").deleteMany({ $or: sFilters }),
+    database.collection("oauthAccessToken").deleteMany({ $or: sFilters }),
     database.collection("oauth_token_families").updateMany(
-      { userId, status: { $ne: "revoked" } },
+      { $or: sFilters, status: { $ne: "revoked" } },
       { $set: { status: "revoked", revokedAt: now, revokeReason: reason } }
+    ),
+    database.collection("identity_contexts").updateMany(
+      { userId, revokedAt: null },
+      { $set: { revokedAt: now } }
+    ),
+    database.collection("browser_session_sets").updateMany(
+      { entries: { $elemMatch: { userId, status: "active" } } },
+      {
+        $set: {
+          "entries.$[elem].status": "signed_out",
+          "entries.$[elem].sessionId": null,
+          "entries.$[elem].signedOutAt": now,
+        },
+        $inc: { version: 1 },
+      },
+      { arrayFilters: [{ "elem.userId": userId, "elem.status": "active" }] }
     ),
     recordAuthEvent({
       eventType: "credential_compromise_lockdown",
