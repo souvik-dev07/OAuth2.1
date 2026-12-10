@@ -200,6 +200,20 @@ export const config = {
         get mailProviderUrl(): string | undefined {
             return process.env.IDENTITY_MAIL_PROVIDER_URL || (parsedEnv as any).IDENTITY_MAIL_PROVIDER_URL || undefined;
         },
+        get passwordScreeningOutagePolicy(): 'fail_open_audited' | 'fail_closed' {
+            const val = process.env.PASSWORD_SCREENING_OUTAGE_POLICY || (parsedEnv as any).PASSWORD_SCREENING_OUTAGE_POLICY || 'fail_open_audited';
+            return val === 'fail_closed' ? 'fail_closed' : 'fail_open_audited';
+        },
+        get smtp() {
+            const host = (process.env.SMTP_HOST || (parsedEnv as any).SMTP_HOST || '').trim();
+            const portRaw = Number(process.env.SMTP_PORT ?? (parsedEnv as any).SMTP_PORT);
+            const port = Number.isFinite(portRaw) && portRaw > 0 ? portRaw : 587;
+            const secureEnv = process.env.SMTP_SECURE ?? (parsedEnv as any).SMTP_SECURE;
+            const secure = port === 465 ? true : port === 587 ? false : secureEnv === 'true';
+            const user = (process.env.SMTP_USER || (parsedEnv as any).SMTP_USER || '').trim();
+            const pass = process.env.SMTP_PASS || (parsedEnv as any).SMTP_PASS || '';
+            return { host, port, secure, user, pass };
+        },
         get deletionReconcileEnabled(): boolean {
             const val = process.env.IDENTITY_DELETION_RECONCILE_ENABLED ?? (parsedEnv as any).IDENTITY_DELETION_RECONCILE_ENABLED ?? 'true';
             return val !== 'false';

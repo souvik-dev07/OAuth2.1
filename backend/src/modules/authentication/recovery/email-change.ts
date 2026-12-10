@@ -7,7 +7,7 @@ import { authProvider } from "../../../infrastructure/better-auth/auth";
 import { getBrowserSessionCookieName } from "../../identity/sessions/browser-session-registry";
 import { IdentityContextError, resolveOwnerDashboardContext } from "../../identity/contexts/owner-contexts";
 import { computeEmailLookup, digestToken } from "../registration/registration-crypto";
-import { recordEmailChangeMailForTesting } from "../../../infrastructure/mail/mail-service";
+import { sendTransactionalEmail } from "../../../infrastructure/mail/mail-service";
 import { AccountKeyAccessError, type AccountKeyProvider } from "../../identity/accounts/account-key-provider";
 import { ProtectedFieldError } from "../../identity/profile/protected-envelope";
 import { writeProtectedProfileFields, type ProtectedProfileCollection } from "../../identity/profile/protected-profile-store";
@@ -148,7 +148,14 @@ async function runEmailChangeRequest(c: Context, deps: EmailChangeRouteDeps) {
     consumedAt: null,
   });
 
-  recordEmailChangeMailForTesting(newEmail, "email_change_verify", `Confirm email change (token: ${rawToken})`);
+  await sendTransactionalEmail({
+    to: newEmail,
+    subject: "Confirm your new SWYRA Auth email address",
+    text: `Confirm your email change using this single-use verification token: ${rawToken}`,
+    html: `<p>Confirm your email change using this single-use verification token: <strong>${rawToken.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</strong></p>`,
+    purpose: "email_change_verify",
+    templateVersion: "v1",
+  });
   return c.json({ ok: true, pendingEmail: newEmail }, 200);
 }
 
@@ -287,7 +294,14 @@ async function runEmailChangeConfirm(c: Context, deps: EmailChangeRouteDeps) {
   }
 
   if (oldEmail) {
-    recordEmailChangeMailForTesting(oldEmail, "email_change_notice", `Your SWYRA Auth email was changed to ${newEmail}.`);
+    await sendTransactionalEmail({
+      to: oldEmail,
+      subject: "Your SWYRA Auth email was changed",
+      text: `Your SWYRA Auth account email address was changed to ${newEmail}. If you did not authorize this change, contact support immediately.`,
+      html: `<p>Your SWYRA Auth account email address was changed to <strong>${newEmail.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</strong>.</p>`,
+      purpose: "email_change_notice",
+      templateVersion: "v1",
+    }).catch(() => {});
   }
   return c.json({ ok: true, email: newEmail }, 200);
 }

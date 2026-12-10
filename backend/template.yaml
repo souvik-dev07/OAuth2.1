@@ -71,6 +71,44 @@ Parameters:
   WebAuthnAllowedOrigins:
     Type: String
     Default: ""
+  IdentityOtpVerifierKeyRef:
+    Type: String
+    NoEcho: true
+    Default: ""
+  IdentityLookupKeyRef:
+    Type: String
+    NoEcho: true
+    Default: ""
+  IdentityMailPayloadKeyRef:
+    Type: String
+    NoEcho: true
+    Default: ""
+  IdentityMailFrom:
+    Type: String
+    Default: ""
+  IdentityMailTransport:
+    Type: String
+    Default: "test_sink"
+  SmtpHost:
+    Type: String
+    Default: ""
+  SmtpPort:
+    Type: String
+    Default: "587"
+  SmtpSecure:
+    Type: String
+    Default: "false"
+  SmtpUser:
+    Type: String
+    NoEcho: true
+    Default: ""
+  SmtpPass:
+    Type: String
+    NoEcho: true
+    Default: ""
+  PasswordScreeningOutagePolicy:
+    Type: String
+    Default: "fail_open_audited"
 
 Conditions:
   HasCustomFunctionName: !Not [!Equals [!Ref FunctionNameParam, ""]]
@@ -176,6 +214,17 @@ Resources:
           WEBAUTHN_ALLOWED_ORIGINS: !Ref WebAuthnAllowedOrigins
           UPSTASH_REDIS_REST_URL: !Ref UpstashRedisRestUrl
           UPSTASH_REDIS_REST_TOKEN: !Ref UpstashRedisRestToken
+          IDENTITY_OTP_VERIFIER_KEY_REF: !Ref IdentityOtpVerifierKeyRef
+          IDENTITY_LOOKUP_KEY_REF: !Ref IdentityLookupKeyRef
+          IDENTITY_MAIL_PAYLOAD_KEY_REF: !Ref IdentityMailPayloadKeyRef
+          IDENTITY_MAIL_FROM: !Ref IdentityMailFrom
+          IDENTITY_MAIL_TRANSPORT: !Ref IdentityMailTransport
+          SMTP_HOST: !Ref SmtpHost
+          SMTP_PORT: !Ref SmtpPort
+          SMTP_SECURE: !Ref SmtpSecure
+          SMTP_USER: !Ref SmtpUser
+          SMTP_PASS: !Ref SmtpPass
+          PASSWORD_SCREENING_OUTAGE_POLICY: !Ref PasswordScreeningOutagePolicy
       FunctionUrlConfig:
         AuthType: !If [UseHttpApi, AWS_IAM, NONE]
 

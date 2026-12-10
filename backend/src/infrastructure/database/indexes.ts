@@ -46,6 +46,19 @@ async function ensureIdentityCollectionIndexesImpl(db: Awaited<ReturnType<typeof
       }
     }
   };
+  const ensureStrictUniqueIndex = async (col: string, spec: Record<string, 1 | -1>, options?: any) => {
+    await db.collection(col).createIndex(spec, { ...options, unique: true });
+    const existing = await db.collection(col).indexes();
+    const specEntries = Object.entries(spec);
+    const matched = existing.find((idx: any) => {
+      if (!idx.unique || !idx.key) return false;
+      const idxEntries = Object.entries(idx.key);
+      return idxEntries.length === specEntries.length && specEntries.every(([k, v], i) => idxEntries[i]?.[0] === k && idxEntries[i]?.[1] === v);
+    });
+    if (!matched) {
+      throw new Error(`Mandatory unique security index missing on ${col}: ${JSON.stringify(spec)}`);
+    }
+  };
   await Promise.all([
     safeCreate("user", { email: 1 }),
     safeCreate("user", { usernameLookup: 1 }, { unique: true, partialFilterExpression: { usernameLookup: { $type: "string" } } }),
@@ -81,9 +94,13 @@ async function ensureIdentityCollectionIndexesImpl(db: Awaited<ReturnType<typeof
     safeCreate("deletion_jobs", { receiptDigest: 1 }, { unique: true }),
     safeCreate("deletion_ledger", { userId: 1 }, { unique: true }),
     safeCreate("deletion_ledger", { operationId: 1 }, { unique: true }),
-    safeCreate("webauthn_credentials", { credentialId: 1 }, { unique: true }),
+    ensureStrictUniqueIndex("webauthn_credentials", { credentialId: 1 }),
     safeCreate("webauthn_credentials", { userId: 1, status: 1 }),
-    safeCreate("trusted_devices", { userId: 1, deviceKeyDigest: 1 }, { unique: true }),
+    ensureStrictUniqueIndex("trusted_devices", { userId: 1, deviceKeyDigest: 1 }),
+    ensureStrictUniqueIndex("totp_used_steps", { userId: 1, step: 1, secretDigest: 1 }),
+    ensureStrictUniqueIndex("deletion_ledger", { userId: 1 }),
+    ensureStrictUniqueIndex("registration_intents", { intentId: 1 }),
+    ensureStrictUniqueIndex("identity_lookup", { kind: 1, keyVersion: 1, keyedLookup: 1 }),
     safeCreate("webauthn_challenges", { expiresAt: 1 }, { expireAfterSeconds: 0 }),
     safeCreate("device_step_up_challenges", { expiresAt: 1 }, { expireAfterSeconds: 0 }),
   ]);

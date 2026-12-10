@@ -122,7 +122,9 @@ export async function handleRegistrationStart(c: Context): Promise<Response> {
   }
 
   if (isMailWorkerAutoDispatchEnabled()) {
-    void runMailOutboxPass(5).catch(() => {});
+    await runMailOutboxPass(5).catch((err: any) => {
+      console.error("[MAIL_OUTBOX] Inline dispatch error:", err?.category || "dispatch_error");
+    });
   }
 
   return c.json({
@@ -221,7 +223,9 @@ export async function handleRegistrationResend(c: Context): Promise<Response> {
   }
 
   if (isMailWorkerAutoDispatchEnabled()) {
-    void runMailOutboxPass(5).catch(() => {});
+    await runMailOutboxPass(5).catch((err: any) => {
+      console.error("[MAIL_OUTBOX] Inline dispatch error:", err?.category || "dispatch_error");
+    });
   }
   return c.json({ accepted: true, intentId, resendCooldownSeconds: config.identity.mailResendSeconds, requestId }, 202);
 }

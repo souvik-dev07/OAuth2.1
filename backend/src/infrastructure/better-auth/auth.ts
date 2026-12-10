@@ -15,7 +15,7 @@ import {
 } from "./auth-roles";
 import { resolveTrustedOrigins } from "./auth-trusted-origins";
 import { sendVerificationEmailHandler } from "./auth-verification-email";
-import { recordPasswordResetMailForTesting } from "../mail/mail-service";
+import { sendTransactionalEmail } from "../mail/mail-service";
 import { ObjectId } from "mongodb";
 
 export { isSuperAdminUser };
@@ -40,7 +40,30 @@ export const authProvider = betterAuth({
         autoSignIn: config.env !== "production",
         revokeSessionsOnPasswordReset: true,
         sendResetPassword: async ({ user, url, token }: { user: any; url: string; token: string }) => {
-            recordPasswordResetMailForTesting(user.email, url, token);
+            let safeUrl: URL;
+            try {
+                safeUrl = new URL(url);
+            } catch {
+                throw new Error("Invalid password reset URL");
+            }
+            const allowedOrigins = new Set<string>();
+            for (const raw of [config.frontendUrl, config.auth.baseURL]) {
+                try {
+                    allowedOrigins.add(new URL(raw).origin);
+                } catch {}
+            }
+            if (config.env === "production" && (safeUrl.protocol !== "https:" || !allowedOrigins.has(safeUrl.origin))) {
+                throw new Error("Password reset URL origin or protocol rejected");
+            }
+            const escapedUrl = safeUrl.toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+            await sendTransactionalEmail({
+                to: user.email,
+                subject: "Reset your SWYRA Auth password",
+                text: `Reset your SWYRA Auth password using this single-use link: ${safeUrl.toString()}\nIf you did not request a password reset, you can ignore this message.`,
+                html: `<p>Reset your SWYRA Auth password using this single-use link:</p><p><a href="${escapedUrl}">Reset password</a></p><p>If you did not request this, you can ignore this message.</p>`,
+                purpose: "password_reset",
+                templateVersion: "v1",
+            });
         },
         onPasswordReset: async ({ user }: { user: any }) => {
             if (!user?.id) return;

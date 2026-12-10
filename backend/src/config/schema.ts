@@ -59,6 +59,12 @@ export const envSchema = z.object({
     IDENTITY_MAIL_TEST_SINK_URL: z.string().optional(),
     IDENTITY_MAIL_PROVIDER_URL: z.string().optional(),
     IDENTITY_GLOBAL_MAIL_DAILY_BUDGET: z.coerce.number().int().positive().default(1000),
+    PASSWORD_SCREENING_OUTAGE_POLICY: z.enum(['fail_open_audited', 'fail_closed']).default('fail_open_audited'),
+    SMTP_HOST: z.string().optional(),
+    SMTP_PORT: z.coerce.number().int().positive().optional(),
+    SMTP_SECURE: z.enum(['true', 'false']).optional(),
+    SMTP_USER: z.string().optional(),
+    SMTP_PASS: z.string().optional(),
 }).superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production') {
         const validateProductionUrl = (val: string, fieldName: 'BETTER_AUTH_URL' | 'FRONTEND_URL') => {
@@ -119,6 +125,24 @@ export const envSchema = z.object({
                     message: 'IDENTITY_MAIL_TRANSPORT cannot be test_sink in production',
                     path: ['IDENTITY_MAIL_TRANSPORT'],
                 });
+            }
+            if (data.IDENTITY_MAIL_TRANSPORT === 'approved_smtp') {
+                for (const smtpKey of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'] as const) {
+                    if (!data[smtpKey] || data[smtpKey]!.trim().length === 0) {
+                        ctx.addIssue({
+                            code: z.ZodIssueCode.custom,
+                            message: `${smtpKey} is required when IDENTITY_MAIL_TRANSPORT=approved_smtp`,
+                            path: [smtpKey],
+                        });
+                    }
+                }
+                if (!data.SMTP_PORT || data.SMTP_PORT === 25) {
+                    ctx.addIssue({
+                        code: z.ZodIssueCode.custom,
+                        message: 'SMTP_PORT must be configured (587 STARTTLS or 465 implicit TLS; port 25 is disallowed)',
+                        path: ['SMTP_PORT'],
+                    });
+                }
             }
         }
     }

@@ -47,7 +47,7 @@
 | Redis container teardown isolation (x3) | `cd backend && npx tsx tests/security/redis-test-isolation.test.ts` | **PASS** (`3 / 3` consecutive runs, `6 / 6` tests each) |
 | Playwright Virtual Authenticator E2E (local) | `cd backend && npm run test:device-browser-e2e` | **PASS** |
 | Playwright Consumer Browser E2E (Next + Express) | `cd backend && npm run test:browser-e2e` | **PASS** (`5 / 5` phases) |
-| Full blocking security harness (single batch) | `cd backend && npm run test:all-security:local` | **PASS** (`68 / 68` suites, `0` failed) |
+| Full blocking security harness (single batch) | `cd backend && npm run test:all-security:local` | **PASS** (`69 / 69` suites, `0` failed; includes `test:smtp-transport`, strict `fmt === "none"` attestation, step-up `UV`, and `ensureStrictUniqueIndex`) |
 | Remote GitHub Actions CI (`212d93d`) | `CI Pipeline` run `48543491323` on `v2` | **PASS** (`Frontend Lint & Build` + `Backend Security Tests, E2E & Build` green, `0` failed) |
 | Live AWS `swyra-auth-v2-dev` HTTPS Browser WebAuthn | `https://localhost:5175` -> `https://2tkpsqol3i.execute-api.ap-south-1.amazonaws.com` | **PASS** (Disallowed origin `403`, Passkey enroll `201`, wrong-password `401`, `403 step_up_required` w/ 0 cookies, Passkey step-up `200` w/ `rpId=localhost`, replay `409`, device revoke `200` + session purge) |
 | Live AWS 512 MB Bounded Benchmarks | `cloud-qualify.mjs` (`n=10`, 250ms spacing) | **PASS** (`sign-in/email` known-device p50 `635.0 ms` / p95 `669.5 ms`, `err=0`; `get-session` p50 `107.0 ms` / p95 `192.6 ms`, `err=1` (`HTTP 429` rate limit `reqId=IK7owhfLBcwEJFQ=`)) |

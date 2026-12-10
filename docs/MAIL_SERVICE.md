@@ -1,7 +1,14 @@
 # V2 email verification and delivery service
 
-**Status:** Target design, not implemented queue/provider. Updated 2026-11-22.
-Current hardening adds `EMAIL_DELIVERY_WEBHOOK_URL` transport for engine messages. It is not the V2 proof-before-account enrollment system. Keep it compatible while moving delivery behind this service.
+**Status:** Implemented & locally qualified (`approved_smtp` via Nodemailer, `signed_webhook`, `test_sink`, durable encrypted MongoDB outbox). Updated 2026-12-11.  
+Live AWS `swyra-auth-v2-dev` inbox delivery remains blocked until `SMTP_HOST` and `SMTP_USER` are populated in `.env` and an authorized test inbox is confirmed.
+
+## 1. Implementation Modules (`backend/src/infrastructure/mail/`)
+
+- `types.ts`: Shared `EmailMessage`, `EmailSender`, and `PROVIDER_TIMEOUT_MS` (`5000 ms`).
+- `smtp-transport.ts`: Native Nodemailer `approved_smtp` adapter using lazy transporter creation (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`), implicit TLS on `465`, mandatory STARTTLS on `587`, strict `rejectUnauthorized: true` (`TLSv1.2+`), port `25` rejection, bounded timeouts, socket teardown on timeout (`uncertainDelivery: true`), and permanent (`535`/`5xx`) vs transient (`4xx`/network) classification.
+- `webhook-transport.ts`: HMAC-SHA256 `signed_webhook` / `ses` HTTP adapter.
+- `mail-service.ts`: Durable `mail_outbox` worker (`processNextMailOutboxJob`, `runMailOutboxPass`) awaited inline in `registration.ts` so AWS Lambda does not freeze mid-send, plus unified `sendTransactionalEmail` for Better Auth password reset (`auth.ts`), contact email change (`email-change.ts`), and legacy verification fallback (`auth-verification-email.ts`).
 
 ## 1. Boundary and deployment choice
 

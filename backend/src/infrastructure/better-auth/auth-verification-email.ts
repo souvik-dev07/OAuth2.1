@@ -1,4 +1,5 @@
 import { config } from "../../config";
+import { sendTransactionalEmail } from "../mail/mail-service";
 
 export interface SendVerificationEmailParams {
   user: any;
@@ -9,6 +10,19 @@ export interface SendVerificationEmailParams {
 export async function sendVerificationEmailHandler({ user, url, token }: SendVerificationEmailParams): Promise<void> {
   const webhookUrl = config.emailDeliveryWebhookUrl || process.env.EMAIL_DELIVERY_WEBHOOK_URL;
   if (!webhookUrl || typeof webhookUrl !== "string" || !webhookUrl.trim()) {
+    if (config.identity.mailTransport !== "test_sink") {
+      const safeUrl = new URL(url).toString();
+      const escapedUrl = safeUrl.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      await sendTransactionalEmail({
+        to: user.email,
+        subject: "Verify your SWYRA Auth email address",
+        text: `Verify your email address using this link: ${safeUrl}`,
+        html: `<p>Verify your email address: <a href="${escapedUrl}">Verify email</a></p>`,
+        purpose: "email_verification",
+        templateVersion: "v1",
+      });
+      return;
+    }
     if (config.auth.emailVerificationEnabled) {
       console.error("[EMAIL_VERIFICATION] Explicit failure: Email verification is enabled but EMAIL_DELIVERY_WEBHOOK_URL is not configured");
       throw new Error("Email verification is enabled but EMAIL_DELIVERY_WEBHOOK_URL is not configured");

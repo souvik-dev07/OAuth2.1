@@ -4,22 +4,11 @@ import { config } from "../../config";
 import { isLoopbackHost } from "../../security/validation/security";
 import { decryptMailPayload, type OutboxMailPlaintext } from "../../modules/authentication/registration/registration-crypto";
 import { isGlobalMailBudgetAvailable } from "../../modules/authentication/registration/registration-budgets";
+import { PROVIDER_TIMEOUT_MS, type EmailMessage, type EmailSender } from "./types";
+import { smtpSender } from "./smtp-transport";
+import { webhookSender } from "./webhook-transport";
 
-export interface EmailMessage {
-  to: string;
-  from: string;
-  subject: string;
-  text: string;
-  html: string;
-  purpose: string;
-  templateVersion: string;
-}
-
-export interface EmailSender {
-  send(message: EmailMessage, idempotencyKey: string, deadlineMs: number): Promise<{ providerMessageId: string }>;
-}
-
-const PROVIDER_TIMEOUT_MS = 5000;
+export type { EmailMessage, EmailSender };
 const MAX_DELIVERY_ATTEMPTS = 3;
 const LEASE_DURATION_MS = 30_000;
 
@@ -144,34 +133,27 @@ const defaultSender: EmailSender = {
       return { providerMessageId };
     }
 
-    const endpoint = config.identity.mailProviderUrl;
-    if (!endpoint) {
-      const e: any = new Error("Mail provider endpoint not configured");
-      e.transient = true;
-      e.category = "provider_unconfigured";
-      throw e;
+    if (transport === "approved_smtp") {
+      return smtpSender.send(message, idempotencyKey, deadlineMs);
     }
-    const bodyStr = JSON.stringify({ ...message, idempotencyKey });
-    const ts = Math.floor(Date.now() / 1000).toString();
-    const nonce = crypto.randomUUID();
-    const digest = crypto.createHash("sha256").update(bodyStr).digest("hex");
-    const sig = crypto.createHmac("sha256", config.identity.mailWebhookKeyRef).update(`${ts}.${nonce}.${digest}`).digest("hex");
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey, "X-Mail-Timestamp": ts, "X-Mail-Nonce": nonce, "X-Mail-Signature": sig },
-      body: bodyStr,
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) {
-      const e: any = new Error(`Mail provider HTTP ${res.status}`);
-      e.transient = res.status >= 500 || res.status === 429;
-      e.permanent = res.status >= 400 && res.status < 500 && res.status !== 429;
-      throw e;
-    }
-    const body = await res.json().catch(() => ({}));
-    return { providerMessageId: String((body as any).messageId || `msg-${crypto.randomUUID()}`) };
+
+    return webhookSender.send(message, idempotencyKey, deadlineMs);
   },
 };
+
+export async function sendTransactionalEmail(
+  msg: Omit<EmailMessage, "from"> & { from?: string },
+  opts?: { idempotencyKey?: string; deadlineMs?: number }
+): Promise<{ providerMessageId: string }> {
+  const sender = transportOverride || defaultSender;
+  const fullMessage: EmailMessage = {
+    ...msg,
+    from: msg.from || config.identity.mailFrom,
+  };
+  const idempotencyKey = opts?.idempotencyKey || crypto.randomUUID();
+  const deadlineMs = opts?.deadlineMs ?? Date.now() + 10_000;
+  return sender.send(fullMessage, idempotencyKey, deadlineMs);
+}
 
 async function discardJob(col: any, jobId: string, leaseOwner: string, fence: number, reason: string): Promise<void> {
   await col.updateOne(
@@ -264,6 +246,7 @@ export async function processNextMailOutboxJob(databaseArg?: any): Promise<boole
             attemptCount: attemptsDone,
             nextAttemptAt: new Date(Date.now() + backoffMs),
             lastErrorCategory: String(err?.category || "transient_error").slice(0, 64),
+            uncertainDelivery: Boolean(err?.uncertainDelivery),
             updatedAt: new Date(),
           },
           $unset: { leaseOwner: "", leaseExpiry: "" },

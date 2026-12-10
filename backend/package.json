@@ -31,6 +31,7 @@
     "test:redis-namespace-isolation": "tsx tests/security/redis-namespace-isolation.test.ts",
     "test:device-security": "node --import tsx tests/security/v2-device-security.test.ts",
     "test:verified-registration": "node --import tsx tests/security/p2-verified-registration-qualification.test.ts",
+    "test:smtp-transport": "node --import tsx tests/security/p2-smtp-transport-qualification.test.ts",
     "test:client-policy-classification": "tsx tests/unit/client-policy-classification.test.ts",
     "test:client-policy-auth-methods": "tsx tests/unit/client-policy-auth-methods.test.ts",
     "test:client-policy-audit-cli": "tsx tests/unit/client-policy-audit-cli.test.ts",
@@ -129,6 +130,7 @@
   },
   "devDependencies": {
     "@types/node": "^25.6.2",
+    "@types/nodemailer": "^8.0.2",
     "esbuild": "^0.21.4",
     "npm-run-all2": "^6.2.0",
     "playwright": "^1.64.1",
@@ -146,6 +148,7 @@
     "dotenv": "^17.4.2",
     "hono": "^4.12.18",
     "mongodb": "^7.2.0",
+    "nodemailer": "^10.6.6",
     "zod": "^4.4.3"
   }
 }

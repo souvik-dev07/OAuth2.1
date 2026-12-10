@@ -5,6 +5,8 @@ import { setupSuiteDatabase } from "../fixtures/test-docker-mongo";
 
 const suite = await setupSuiteDatabase("v2_device_security");
 process.env.NODE_ENV = "test";
+process.env.IDENTITY_REGISTRATION_MODE = "disabled";
+process.env.IDENTITY_MAIL_TRANSPORT = "test_sink";
 process.env.BETTER_AUTH_SECRET = "a".repeat(32);
 process.env.BETTER_AUTH_URL = "http://localhost:3000";
 process.env.FRONTEND_URL = "http://localhost:5174";

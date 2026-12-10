@@ -69,6 +69,7 @@ const securityTestFiles = [
   "tests/security/redis-namespace-isolation.test.ts",
   "tests/security/v2-device-security.test.ts",
   "tests/security/p2-verified-registration-qualification.test.ts",
+  "tests/security/p2-smtp-transport-qualification.test.ts",
   "tests/security/test-client-mode-transition.ts",
   "tests/security/cross-client-refresh-matrix.ts",
   "tests/security/full-production-adversarial-suite.ts",
@@ -174,6 +175,13 @@ for (const testFile of securityTestFiles) {
   childEnv.TRUSTED_PROXY_CIDRS = "10.0.0.0/8,172.16.0.0/12,127.0.0.1/32";
   childEnv.GOOGLE_CLIENT_ID = "test-google-id";
   childEnv.GOOGLE_CLIENT_SECRET = "test-google-secret";
+  childEnv.IDENTITY_REGISTRATION_MODE = "disabled";
+  childEnv.IDENTITY_MAIL_TRANSPORT = "test_sink";
+  delete childEnv.SMTP_HOST;
+  delete childEnv.SMTP_PORT;
+  delete childEnv.SMTP_SECURE;
+  delete childEnv.SMTP_USER;
+  delete childEnv.SMTP_PASS;
 
   let timeoutFired = false;
 

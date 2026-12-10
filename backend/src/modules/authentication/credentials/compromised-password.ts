@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { ObjectId, type Db } from "mongodb";
+import { config } from "../../../config";
 import { recordAuthEvent } from "../../../infrastructure/database/state";
 
 export type PasswordScreeningPolicyResult =
@@ -16,7 +17,7 @@ export interface CompromisedPasswordResult {
 }
 
 export function getPasswordScreeningOutagePolicy(): "fail_open_audited" | "fail_closed" {
-  return process.env.PASSWORD_SCREENING_OUTAGE_POLICY === "fail_closed" ? "fail_closed" : "fail_open_audited";
+  return config.identity.passwordScreeningOutagePolicy;
 }
 
 /**

@@ -293,6 +293,7 @@ export async function handleVerifyLoginStepUp(c: Context): Promise<Response> {
         clientDataJSON: String(w.clientDataJSON),
         authenticatorData: String(w.authenticatorData),
         signature: String(w.signature),
+        requireUserVerification: true,
       });
       verifiedCredentialId = res.credentialId;
       factorUsed = "webauthn";
