@@ -77,7 +77,7 @@ try {
   assert.ok(b32Secret.length >= 16, `Expected base32 secret, got ${b32Secret}`);
   const rawSecret = Buffer.from(base32.decode(b32Secret)).toString();
 
-  const enrollCode = await createOTP(rawSecret, { digits: 6, period: 30 }).totp();
+  const enrollCode = await createOTP(rawSecret, { digits: 6, period: 30 }).hotp(Math.floor(Date.now() / 30000) - 1);
   await page.fill('[data-testid="totp-code-input"], input[placeholder*="6-digit"]', enrollCode);
   await page.click('[data-testid="totp-verify-btn"], button:has-text("Verify & Enable")');
   const doneBtn = page.locator('button:has-text("Done")');
@@ -101,7 +101,7 @@ try {
   await page.click('button[type="submit"]');
   await page.waitForURL("**/two-factor**", { timeout: 15_000 });
 
-  const loginCode = await createOTP(rawSecret, { digits: 6, period: 30 }).hotp(Math.floor(Date.now() / 30000) + 1);
+  const loginCode = await createOTP(rawSecret, { digits: 6, period: 30 }).totp();
   await page.fill('input[inputmode="numeric"], input[name="code"]', loginCode);
   await page.click('button[type="submit"]');
 
@@ -132,7 +132,7 @@ try {
   await page.waitForSelector('[data-testid="dashboard-user-id"]', { timeout: 10_000 });
   await page.click('button:has-text("Disable TOTP")');
   await page.fill('input[type="password"]', password);
-  const disableCode = await createOTP(rawSecret, { digits: 6, period: 30 }).hotp(Math.floor(Date.now() / 30000) - 1);
+  const disableCode = await createOTP(rawSecret, { digits: 6, period: 30 }).hotp(Math.floor(Date.now() / 30000) + 1);
   await page.fill('[data-testid="totp-code-input"], input[placeholder*="6-digit"]', disableCode);
   await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/identity/totp/disable") && r.status() === 200),
