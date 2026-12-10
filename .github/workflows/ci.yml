@@ -211,6 +211,7 @@ jobs:
         run: npm run test:device-security
 
       - name: Run Verified Registration Qualification Tests
+        working-directory: backend
         env:
           MONGO_URI: mongodb://testAdmin:testAdminPassword123@127.0.0.1:27018/oauth_ci_test?authSource=admin&directConnection=true
           REDIS_URL: http://127.0.0.1:8079
