@@ -114,6 +114,37 @@ export const config = {
         return val === 'true'
     },
 
+    get deploymentEnvironment(): string {
+        return process.env.DEPLOYMENT_ENVIRONMENT || (parsedEnv as any).DEPLOYMENT_ENVIRONMENT || 'production';
+    },
+
+    webauthn: {
+        get rpId(): string {
+            const explicit = (process.env.WEBAUTHN_RP_ID ?? (parsedEnv as any).WEBAUTHN_RP_ID ?? '').trim();
+            if (explicit) return explicit;
+            return new URL(config.frontendUrl).hostname;
+        },
+        get allowedOrigins(): string[] {
+            const out = new Set<string>();
+            if (config.frontendUrl) {
+                try {
+                    out.add(new URL(config.frontendUrl).origin);
+                } catch {
+                    // ignore
+                }
+            }
+            const raw = process.env.WEBAUTHN_ALLOWED_ORIGINS ?? (parsedEnv as any).WEBAUTHN_ALLOWED_ORIGINS ?? '';
+            for (const item of raw.split(',').map((v: string) => v.trim()).filter(Boolean)) {
+                try {
+                    out.add(new URL(item).origin);
+                } catch {
+                    // ignore invalid
+                }
+            }
+            return Array.from(out);
+        },
+    },
+
     get openAppMembershipBypassEnabled(): boolean {
         const val = process.env.OPEN_APP_MEMBERSHIP_BYPASS_ENABLED ?? (parsedEnv as any).OPEN_APP_MEMBERSHIP_BYPASS_ENABLED ?? 'false';
         if (val === 'true') return true;

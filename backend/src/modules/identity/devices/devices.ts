@@ -74,6 +74,29 @@ export async function handleRevokeDevice(c: Context): Promise<Response> {
   return c.json({ revoked: true, deviceId });
 }
 
+function resolveWebAuthnOriginAndRpId(c: Context): { ok: true; origin: string; rpId: string } | { ok: false; response: Response } {
+  const rawOrigin = c.req.header("origin") || config.frontendUrl;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawOrigin);
+  } catch {
+    return { ok: false, response: c.json({ error: "invalid_origin", message: "Invalid request origin" }, 403) };
+  }
+  const origin = parsed.origin;
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const isLoopback = host === "localhost" || host === "127.0.0.1" || host === "::1";
+  const allowed = config.webauthn.allowedOrigins.includes(origin) || (config.env !== "production" && isLoopback);
+  if (!allowed) {
+    return { ok: false, response: c.json({ error: "origin_not_allowed", message: "WebAuthn origin is not allowlisted" }, 403) };
+  }
+  const explicitRpId = (process.env.WEBAUTHN_RP_ID || "").trim().toLowerCase();
+  const rpId = explicitRpId || (config.env !== "production" ? host : config.webauthn.rpId.toLowerCase());
+  if (host !== rpId && !host.endsWith(`.${rpId}`)) {
+    return { ok: false, response: c.json({ error: "rp_id_mismatch", message: "WebAuthn origin does not match configured RP ID" }, 403) };
+  }
+  return { ok: true, origin, rpId };
+}
+
 export async function handleWebAuthnRegisterOptions(c: Context): Promise<Response> {
   const database = await getDb();
   const owner = await resolveOwner(c, database);
@@ -90,8 +113,9 @@ export async function handleWebAuthnRegisterOptions(c: Context): Promise<Respons
     return c.json({ error: "recent_auth_required", message: "Re-authenticate before enrolling a device" }, 403);
   }
 
-  const origin = c.req.header("origin") || config.frontendUrl;
-  const rpId = new URL(origin).hostname;
+  const resolved = resolveWebAuthnOriginAndRpId(c);
+  if (!resolved.ok) return resolved.response;
+  const { origin, rpId } = resolved;
   const issued = await issueWebAuthnChallenge(database, {
     userId: owner.userId,
     purpose: "register",
@@ -163,8 +187,9 @@ export async function handleWebAuthnAssertOptions(c: Context): Promise<Response>
   }
   if (!userId) return c.json({ error: "invalid_request" }, 400);
 
-  const origin = c.req.header("origin") || config.frontendUrl;
-  const rpId = new URL(origin).hostname;
+  const resolved = resolveWebAuthnOriginAndRpId(c);
+  if (!resolved.ok) return resolved.response;
+  const { origin, rpId } = resolved;
   const [issued, creds] = await Promise.all([
     issueWebAuthnChallenge(database, {
       userId,

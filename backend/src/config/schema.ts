@@ -36,6 +36,9 @@ export const envSchema = z.object({
 
     // In production, whether development OAuth clients with loopback URIs are permitted (defaults to false)
     ALLOW_DEV_CLIENTS_IN_PRODUCTION: z.string().default('false'),
+    DEPLOYMENT_ENVIRONMENT: z.enum(['production', 'development-cloud', 'development', 'test']).default('production'),
+    WEBAUTHN_RP_ID: z.string().optional(),
+    WEBAUTHN_ALLOWED_ORIGINS: z.string().optional(),
 
     // When true, eligible authenticated users authorize open apps without ambient user_app_registrations writes
     OPEN_APP_MEMBERSHIP_BYPASS_ENABLED: z.enum(['true', 'false']).default('false'),
@@ -169,6 +172,47 @@ export const envSchema = z.object({
                 message: 'AUTH_EMAIL_VERIFICATION_ENFORCED_AFTER must be a valid ISO 8601 timestamp string with explicit timezone (e.g. 2026-06-01T00:00:00.000Z or 2026-06-01T00:00:00+00:00) when rollout mode is enforce_new',
                 path: ['AUTH_EMAIL_VERIFICATION_ENFORCED_AFTER'],
             });
+        }
+    }
+
+    const isStrictProduction = data.NODE_ENV === 'production' && data.DEPLOYMENT_ENVIRONMENT !== 'development-cloud';
+    const isLoopbackHostStr = (h: string) => {
+        const clean = h.toLowerCase().replace(/^\[|\]$/g, '');
+        return clean === 'localhost' || clean === '127.0.0.1' || clean === '::1' || clean.endsWith('.localhost');
+    };
+    if (data.WEBAUTHN_RP_ID && isStrictProduction && isLoopbackHostStr(data.WEBAUTHN_RP_ID.trim())) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'WEBAUTHN_RP_ID cannot be a loopback/development RP ID in production',
+            path: ['WEBAUTHN_RP_ID'],
+        });
+    }
+    if (data.WEBAUTHN_ALLOWED_ORIGINS) {
+        for (const raw of data.WEBAUTHN_ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)) {
+            if (raw.includes('*')) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    message: 'WEBAUTHN_ALLOWED_ORIGINS cannot contain wildcards',
+                    path: ['WEBAUTHN_ALLOWED_ORIGINS'],
+                });
+                continue;
+            }
+            try {
+                const u = new URL(raw);
+                if (isStrictProduction && (u.protocol !== 'https:' || isLoopbackHostStr(u.hostname))) {
+                    ctx.addIssue({
+                        code: z.ZodIssueCode.custom,
+                        message: 'WEBAUTHN_ALLOWED_ORIGINS cannot contain non-HTTPS or loopback origins in production',
+                        path: ['WEBAUTHN_ALLOWED_ORIGINS'],
+                    });
+                }
+            } catch {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    message: `WEBAUTHN_ALLOWED_ORIGINS contains invalid URL: ${raw}`,
+                    path: ['WEBAUTHN_ALLOWED_ORIGINS'],
+                });
+            }
         }
     }
 });

@@ -11,6 +11,10 @@ export async function resolveTrustedOrigins(request?: Request): Promise<string[]
     const normFrontend = normalizeOrigin(config.frontendUrl);
     if (normFrontend) origins.add(normFrontend);
   }
+  for (const allowed of config.webauthn.allowedOrigins) {
+    const norm = normalizeOrigin(allowed);
+    if (norm) origins.add(norm);
+  }
 
   // Only in development do we populate default local dev loopback origins
   if (!isProduction) {

@@ -144,6 +144,12 @@ describe("P4 Optional User TOTP (AC-11)", () => {
     });
     assert.equal(badVerRes.status, 401);
 
+    // Ensure >= 5s remain in the current 30s TOTP window so steps -1, 0, +1 never roll off mid-test
+    const remMs = 30_000 - (Date.now() % 30_000);
+    if (remMs < 5000) {
+      await new Promise((r) => setTimeout(r, remMs + 100));
+    }
+
     // 10 parallel verification submissions for step -1 -> exactly 1 succeeds (200), 9 fail with 409
     const enrollCode = generateTotpForOffset(secret, -1);
     const verResults = await Promise.all(

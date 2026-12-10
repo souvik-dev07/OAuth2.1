@@ -26,9 +26,9 @@ export async function csrfProtection(c: Context, next: Next) {
 
     // 2. For cross-origin SPA requests (where browser cookie isolation prevents reading backend cookies),
     // verify the Origin/Referer header strictly matches trusted frontend origins.
-    const allowedOrigins = [config.frontendUrl]
-      .filter(Boolean)
-      .map((o) => o.replace(/\/$/, ""));
+    const allowedOrigins = Array.from(
+      new Set([config.frontendUrl, ...config.webauthn.allowedOrigins].filter(Boolean).map((o) => o.replace(/\/$/, "")))
+    );
 
     if (origin && allowedOrigins.includes(origin.replace(/\/$/, ""))) {
       return await next();

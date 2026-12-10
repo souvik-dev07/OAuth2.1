@@ -744,4 +744,26 @@ describe("V2 Trusted-Device, WebAuthn Possession & Compromised Credential Suite"
       await redisSrv.close().catch(() => {});
     }
   });
+
+  it("rejects localhost WebAuthn RP ID / origins in strict production while permitting development-cloud separation", async () => {
+    const { envSchema } = await import("../../src/config/schema");
+    const baseProd = {
+      NODE_ENV: "production",
+      MONGO_URI: "mongodb://user:pass@cluster.example.com:27017/db",
+      BETTER_AUTH_SECRET: "s".repeat(32),
+      BETTER_AUTH_URL: "https://auth.example.com",
+      GOOGLE_CLIENT_ID: "gid",
+      GOOGLE_CLIENT_SECRET: "gsec",
+      FRONTEND_URL: "https://app.example.com",
+      INTERNAL_GATEWAY_SECRET: "g".repeat(32),
+    };
+    const badProdRp = envSchema.safeParse({ ...baseProd, DEPLOYMENT_ENVIRONMENT: "production", WEBAUTHN_RP_ID: "localhost" });
+    assert.equal(badProdRp.success, false, "Production must reject localhost WEBAUTHN_RP_ID");
+    const badProdOrig = envSchema.safeParse({ ...baseProd, DEPLOYMENT_ENVIRONMENT: "production", WEBAUTHN_ALLOWED_ORIGINS: "https://localhost:5175" });
+    assert.equal(badProdOrig.success, false, "Production must reject localhost WEBAUTHN_ALLOWED_ORIGINS");
+    const badWildcard = envSchema.safeParse({ ...baseProd, DEPLOYMENT_ENVIRONMENT: "development-cloud", WEBAUTHN_ALLOWED_ORIGINS: "https://*.localhost:5175" });
+    assert.equal(badWildcard.success, false, "Wildcard WebAuthn origins must always be rejected");
+    const okDevCloud = envSchema.safeParse({ ...baseProd, DEPLOYMENT_ENVIRONMENT: "development-cloud", WEBAUTHN_RP_ID: "localhost", WEBAUTHN_ALLOWED_ORIGINS: "https://localhost:5175" });
+    assert.equal(okDevCloud.success, true, "development-cloud must permit isolated localhost WebAuthn separation");
+  });
 });

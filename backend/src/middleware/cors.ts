@@ -169,7 +169,7 @@ export async function dynamicCors(c: Context, next: Next) {
   if (normalizedOrigin && config.env !== "production") {
     isDevLoopback = isOriginLoopback(normalizedOrigin);
   }
-  if (!normalizedOrigin || normalizedOrigin === ownFrontend || isDevLoopback) {
+  if (!normalizedOrigin || normalizedOrigin === ownFrontend || isDevLoopback || config.webauthn.allowedOrigins.includes(normalizedOrigin)) {
     applyCorsHeaders(c, normalizedOrigin || ownFrontend);
 
     if (c.req.method === "OPTIONS") {
