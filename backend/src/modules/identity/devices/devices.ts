@@ -162,6 +162,7 @@ export async function handleWebAuthnRegisterVerify(c: Context): Promise<Response
       clientDataJSON: String(body.clientDataJSON),
       attestationObject: String(body.attestationObject),
       deviceName: typeof body.deviceName === "string" ? body.deviceName : undefined,
+      requireUserVerification: true,
     });
     const rawDev = getCookie(c, DEVICE_BINDING_COOKIE) || crypto.randomBytes(24).toString("base64url");
     const signals = extractCoarseDeviceSignals(c.req.raw.headers, rawDev);
@@ -443,9 +444,27 @@ export async function handleVerifyLoginStepUp(c: Context): Promise<Response> {
       throw new Error("Failed to bind security metadata to created session");
     }
   } catch (err) {
-    await database.collection("session").deleteOne({ token: createdSession.token }).catch(() => {});
-    if (sessionId && ObjectId.isValid(sessionId)) {
-      await database.collection("session").deleteOne({ _id: new ObjectId(sessionId) }).catch(() => {});
+    let cleanedUp = false;
+    try {
+      const d1 = await database.collection("session").deleteOne({ token: createdSession.token });
+      cleanedUp = d1.deletedCount > 0;
+      if (sessionId && ObjectId.isValid(sessionId)) {
+        const d2 = await database.collection("session").deleteOne({ _id: new ObjectId(sessionId) });
+        cleanedUp = cleanedUp || d2.deletedCount > 0;
+      }
+    } catch {
+      cleanedUp = false;
+    }
+    if (!cleanedUp) {
+      // Fail closed if compensating session deletion also failed: invalidate via monotonic tokenVersion bump
+      const uFilters: any[] = [{ id: String(challenge.userId) }];
+      if (ObjectId.isValid(String(challenge.userId)) && String(challenge.userId).length === 24) {
+        uFilters.push({ _id: new ObjectId(String(challenge.userId)) });
+      }
+      await database.collection("user").updateOne(
+        { $or: uFilters },
+        { $set: { tokensRevokedBefore: new Date(), updatedAt: new Date() }, $inc: { tokenVersion: 1 } }
+      ).catch(() => {});
     }
     return c.json({ error: "session_binding_failed", message: "Unable to finalize authenticated session" }, 500);
   }

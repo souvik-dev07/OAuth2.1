@@ -178,6 +178,9 @@ export async function completeVerifiedRegistration(
   if (compromisedCheck.compromised) {
     return { status: 400, body: { error: "compromised_password", code: "ERR_COMPROMISED_PASSWORD", requestId } };
   }
+  if (compromisedCheck.policyResult === "unscreened_fail_closed") {
+    return { status: 503, body: { error: "password_screening_unavailable", code: "ERR_PASSWORD_SCREENING_UNAVAILABLE", requestId } };
+  }
   const acceptedTermsVersion = typeof input.acceptedTermsVersion === "string" ? input.acceptedTermsVersion.trim() : "";
   if (!acceptedTermsVersion || acceptedTermsVersion.length > 32) {
     return { status: 400, body: { error: "invalid_request", code: "ERR_INVALID_TERMS", requestId } };

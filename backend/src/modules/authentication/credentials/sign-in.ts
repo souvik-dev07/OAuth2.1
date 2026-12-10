@@ -92,6 +92,7 @@ export async function handleSignInEmail(c: any): Promise<Response> {
 
     const boundClientId = (clientCtx.isBoundOAuthFlow && canonicalClientId) ? canonicalClientId : null;
     const boundClientName = (clientCtx.isBoundOAuthFlow && clientDoc) ? (clientDoc.client_name || clientDoc.name || null) : null;
+    let lookedUpUser: any = null;
 
     if (body?.email && typeof body.email === "string") {
         const normalizedEmail = body.email.toLowerCase().trim();
@@ -115,6 +116,7 @@ export async function handleSignInEmail(c: any): Promise<Response> {
         }
 
         const user = await database.collection("user").findOne({ email: normalizedEmail });
+        lookedUpUser = user;
         if (!user) {
             // Equalize CPU timing with real password verification
             await executeDummyHash();
@@ -196,6 +198,7 @@ export async function handleSignInEmail(c: any): Promise<Response> {
                     await recordAuthEvent({
                         eventType: "sign_in",
                         outcome: "failure",
+                        userId: preUserId,
                         targetIdentifier,
                         clientId: boundClientId,
                         clientName: boundClientName,
@@ -375,6 +378,7 @@ export async function handleSignInEmail(c: any): Promise<Response> {
         await recordAuthEvent({
             eventType: "sign_in",
             outcome: "failure",
+            userId: lookedUpUser ? String(lookedUpUser.id || lookedUpUser._id) : null,
             targetIdentifier,
             clientId: boundClientId,
             clientName: boundClientName,

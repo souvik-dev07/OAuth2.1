@@ -194,6 +194,13 @@ export async function verifyWebAuthnRegistration(
   const attBuf = Buffer.from(params.attestationObject, "base64url");
   const { value: attMap } = decodeCbor(attBuf);
   if (!(attMap instanceof Map)) throw new Error("Invalid attestationObject");
+  const fmt = attMap.get("fmt");
+  if (typeof fmt !== "string" || !["none", "packed", "fido-u2f", "android-key", "tpm", "apple"].includes(fmt)) {
+    throw new Error(`Unsupported WebAuthn attestation format: ${String(fmt)}`);
+  }
+  if (fmt !== "none" && !(attMap.get("attStmt") instanceof Map)) {
+    throw new Error("Missing or invalid WebAuthn attestation statement");
+  }
   const authData: Buffer = attMap.get("authData");
   if (!Buffer.isBuffer(authData) || authData.length < 55) throw new Error("Missing attestedCredentialData");
 

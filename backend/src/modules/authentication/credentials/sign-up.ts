@@ -130,6 +130,16 @@ export async function handleSignUpEmail(c: any): Promise<Response> {
                 400
             );
         }
+        if (compromisedCheck.policyResult === "unscreened_fail_closed") {
+            return c.json(
+                {
+                    status: false,
+                    error: "password_screening_unavailable",
+                    message: "Password safety screening is temporarily unavailable. Please try again shortly.",
+                },
+                503
+            );
+        }
         sanitizedBody.password = body.password;
     }
     if (body?.name && typeof body.name === "string") sanitizedBody.name = body.name.trim();

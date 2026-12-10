@@ -128,6 +128,16 @@ async function handlePasswordMutationWithScreening(c: any): Promise<Response> {
                 400
             );
         }
+        if (check.policyResult === "unscreened_fail_closed") {
+            return c.json(
+                {
+                    status: false,
+                    error: "password_screening_unavailable",
+                    message: "Password safety screening is temporarily unavailable. Please try again shortly.",
+                },
+                503
+            );
+        }
     }
     const res = await authProvider.handler(c.req.raw);
     if (res.ok && c.req.path.endsWith("/change-password")) {

@@ -30,6 +30,7 @@
     "test:pqc-e2e": "node --import tsx tests/security/pqc-ml-dsa-e2e.test.ts",
     "test:redis-namespace-isolation": "tsx tests/security/redis-namespace-isolation.test.ts",
     "test:device-security": "node --import tsx tests/security/v2-device-security.test.ts",
+    "test:verified-registration": "node --import tsx tests/security/p2-verified-registration-qualification.test.ts",
     "test:client-policy-classification": "tsx tests/unit/client-policy-classification.test.ts",
     "test:client-policy-auth-methods": "tsx tests/unit/client-policy-auth-methods.test.ts",
     "test:client-policy-audit-cli": "tsx tests/unit/client-policy-audit-cli.test.ts",

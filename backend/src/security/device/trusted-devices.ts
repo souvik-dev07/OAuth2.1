@@ -42,15 +42,25 @@ export async function evaluatePreIssuanceLoginRisk(
       if (matched.status === "revoked") {
         hasRevokedMatch = true;
         reasons.push("revoked_device");
-      } else if (matched.status === "trusted") {
+      } else if (
+        matched.status === "trusted" &&
+        (matched.trustLevel === "cryptographic" || matched.trustLevel === "mfa_verified")
+      ) {
         knownTrustedDevice = true;
+      } else if (matched.status === "trusted") {
+        // Legacy trusted_devices record without verified trustLevel: never silently promote to cryptographic trust
+        reasons.push("legacy_unverified_device");
       }
     }
   }
 
   if (!knownTrustedDevice) {
     [priorTrustedCount, priorRevokedCount] = await Promise.all([
-      database.collection("trusted_devices").countDocuments({ userId, status: "trusted" }),
+      database.collection("trusted_devices").countDocuments({
+        userId,
+        status: "trusted",
+        trustLevel: { $in: ["cryptographic", "mfa_verified"] },
+      }),
       database.collection("trusted_devices").countDocuments({ userId, status: "revoked" }),
     ]);
     if (priorTrustedCount > 0 || priorRevokedCount > 0) {
@@ -58,12 +68,12 @@ export async function evaluatePreIssuanceLoginRisk(
     }
   }
 
-  // Check repeated recent auth failures (last 15 minutes)
+  // Check repeated recent auth failures (last 15 minutes) using indexed auth_events.timestamp
   const fifteenMinAgo = new Date(now.getTime() - 15 * 60 * 1000);
   const recentFailures = await database.collection("auth_events").countDocuments({
     userId,
     outcome: "failure",
-    createdAt: { $gte: fifteenMinAgo },
+    $or: [{ timestamp: { $gte: fifteenMinAgo } }, { createdAt: { $gte: fifteenMinAgo } }],
   });
   if (recentFailures >= 5) {
     reasons.push("repeated_auth_failures");
@@ -243,14 +253,21 @@ export async function revokeWebAuthnCredential(
 }
 
 export async function listTrustedDevices(database: Db, userId: string) {
-  return database
+  const rows = await database
     .collection("trusted_devices")
     .find(
       { userId },
-      { projection: { _id: 0, deviceId: 1, label: 1, uaFamily: 1, ipPrefix: 1, status: 1, credentialId: 1, createdAt: 1, lastSeenAt: 1, revokedAt: 1 } }
+      { projection: { _id: 0, deviceId: 1, label: 1, uaFamily: 1, ipPrefix: 1, status: 1, trustLevel: 1, credentialId: 1, createdAt: 1, lastSeenAt: 1, revokedAt: 1 } }
     )
     .sort({ lastSeenAt: -1 })
     .toArray();
+  return rows.map((d: any) => {
+    const hasVerifiedTrust = d.trustLevel === "cryptographic" || d.trustLevel === "mfa_verified";
+    if (d.status === "trusted" && !hasVerifiedTrust) {
+      return { ...d, status: "observed", trustLevel: "legacy_unverified" };
+    }
+    return d;
+  });
 }
 
 export async function deleteUserDeviceRecords(database: Db, userId: string): Promise<void> {

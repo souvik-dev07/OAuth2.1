@@ -107,6 +107,15 @@ export const CompleteRegistration: React.FC = () => {
           passwordRef.current?.focus();
           return;
         }
+        if (body?.code === 'ERR_COMPROMISED_PASSWORD') {
+          setPassError('This password has appeared in a known data breach. Choose a different password.');
+          passwordRef.current?.focus();
+          return;
+        }
+        if (body?.code === 'ERR_PASSWORD_SCREENING_UNAVAILABLE') {
+          setSubmitError('Password safety screening is temporarily unavailable. Please try again shortly.');
+          return;
+        }
         setSubmitError('Your email verification proof is missing, expired, or no longer valid. Start verification again.');
         setErrorAction('register');
         return;
@@ -162,7 +171,18 @@ export const CompleteRegistration: React.FC = () => {
                       : 'Your verified account and ordinary sign in session are ready.'}
                   </p>
                 </div>
-                <Button asChild className="w-full h-10"><Link to="/auth">Continue to sign in</Link></Button>
+                <Button asChild className="w-full h-10">
+                  <Link to={completed.requiresSignIn ? '/auth' : '/account'}>
+                    {completed.requiresSignIn ? 'Continue to sign in' : 'Set up passkey & open account'}
+                  </Link>
+                </Button>
+                {!completed.requiresSignIn && (
+                  <div className="text-center pt-1">
+                    <Link to="/auth" className="font-sans text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline">
+                      Continue to sign in
+                    </Link>
+                  </div>
+                )}
               </div>
             ) : (
               <form onSubmit={handleSubmit} noValidate className="space-y-4">

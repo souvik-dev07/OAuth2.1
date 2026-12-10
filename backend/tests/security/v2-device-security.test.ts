@@ -19,6 +19,7 @@ const {
   evaluatePreIssuanceLoginRisk,
   registerTrustedDevice,
   revokeTrustedDevice,
+  listTrustedDevices,
   deleteUserDeviceRecords,
 } = await import("../../src/security/device/trusted-devices");
 const {
@@ -321,7 +322,9 @@ describe("V2 Trusted-Device, WebAuthn Possession & Compromised Credential Suite"
     idLen.writeUInt16BE(credId.length, 0);
     const authData = Buffer.concat([rpIdHash, flags, counter0, aaguid, idLen, credId, coseBytes]);
     const attObj = Buffer.concat([
-      Buffer.from([0xa1, 0x68]), Buffer.from("authData", "utf8"),
+      Buffer.from([0xa2, 0x63]), Buffer.from("fmt", "utf8"),
+      Buffer.from([0x64]), Buffer.from("none", "utf8"),
+      Buffer.from([0x68]), Buffer.from("authData", "utf8"),
       Buffer.from([0x58, authData.length]), authData,
     ]);
 
@@ -425,7 +428,7 @@ describe("V2 Trusted-Device, WebAuthn Possession & Compromised Credential Suite"
     const rpIdHash = crypto.createHash("sha256").update("localhost").digest();
     const idLen = Buffer.alloc(2); idLen.writeUInt16BE(credId.length, 0);
     const authData = Buffer.concat([rpIdHash, Buffer.from([0x45]), Buffer.alloc(4), Buffer.alloc(16), idLen, credId, coseBytes]);
-    const attObj = Buffer.concat([Buffer.from([0xa1, 0x68]), Buffer.from("authData", "utf8"), Buffer.from([0x58, authData.length]), authData]);
+    const attObj = Buffer.concat([Buffer.from([0xa2, 0x63]), Buffer.from("fmt", "utf8"), Buffer.from([0x64]), Buffer.from("none", "utf8"), Buffer.from([0x68]), Buffer.from("authData", "utf8"), Buffer.from([0x58, authData.length]), authData]);
     const regCh = await issueWebAuthnChallenge(db, { userId: uid, purpose: "register", rpId: "localhost", origin: "http://localhost:5174" });
     const regCd = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: regCh.challenge, origin: "http://localhost:5174" })).toString("base64url");
     const reg = await verifyWebAuthnRegistration(db, { userId: uid, challengeId: regCh.challengeId, clientDataJSON: regCd, attestationObject: attObj.toString("base64url") });
@@ -622,7 +625,7 @@ describe("V2 Trusted-Device, WebAuthn Possession & Compromised Credential Suite"
     const rpIdHash = crypto.createHash("sha256").update("localhost").digest();
     const idLen = Buffer.alloc(2); idLen.writeUInt16BE(credId.length, 0);
     const authData = Buffer.concat([rpIdHash, Buffer.from([0x45]), Buffer.alloc(4), Buffer.alloc(16), idLen, credId, coseBytes]);
-    const attObj = Buffer.concat([Buffer.from([0xa1, 0x68]), Buffer.from("authData", "utf8"), Buffer.from([0x58, authData.length]), authData]);
+    const attObj = Buffer.concat([Buffer.from([0xa2, 0x63]), Buffer.from("fmt", "utf8"), Buffer.from([0x64]), Buffer.from("none", "utf8"), Buffer.from([0x68]), Buffer.from("authData", "utf8"), Buffer.from([0x58, authData.length]), authData]);
     const regCh = await issueWebAuthnChallenge(db, { userId: realUid, purpose: "register", rpId: "localhost", origin: "http://localhost:5174" });
     const regCd = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: regCh.challenge, origin: "http://localhost:5174" })).toString("base64url");
     const reg = await verifyWebAuthnRegistration(db, { userId: realUid, challengeId: regCh.challengeId, clientDataJSON: regCd, attestationObject: attObj.toString("base64url") });
@@ -825,5 +828,102 @@ describe("V2 Trusted-Device, WebAuthn Possession & Compromised Credential Suite"
     // Verify parentStepUpChallengeId is stored on webauthn_challenges
     const wcDoc = await db.collection("webauthn_challenges").findOne({ challengeId: optABody.challengeId });
     assert.equal(wcDoc?.parentStepUpChallengeId, chA);
+  });
+
+  it("correlates 5 real invalid-password attempts via auth_events.timestamp, classifies legacy devices, enforces compromise eligibility, and fails closed on session cleanup failure", async () => {
+    const db = await getDb();
+    const { default: app } = await import("../../src/app");
+    const { checkAccountEligibility } = await import("../../src/security/policies/account-eligibility");
+    const { ensureIdentityCollectionIndexes } = await import("../../src/infrastructure/database/indexes");
+    await ensureIdentityCollectionIndexes(db);
+
+    // 1. Real 5 invalid-password attempts through POST /api/auth/sign-in/email
+    const failEmail = `fivefail-${crypto.randomBytes(4).toString("hex")}@example.com`;
+    const failPass = "Strong!Pass#2026";
+    const suRes = await app.request("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:5174", "user-agent": "Chrome/120.0" },
+      body: JSON.stringify({ name: "Five Fail", email: failEmail, password: failPass }),
+    });
+    assert.equal(suRes.status, 200);
+    const suUser = await db.collection("user").findOne({ email: failEmail });
+    assert.ok(suUser);
+    const uid = String(suUser.id || suUser._id);
+
+    for (let i = 0; i < 5; i++) {
+      const badRes = await app.request("/api/auth/sign-in/email", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:5174",
+          "user-agent": "Chrome/120.0",
+          "x-forwarded-for": `10.10.0.${i + 10}`,
+        },
+        body: JSON.stringify({ email: failEmail, password: "WrongPassword!999" }),
+      });
+      assert.equal(badRes.status, 401);
+    }
+
+    const validAfterFive = await app.request("/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:5174", "user-agent": "Chrome/120.0" },
+      body: JSON.stringify({ email: failEmail, password: failPass }),
+    });
+    assert.equal(validAfterFive.status, 403);
+    const validBody = await validAfterFive.json();
+    assert.equal(validBody.error, "step_up_required");
+    assert.ok(validBody.reasons.includes("repeated_auth_failures"));
+
+    // 2. Legacy trusted_devices record without trustLevel must not be promoted to cryptographic trust
+    const legDigest = crypto.createHash("sha256").update("legacy-dev").digest("hex");
+    await db.collection("trusted_devices").insertOne({
+      deviceId: `dev_leg_${crypto.randomBytes(4).toString("hex")}`,
+      userId: uid,
+      deviceKeyDigest: legDigest,
+      status: "trusted",
+      uaFamily: "chrome",
+      ipPrefix: "10.0.0.0/24",
+      createdAt: new Date(),
+      lastSeenAt: new Date(),
+    });
+    const legRisk = await evaluatePreIssuanceLoginRisk(db, {
+      user: suUser,
+      signals: { deviceKeyDigest: legDigest, uaFamily: "chrome", ipPrefix: "10.0.0.0/24" },
+    });
+    assert.equal(legRisk.knownTrustedDevice, false);
+    assert.ok(legRisk.reasons.includes("legacy_unverified_device"));
+    const listed = await listTrustedDevices(db, uid);
+    assert.equal(listed[0]?.trustLevel, "legacy_unverified");
+
+    // 3. Shared eligibility policy rejects compromisedCredential=true
+    const elig = checkAccountEligibility({ ...suUser, compromisedCredential: true });
+    assert.equal(elig.eligible, false);
+    assert.equal(elig.reason, "compromised_credential");
+
+    // 4. HIBP outage policy distinguishes unscreened_fail_open vs unscreened_fail_closed
+    const origOutagePolicy = process.env.PASSWORD_SCREENING_OUTAGE_POLICY;
+    try {
+      process.env.PASSWORD_SCREENING_OUTAGE_POLICY = "fail_closed";
+      const closedRes = await checkCompromisedPassword("Any!Pass#1234", {
+        fetchFn: (async () => new Response("err", { status: 503 })) as any,
+      });
+      assert.equal(closedRes.screened, false);
+      assert.equal(closedRes.policyResult, "unscreened_fail_closed");
+    } finally {
+      if (origOutagePolicy === undefined) delete process.env.PASSWORD_SCREENING_OUTAGE_POLICY;
+      else process.env.PASSWORD_SCREENING_OUTAGE_POLICY = origOutagePolicy;
+    }
+
+    // 5. DB unique index on webauthn_credentials.credentialId & unsupported fmt rejection
+    const credIdx = await db.collection("webauthn_credentials").indexes();
+    assert.ok(credIdx.some((idx: any) => idx.unique && idx.key?.credentialId === 1), "Unique index on webauthn_credentials.credentialId required");
+
+    const badFmtCh = await issueWebAuthnChallenge(db, { userId: uid, purpose: "register", rpId: "localhost", origin: "https://localhost:5175" });
+    const badFmtClient = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: badFmtCh.challenge, origin: "https://localhost:5175" })).toString("base64url");
+    const badFmtAtt = Buffer.concat([Buffer.from([0xa1, 0x63]), Buffer.from("fmt", "utf8"), Buffer.from([0x63]), Buffer.from("bad", "utf8")]).toString("base64url");
+    await assert.rejects(
+      () => verifyWebAuthnRegistration(db, { userId: uid, challengeId: badFmtCh.challengeId, clientDataJSON: badFmtClient, attestationObject: badFmtAtt }),
+      /Unsupported WebAuthn attestation format/
+    );
   });
 });

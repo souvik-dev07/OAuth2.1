@@ -9,6 +9,7 @@ export interface AccountEligibilityResult {
     | "account_inactive"
     | "account_deleting"
     | "account_deleted"
+    | "compromised_credential"
     | "email_not_verified"
     | "tokens_revoked";
 }
@@ -66,6 +67,10 @@ export function checkAccountEligibility(
 
   if (user.deletedAt || user.status === "deleted") {
     return { eligible: false, reason: "account_deleted" };
+  }
+
+  if (user.compromisedCredential === true) {
+    return { eligible: false, reason: "compromised_credential" };
   }
 
   const requireEmail =

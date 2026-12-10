@@ -31,6 +31,10 @@ async function ensureIdentityCollectionIndexesImpl(db: Awaited<ReturnType<typeof
     "export_jobs",
     "deletion_jobs",
     "deletion_ledger",
+    "webauthn_credentials",
+    "trusted_devices",
+    "webauthn_challenges",
+    "device_step_up_challenges",
   ];
   await Promise.all(cols.map((col) => db.createCollection(col).catch(() => {})));
   const safeCreate = async (col: string, spec: any, options?: any) => {
@@ -77,6 +81,11 @@ async function ensureIdentityCollectionIndexesImpl(db: Awaited<ReturnType<typeof
     safeCreate("deletion_jobs", { receiptDigest: 1 }, { unique: true }),
     safeCreate("deletion_ledger", { userId: 1 }, { unique: true }),
     safeCreate("deletion_ledger", { operationId: 1 }, { unique: true }),
+    safeCreate("webauthn_credentials", { credentialId: 1 }, { unique: true }),
+    safeCreate("webauthn_credentials", { userId: 1, status: 1 }),
+    safeCreate("trusted_devices", { userId: 1, deviceKeyDigest: 1 }, { unique: true }),
+    safeCreate("webauthn_challenges", { expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    safeCreate("device_step_up_challenges", { expiresAt: 1 }, { expireAfterSeconds: 0 }),
   ]);
   await db.collection("totp_used_steps").dropIndex("userId_1_step_1_purpose_1").catch(() => {});
   await db.collection("totp_used_steps").dropIndex("userId_1_step_1").catch(() => {});

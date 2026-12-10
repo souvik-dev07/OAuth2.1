@@ -2,10 +2,21 @@ import crypto from "node:crypto";
 import { ObjectId, type Db } from "mongodb";
 import { recordAuthEvent } from "../../../infrastructure/database/state";
 
+export type PasswordScreeningPolicyResult =
+  | "screened_clean"
+  | "compromised"
+  | "unscreened_fail_open"
+  | "unscreened_fail_closed";
+
 export interface CompromisedPasswordResult {
   compromised: boolean;
   count: number;
   screened: boolean;
+  policyResult?: PasswordScreeningPolicyResult;
+}
+
+export function getPasswordScreeningOutagePolicy(): "fail_open_audited" | "fail_closed" {
+  return process.env.PASSWORD_SCREENING_OUTAGE_POLICY === "fail_closed" ? "fail_closed" : "fail_open_audited";
 }
 
 /**
@@ -33,7 +44,13 @@ export async function checkCompromisedPassword(
       signal: AbortSignal.timeout(opts?.timeoutMs ?? 2000),
     });
     if (!res.ok) {
-      return { compromised: false, count: 0, screened: false };
+      const policy = getPasswordScreeningOutagePolicy();
+      return {
+        compromised: false,
+        count: 0,
+        screened: false,
+        policyResult: policy === "fail_closed" ? "unscreened_fail_closed" : "unscreened_fail_open",
+      };
     }
     const text = await res.text();
     for (const line of text.split(/\r?\n/)) {
@@ -41,14 +58,20 @@ export async function checkCompromisedPassword(
       if (hashSuffix === suffix) {
         const count = Number(countStr);
         if (Number.isFinite(count) && count > 0) {
-          return { compromised: true, count, screened: true };
+          return { compromised: true, count, screened: true, policyResult: "compromised" };
         }
-        return { compromised: false, count: 0, screened: true };
+        return { compromised: false, count: 0, screened: true, policyResult: "screened_clean" };
       }
     }
-    return { compromised: false, count: 0, screened: true };
+    return { compromised: false, count: 0, screened: true, policyResult: "screened_clean" };
   } catch {
-    return { compromised: false, count: 0, screened: false };
+    const policy = getPasswordScreeningOutagePolicy();
+    return {
+      compromised: false,
+      count: 0,
+      screened: false,
+      policyResult: policy === "fail_closed" ? "unscreened_fail_closed" : "unscreened_fail_open",
+    };
   }
 }
 
