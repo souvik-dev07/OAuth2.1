@@ -245,10 +245,10 @@ Measured via `aws-full-qualification.mjs` with bounded concurrency (`7 + 7 + 7`,
 
 ## 17. Trusted-Device, WebAuthn Level 3 & Cloud Redeployment Qualification (2026-12-10)
 
-- **Deployed Candidate Commit:** `a682b8d`
-- **Deployed Lambda:** `swyra-auth-v2-dev` (`512 MB`, `nodejs24.x`, `x86_64`, `ap-south-1`, `CodeSha256: npTH3KVJfoMlIwBsXlOX0m73c4sX0QXqgvvx+Nf7X9k=`, `LastModified: 2026-12-10T10:13:40.000+0000`, `WebAuthnRpId=localhost`, `WebAuthnAllowedOrigins=https://localhost:5175`).
+- **Deployed Candidate Commit:** `212d93d` (remote CI run `48543491323` **PASS**)
+- **Deployed Lambda:** `swyra-auth-v2-dev` (`512 MB`, `nodejs24.x`, `x86_64`, `ap-south-1`, `CodeSha256: vmaYEcrEc3bnvyjZ/4Al19t8ELE5HpPX0gxzFmcFofw=`, `LastModified: 2026-12-10T12:15:04.000+0000`, `WebAuthnRpId=localhost`, `WebAuthnAllowedOrigins=https://localhost:5175`).
 - **Live AWS HTTPS Browser Qualification (`https://localhost:5175` -> `https://2tkpsqol3i.execute-api.ap-south-1.amazonaws.com`):**
   - Disallowed WebAuthn origin (`https://evil.example`): **PASS (`403`)**.
-  - Chromium Virtual Authenticator Passkey enrollment (`https://localhost:5175/account`), wrong-password (`401`), unknown-device pre-issuance gate (`403 step_up_required`, zero session cookies), Passkey step-up (`200` with `rpId=localhost`), challenge replay (`409`), and device revocation (`200`): **PASS**.
-  - Bounded Warm HTTPS Latency (`n=10`, 250ms spacing): `POST /api/auth/sign-in/email` (known-device) p50 **`676.1 ms`** / p95 **`980.3 ms`** (`err=0`); `GET /api/auth/get-session` p50 **`102.1 ms`** / p95 **`364.6 ms`** (`err=1`); `GET /api/identity/devices` (n=15) p50 **`119.8 ms`** / p95 **`137.5 ms`**.
+  - Chromium Virtual Authenticator Passkey enrollment (`https://localhost:5175/account`), wrong-password (`401`), unknown-device pre-issuance gate (`403 step_up_required`, zero session cookies), Passkey step-up (`200` with `rpId=localhost`), challenge replay (`409`), and device revocation (`200` + bound session purge): **PASS**.
+  - Bounded Warm HTTPS Latency (`n=10`, 250ms spacing): `POST /api/auth/sign-in/email` (known-device) p50 **`635.0 ms`** / p95 **`669.5 ms`** (`err=0`); `GET /api/auth/get-session` p50 **`107.0 ms`** / p95 **`192.6 ms`** (`err=1`: `HTTP 429 too_many_requests`, `reqId=IK7owhfLBcwEJFQ=`, confirming Better Auth rate limiting during rapid burst); `GET /api/identity/devices` (n=15) p50 **`119.8 ms`** / p95 **`137.5 ms`**.
 - **Details:** See [v2-device-security-qualification.md](v2-device-security-qualification.md).
