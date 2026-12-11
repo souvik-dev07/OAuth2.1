@@ -108,12 +108,13 @@ export async function processNextDeletionCleanupJob(
   const userId = String(job.userId);
   const fence = job.fence as number;
   const uFilters = buildUserIdFilters(userId);
-  const inventory = Array.isArray(job.keyInventory)
-    ? { keyRefs: job.keyInventory as string[], hasProtectedRecords: job.keyInventory.length > 0 }
-    : await collectAccountKeyInventory(database, userId, deps);
+  const inventory =
+    job.state === "key_destruction_pending" && Array.isArray(job.keyInventory)
+      ? { keyRefs: job.keyInventory as string[], hasProtectedRecords: job.keyInventory.length > 0 }
+      : await collectAccountKeyInventory(database, userId, deps);
   const keyRefs = inventory.keyRefs;
 
-  const accountKeyProvider = deps.accountKeyProvider ?? createConfiguredAccountKeyProvider() ?? undefined;
+  const accountKeyProvider = deps.accountKeyProvider ?? createConfiguredAccountKeyProvider({ database }) ?? undefined;
 
   try {
     if (job.state === "deleting") {

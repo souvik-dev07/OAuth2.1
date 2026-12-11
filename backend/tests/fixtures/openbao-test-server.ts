@@ -154,6 +154,13 @@ export async function startOpenBaoTlsScopedServer(): Promise<OpenBaoTlsScopedIns
     if (!rootToken || !unsealKey) throw new Error("Failed to init OpenBao TLS server");
 
     await baoHttpsJson(`${address}/v1/sys/unseal`, "POST", ca, undefined, { key: unsealKey });
+    let active = false;
+    for (let i = 0; i < 40; i++) {
+      const h = await baoHttpsJson(`${address}/v1/sys/health`, "GET", ca).catch(() => ({ status: 0 }));
+      if (h.status === 200) { active = true; break; }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    if (!active) throw new Error("OpenBao TLS Raft leader did not become active");
     await baoHttpsJson(`${address}/v1/sys/mounts/transit`, "POST", ca, rootToken, { type: "transit" });
     await baoHttpsJson(`${address}/v1/sys/mounts/secret`, "POST", ca, rootToken, { type: "kv", options: { version: "2" } });
     await baoHttpsJson(`${address}/v1/sys/policies/acl/swyra-policy`, "PUT", ca, rootToken, { policy: policyHcl });

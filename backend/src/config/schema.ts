@@ -230,13 +230,7 @@ export const envSchema = z.object({
             });
         }
     }
-    if (data.ACCOUNT_KEY_PROVIDER === 'aws_kms' && (!data.AWS_KMS_KEY_ID || !data.AWS_KMS_KEY_ID.trim())) {
-        ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: 'AWS_KMS_KEY_ID is required when ACCOUNT_KEY_PROVIDER=aws_kms',
-            path: ['AWS_KMS_KEY_ID'],
-        });
-    }
+    // AWS KMS uses durable per-account key bindings (account_key_bindings); shared AWS_KMS_KEY_ID is not required or permitted as a per-account resolver.
     if (data.OPENBAO_ADDR) {
         try {
             const u = new URL(data.OPENBAO_ADDR);

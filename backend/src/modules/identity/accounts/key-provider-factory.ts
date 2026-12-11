@@ -5,7 +5,12 @@ import {
   InMemoryAccountKeyProvider,
   type AccountKeyProvider,
 } from "./account-key-provider";
-import { AwsKmsAccountKeyProvider, createAwsKmsHttpClient, type AwsKmsClient } from "./aws-kms-account-key-provider";
+import {
+  AwsKmsAccountKeyProvider,
+  createAwsKmsHttpClient,
+  createMongoAwsKmsKeyStore,
+  type AwsKmsClient,
+} from "./aws-kms-account-key-provider";
 import { OpenBaoAccountKeyProvider } from "./openbao-account-key-provider";
 
 export type AccountKeyProviderKind = "openbao" | "aws_kms" | "in_memory" | "disabled";
@@ -18,15 +23,14 @@ export function resolveAccountKeyProviderKind(): AccountKeyProviderKind {
   if (config.identity.openbao.addr && config.identity.openbao.token) {
     return "openbao";
   }
-  if (config.identity.awsKmsKeyId && process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {
-    return "aws_kms";
-  }
   return "disabled";
 }
 
 export function createConfiguredAccountKeyProvider(opts?: {
+  database?: any;
   awsKmsClient?: AwsKmsClient;
   resolveAwsAccountKeyRef?: (accountId: string) => Promise<string> | string;
+  verifyExclusiveOwnership?: (accountId: string, keyRef: string) => Promise<boolean> | boolean;
 }): AccountKeyProvider | null {
   const kind = resolveAccountKeyProviderKind();
   if (kind === "disabled") return null;
@@ -46,14 +50,21 @@ export function createConfiguredAccountKeyProvider(opts?: {
   }
 
   if (kind === "aws_kms") {
-    const keyId = config.identity.awsKmsKeyId;
-    const resolver = opts?.resolveAwsAccountKeyRef ?? (keyId ? () => keyId : undefined);
+    const disallowedSharedKeyRefs = config.identity.awsKmsKeyId ? [config.identity.awsKmsKeyId] : [];
+    const mongoStore = opts?.database ? createMongoAwsKmsKeyStore(opts.database) : null;
+    const resolver = opts?.resolveAwsAccountKeyRef ?? mongoStore?.resolveAccountKeyRef;
+    const verifyOwnership = opts?.verifyExclusiveOwnership ?? mongoStore?.verifyExclusiveOwnership;
     if (!resolver) {
-      throw new AccountKeyAccessError("provider_outage", "AWS_KMS_KEY_ID or key-ref resolver must be configured");
+      throw new AccountKeyAccessError(
+        "provider_outage",
+        "AWS KMS requires durable per-account key ownership store; shared AWS_KMS_KEY_ID is disallowed",
+      );
     }
     return new AwsKmsAccountKeyProvider({
       client: opts?.awsKmsClient ?? createAwsKmsHttpClient(),
       resolveAccountKeyRef: resolver,
+      verifyExclusiveOwnership: verifyOwnership,
+      disallowedSharedKeyRefs,
     });
   }
 
@@ -70,7 +81,7 @@ export function resolveRuntimeProtectedDeps(
   database: any,
   deps?: { protectedProfileStore?: ProtectedProfileCollection; accountKeyProvider?: AccountKeyProvider },
 ): { protectedProfileStore: ProtectedProfileCollection; accountKeyProvider?: AccountKeyProvider } {
-  const accountKeyProvider = deps?.accountKeyProvider ?? createConfiguredAccountKeyProvider() ?? undefined;
+  const accountKeyProvider = deps?.accountKeyProvider ?? createConfiguredAccountKeyProvider({ database }) ?? undefined;
   return {
     protectedProfileStore: deps?.protectedProfileStore ?? new MongoProfileCollection(database),
     accountKeyProvider,

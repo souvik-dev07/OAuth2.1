@@ -109,11 +109,12 @@ await runTest("Worker disconnect during IPC request is bounded and rejects with 
 // TEST 3: Missing worker reply triggers bounded timeout
 await runTest("Missing worker reply triggers bounded timeout with stage attribution", async () => {
   const child = spawnWorker();
-  const start = Date.now();
   let caughtError: Error | null = null;
+  let start = Date.now();
 
   try {
     await sendToWorker(child, { type: "INIT" }, { expectedType: "INIT_OK", timeoutMs: 3000 });
+    start = Date.now();
     await sendToWorker(child, { type: "IGNORE_MESSAGE" }, { stage: "silent_worker_stage", timeoutMs: 1200 });
   } catch (err: any) {
     caughtError = err;

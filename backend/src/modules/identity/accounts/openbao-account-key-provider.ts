@@ -115,7 +115,9 @@ export class OpenBaoAccountKeyProvider implements AccountKeyProvider {
     if (status !== 200) {
       throw new AccountKeyAccessError("provider_outage", `OpenBao KV read HTTP ${status}`);
     }
-    if (json?.data?.metadata?.deletion_time) return null;
+    if (json?.data?.metadata?.deletion_time) {
+      throw new AccountKeyAccessError("provider_outage", "OpenBao key-state record deleted");
+    }
     const rawState = json?.data?.data?.state;
     const seq = Number(json?.data?.metadata?.version ?? 0);
     if (!isValidKeyState(rawState) || !Number.isInteger(seq) || seq <= 0) {
@@ -193,16 +195,25 @@ export class OpenBaoAccountKeyProvider implements AccountKeyProvider {
       const casRes = await this.writeKvStateCas(keyName, "active", 0);
       if (casRes.conflict) {
         const latest = await this.readKvState(keyName);
-        if (latest) this.assertUsableState(latest.state);
+        if (!latest) {
+          throw new AccountKeyAccessError("provider_outage", "Concurrent key-state conflict during provisioning");
+        }
+        this.assertUsableState(latest.state);
+      } else {
+        const afterCas = await this.readKvState(keyName);
+        if (afterCas) this.assertUsableState(afterCas.state);
+        await this.ensureTransitKey(keyName);
       }
-      await this.ensureTransitKey(keyName);
     }
 
     let res = await this.request("POST", `${this.transitMount}/encrypt/${keyName}`, payload);
     if (res.status === 400 || res.status === 404) {
-      // Re-check KV state before creating key so destroyed keys can never be recreated
+      // Re-check KV state before creating key so destroyed/pending keys can never be recreated
       const latest = await this.readKvState(keyName);
-      if (latest) this.assertUsableState(latest.state);
+      if (!latest) {
+        throw new AccountKeyAccessError("key_not_found", "Key-state record missing during wrap");
+      }
+      this.assertUsableState(latest.state);
       await this.ensureTransitKey(keyName);
       res = await this.request("POST", `${this.transitMount}/encrypt/${keyName}`, payload);
     }
@@ -210,6 +221,18 @@ export class OpenBaoAccountKeyProvider implements AccountKeyProvider {
     const ciphertext = res.json?.data?.ciphertext;
     if (res.status !== 200 || typeof ciphertext !== "string" || !ciphertext) {
       throw new AccountKeyAccessError("provider_outage", "OpenBao encrypt failed");
+    }
+
+    // Post-encrypt lifecycle fence: abort & clean up if denial/destruction committed concurrently
+    const postState = await this.readKvState(keyName);
+    if (!postState) {
+      throw new AccountKeyAccessError("provider_outage", "Missing OpenBao key-state after wrap");
+    }
+    if (postState.state !== "active") {
+      if (postState.state === "scheduled_destruction" || postState.state === "destroyed") {
+        await this.destroyTransitKeyMaterial(keyName).catch(() => {});
+      }
+      this.assertUsableState(postState.state);
     }
 
     return { keyRef, wrappedKey: ciphertext, state: "active" };
@@ -246,6 +269,10 @@ export class OpenBaoAccountKeyProvider implements AccountKeyProvider {
     const ptB64 = decRes.json?.data?.plaintext;
     if (decRes.status !== 200 || typeof ptB64 !== "string" || !ptB64) {
       throw new AccountKeyAccessError("provider_outage", "OpenBao decrypt failed");
+    }
+    const postState = await this.readKvState(keyName);
+    if (postState) {
+      this.assertUsableState(postState.state);
     }
     return Buffer.from(ptB64, "base64");
   }

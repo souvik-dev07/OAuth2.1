@@ -53,20 +53,29 @@ function mapKmsState(meta?: AwsKmsKeyMetadata): AccountKeyState {
 export class AwsKmsAccountKeyProvider implements AccountKeyProvider {
   private readonly client: AwsKmsClient;
   private readonly resolveAccountKeyRef: (accountId: string) => Promise<string> | string;
+  private readonly verifyExclusiveOwnership?: (accountId: string, keyRef: string) => Promise<boolean> | boolean;
+  private readonly disallowedSharedKeyRefs: Set<string>;
   private readonly pendingWindowInDays: number;
   private seqCounter = 0;
 
   constructor(options: {
     client: AwsKmsClient;
     resolveAccountKeyRef: (accountId: string) => Promise<string> | string;
+    verifyExclusiveOwnership?: (accountId: string, keyRef: string) => Promise<boolean> | boolean;
+    disallowedSharedKeyRefs?: string[];
     pendingWindowInDays?: number;
   }) {
     this.client = options.client;
     this.resolveAccountKeyRef = options.resolveAccountKeyRef;
+    this.verifyExclusiveOwnership = options.verifyExclusiveOwnership;
+    this.disallowedSharedKeyRefs = new Set((options.disallowedSharedKeyRefs || []).filter(Boolean));
     this.pendingWindowInDays = options.pendingWindowInDays ?? 7;
   }
 
   private async assertAccountOwnsKeyRef(accountId: string, keyRef: string): Promise<void> {
+    if (this.disallowedSharedKeyRefs.has(keyRef)) {
+      throw new AccountKeyAccessError("cross_account_denied", "Shared key reference is not permitted for per-account ownership");
+    }
     let expectedRef: string;
     try {
       expectedRef = await this.resolveAccountKeyRef(accountId);
@@ -75,6 +84,29 @@ export class AwsKmsAccountKeyProvider implements AccountKeyProvider {
     }
     if (!expectedRef || expectedRef !== keyRef) {
       throw new AccountKeyAccessError("cross_account_denied", "Account does not own this key");
+    }
+    if (this.disallowedSharedKeyRefs.has(expectedRef)) {
+      throw new AccountKeyAccessError("cross_account_denied", "Shared key reference is not permitted for per-account ownership");
+    }
+  }
+
+  private async assertExclusiveOwnershipForDestruction(accountId: string, keyRef: string): Promise<void> {
+    await this.assertAccountOwnsKeyRef(accountId, keyRef);
+    if (this.verifyExclusiveOwnership) {
+      const exclusive = await this.verifyExclusiveOwnership(accountId, keyRef);
+      if (!exclusive) {
+        throw new AccountKeyAccessError("cross_account_denied", "Destructive operation blocked: key is shared or ambiguously owned");
+      }
+    }
+    try {
+      const probeRef = await this.resolveAccountKeyRef(`__swyra_shared_key_probe_${accountId}`);
+      if (probeRef && probeRef === keyRef) {
+        throw new AccountKeyAccessError("cross_account_denied", "Destructive operation blocked: key resolver is shared across accounts");
+      }
+    } catch (err) {
+      if (err instanceof AccountKeyAccessError && err.code === "cross_account_denied") {
+        throw err;
+      }
     }
   }
 
@@ -103,8 +135,11 @@ export class AwsKmsAccountKeyProvider implements AccountKeyProvider {
     } catch {
       keyRef = "";
     }
-    if (!keyRef) {
-      throw new AccountKeyAccessError("key_not_found", "Account key reference not found");
+    if (!keyRef || this.disallowedSharedKeyRefs.has(keyRef)) {
+      throw new AccountKeyAccessError(
+        keyRef ? "cross_account_denied" : "key_not_found",
+        keyRef ? "Shared key reference is not permitted for per-account ownership" : "Account key reference not found",
+      );
     }
     try {
       const res = await this.client.encrypt({
@@ -176,7 +211,7 @@ export class AwsKmsAccountKeyProvider implements AccountKeyProvider {
     keyRef: string,
     _reason: string
   ): Promise<{ state: "denied"; monotonicSeq: number }> {
-    await this.assertAccountOwnsKeyRef(accountId, keyRef);
+    await this.assertExclusiveOwnershipForDestruction(accountId, keyRef);
     const current = await this.getKeyState(accountId, keyRef);
     if (current.state === "scheduled_destruction" || current.state === "destroyed") {
       throw new AccountKeyAccessError(
@@ -203,7 +238,7 @@ export class AwsKmsAccountKeyProvider implements AccountKeyProvider {
     accountId: string,
     keyRef: string
   ): Promise<{ state: "scheduled_destruction" | "destroyed"; idempotent: boolean }> {
-    await this.assertAccountOwnsKeyRef(accountId, keyRef);
+    await this.assertExclusiveOwnershipForDestruction(accountId, keyRef);
     const current = await this.getKeyState(accountId, keyRef);
     if (current.state === "destroyed") {
       return { state: "destroyed", idempotent: true };
@@ -343,6 +378,48 @@ export function createAwsKmsHttpClient(opts?: { region?: string; endpoint?: stri
     async describeKey(input) {
       const json = await callKms("DescribeKey", { KeyId: input.KeyId });
       return { KeyMetadata: json.KeyMetadata };
+    },
+  };
+}
+
+/**
+ * Durable MongoDB per-account AWS KMS key-ownership store backed by unique accountId and keyRef indexes.
+ */
+export function createMongoAwsKmsKeyStore(database: any): {
+  resolveAccountKeyRef: (accountId: string) => Promise<string>;
+  verifyExclusiveOwnership: (accountId: string, keyRef: string) => Promise<boolean>;
+  bindAccountKey: (accountId: string, keyRef: string) => Promise<void>;
+} {
+  return {
+    async resolveAccountKeyRef(accountId: string): Promise<string> {
+      const { ensureIdentityCollectionIndexes } = await import("../../../infrastructure/database/indexes");
+      await ensureIdentityCollectionIndexes(database);
+      const doc = await database.collection("account_key_bindings").findOne({
+        accountId,
+        ownership: "exclusive",
+        status: { $ne: "released" },
+      });
+      if (!doc || typeof doc.keyRef !== "string" || !doc.keyRef) {
+        throw new AccountKeyAccessError("key_not_found", "No exclusive AWS KMS key binding found for account");
+      }
+      return doc.keyRef;
+    },
+    async verifyExclusiveOwnership(accountId: string, keyRef: string): Promise<boolean> {
+      const { ensureIdentityCollectionIndexes } = await import("../../../infrastructure/database/indexes");
+      await ensureIdentityCollectionIndexes(database);
+      const docs = await database.collection("account_key_bindings").find({ keyRef }).limit(2).toArray();
+      return docs.length === 1 && docs[0].accountId === accountId && docs[0].ownership === "exclusive";
+    },
+    async bindAccountKey(accountId: string, keyRef: string): Promise<void> {
+      const { ensureIdentityCollectionIndexes } = await import("../../../infrastructure/database/indexes");
+      await ensureIdentityCollectionIndexes(database);
+      await database.collection("account_key_bindings").insertOne({
+        accountId,
+        keyRef,
+        ownership: "exclusive",
+        status: "active",
+        createdAt: new Date(),
+      });
     },
   };
 }

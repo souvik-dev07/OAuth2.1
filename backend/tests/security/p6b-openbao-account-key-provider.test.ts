@@ -35,11 +35,11 @@ const { getDb, closeDb } = await import("../../src/infrastructure/database/mongo
 const { default: app } = await import("../../src/app");
 const { getTestMailSinkMessages, clearTestMailSink } = await import("../../src/infrastructure/mail/mail-service");
 const { AccountKeyAccessError } = await import("../../src/modules/identity/accounts/account-key-provider");
-const { AwsKmsAccountKeyProvider } = await import("../../src/modules/identity/accounts/aws-kms-account-key-provider");
+const { AwsKmsAccountKeyProvider, createMongoAwsKmsKeyStore } = await import("../../src/modules/identity/accounts/aws-kms-account-key-provider");
 const { OpenBaoAccountKeyProvider } = await import("../../src/modules/identity/accounts/openbao-account-key-provider");
 const { createConfiguredAccountKeyProvider } = await import("../../src/modules/identity/accounts/key-provider-factory");
 const { sealProtectedField, openProtectedField } = await import("../../src/modules/identity/profile/protected-envelope");
-const { processNextDeletionCleanupJob } = await import("../../src/modules/identity/privacy/deletion-cleanup");
+const { processNextDeletionCleanupJob, restoreSnapshotInQuarantine } = await import("../../src/modules/identity/privacy/deletion-cleanup");
 const { startDeletionReconcileWorker } = await import("../../src/workers/deletion");
 const { getBrowserSessionCookieName } = await import("../../src/modules/identity/sessions/browser-session-registry");
 
@@ -64,7 +64,8 @@ describe("P6b Self-Hosted OpenBao Transit Account-Key Management", () => {
     await suite.cleanup();
   });
 
-  it("validates OpenBao and AWS KMS config-driven provider selection", () => {
+  it("validates OpenBao and AWS KMS config-driven selection and blocks shared/ambiguous key destruction", async () => {
+    const db = await getDb();
     const baseProd = {
       NODE_ENV: "production",
       MONGO_URI: "mongodb://127.0.0.1:27017/swyra",
@@ -76,14 +77,54 @@ describe("P6b Self-Hosted OpenBao Transit Account-Key Management", () => {
       INTERNAL_GATEWAY_SECRET: "g".repeat(32),
     };
     assert.equal(envSchema.safeParse({ ...baseProd, ACCOUNT_KEY_PROVIDER: "openbao", OPENBAO_ADDR: "https://bao.example.com", OPENBAO_TOKEN: "tok" }).success, true);
-    assert.equal(envSchema.safeParse({ ...baseProd, ACCOUNT_KEY_PROVIDER: "aws_kms", AWS_KMS_KEY_ID: "arn:aws:kms:ap-south-1:123:key/abc" }).success, true);
-    assert.equal(envSchema.safeParse({ ...baseProd, ACCOUNT_KEY_PROVIDER: "aws_kms" }).success, false);
+    assert.equal(envSchema.safeParse({ ...baseProd, ACCOUNT_KEY_PROVIDER: "aws_kms" }).success, true);
     assert.equal(envSchema.safeParse({ ...baseProd, ACCOUNT_KEY_PROVIDER: "in_memory" }).success, false);
     assert.ok(createConfiguredAccountKeyProvider() instanceof OpenBaoAccountKeyProvider);
 
+    // Unsafe shared AWS_KMS_KEY_ID without durable per-account ownership store MUST fail closed
     process.env.ACCOUNT_KEY_PROVIDER = "aws_kms";
-    process.env.AWS_KMS_KEY_ID = "arn:aws:kms:ap-south-1:123:key/abc";
-    assert.ok(createConfiguredAccountKeyProvider() instanceof AwsKmsAccountKeyProvider);
+    process.env.AWS_KMS_KEY_ID = "arn:aws:kms:ap-south-1:123:key/shared-cmk";
+    assert.throws(
+      () => createConfiguredAccountKeyProvider(),
+      (e: any) => e instanceof AccountKeyAccessError && e.code === "provider_outage",
+    );
+
+    // With durable Mongo account_key_bindings store, unique key ownership is enforced
+    const mockKmsCalls: string[] = [];
+    const mockKmsClient = {
+      async encrypt(input: any) { return { CiphertextBlob: Buffer.from(input.Plaintext) }; },
+      async decrypt(input: any) { return { Plaintext: Buffer.from(input.CiphertextBlob), KeyId: input.KeyId }; },
+      async disableKey(input: any) { mockKmsCalls.push(`disable:${input.KeyId}`); },
+      async scheduleKeyDeletion(input: any) { mockKmsCalls.push(`destroy:${input.KeyId}`); return { KeyState: "PendingDeletion" }; },
+      async describeKey(input: any) { return { KeyMetadata: { KeyId: input.KeyId, KeyState: "Enabled", Enabled: true } }; },
+    };
+    const awsProvider = createConfiguredAccountKeyProvider({ database: db, awsKmsClient: mockKmsClient }) as AwsKmsAccountKeyProvider;
+    assert.ok(awsProvider instanceof AwsKmsAccountKeyProvider);
+
+    const store = createMongoAwsKmsKeyStore(db);
+    await store.bindAccountKey("aws-acct-1", "arn:aws:kms:ap-south-1:123:key/acct-1");
+    await store.bindAccountKey("aws-acct-2", "arn:aws:kms:ap-south-1:123:key/acct-2");
+    await assert.rejects(() => store.bindAccountKey("aws-acct-3", "arn:aws:kms:ap-south-1:123:key/acct-1"));
+
+    // Shared or ambiguously owned keys MUST be blocked from denyAccess and scheduleDestruction
+    const sharedProvider = new AwsKmsAccountKeyProvider({
+      client: mockKmsClient,
+      resolveAccountKeyRef: () => "arn:aws:kms:ap-south-1:123:key/shared-cmk",
+    });
+    await assert.rejects(
+      () => sharedProvider.denyAccess("aws-acct-1", "arn:aws:kms:ap-south-1:123:key/shared-cmk", "test"),
+      (e: any) => e instanceof AccountKeyAccessError && e.code === "cross_account_denied",
+    );
+    await assert.rejects(
+      () => sharedProvider.scheduleDestruction("aws-acct-1", "arn:aws:kms:ap-south-1:123:key/shared-cmk"),
+      (e: any) => e instanceof AccountKeyAccessError && e.code === "cross_account_denied",
+    );
+    assert.equal(mockKmsCalls.length, 0);
+
+    // Deleting aws-acct-1 only destroys acct-1 key and leaves aws-acct-2 untouched
+    await awsProvider.scheduleDestruction("aws-acct-1", "arn:aws:kms:ap-south-1:123:key/acct-1");
+    assert.deepEqual(mockKmsCalls, ["destroy:arn:aws:kms:ap-south-1:123:key/acct-1"]);
+
     process.env.ACCOUNT_KEY_PROVIDER = "openbao";
     delete process.env.AWS_KMS_KEY_ID;
   });
@@ -142,6 +183,37 @@ describe("P6b Self-Hosted OpenBao Transit Account-Key Management", () => {
     assert.equal((await provider.getKeyState(acctDel, envDel.keyRef)).state, "destroyed");
     await assert.rejects(() => openProtectedField({ provider, accountId: acctDel, collection: "identity_profiles", recordId: "rd", fieldPurpose: "profile.name", envelope: envDel }), (e: any) => e instanceof AccountKeyAccessError && e.code === "key_destroyed");
     assert.equal(await openProtectedField({ provider, accountId: acctB, collection: "identity_profiles", recordId: "rb", fieldPurpose: "profile.name", envelope: envB }), "Bob");
+
+    // Three independent accounts + backup restore quarantine: delete acct1, prove acct2 & acct3 stay operational
+    const acct2 = new ObjectId().toHexString();
+    const acct3 = new ObjectId().toHexString();
+    const env2 = await sealProtectedField({ provider, accountId: acct2, collection: "identity_profiles", recordId: "r2", fieldPurpose: "profile.name", plaintext: "Carol" });
+    const env3 = await sealProtectedField({ provider, accountId: acct3, collection: "identity_profiles", recordId: "r3", fieldPurpose: "profile.name", plaintext: "Dave" });
+    const snapDel = { _id: new ObjectId(acctDel), email: "del@example.com", status: "active", keyRef: envDel.keyRef, tokenVersion: 1 };
+    const snap2 = { _id: new ObjectId(acct2), email: "carol@example.com", status: "active", keyRef: env2.keyRef, tokenVersion: 1 };
+    const snap3 = { _id: new ObjectId(acct3), email: "dave@example.com", status: "active", keyRef: env3.keyRef, tokenVersion: 1 };
+    await db.collection("user").insertMany([{ _id: new ObjectId(acct2), email: "carol@example.com", status: "active", keyRef: env2.keyRef }, { _id: new ObjectId(acct3), email: "dave@example.com", status: "active", keyRef: env3.keyRef }]);
+
+    const qRes = await restoreSnapshotInQuarantine(db, [snapDel, snap2, snap3]);
+    assert.equal(qRes.quarantinedDeletedCount, 1);
+    assert.equal(qRes.restoredActiveCount, 2);
+    const restoredDel = await db.collection("user").findOne({ _id: new ObjectId(acctDel) });
+    assert.equal(restoredDel?.disabled, true);
+    assert.equal(restoredDel?.keyRef, undefined);
+    await assert.rejects(() => openProtectedField({ provider, accountId: acctDel, collection: "identity_profiles", recordId: "rd", fieldPurpose: "profile.name", envelope: envDel }), (e: any) => e instanceof AccountKeyAccessError && e.code === "key_destroyed");
+    assert.equal(await openProtectedField({ provider, accountId: acct2, collection: "identity_profiles", recordId: "r2", fieldPurpose: "profile.name", envelope: env2 }), "Carol");
+    assert.equal(await openProtectedField({ provider, accountId: acct3, collection: "identity_profiles", recordId: "r3", fieldPurpose: "profile.name", envelope: env3 }), "Dave");
+    assert.equal((await provider.getKeyState(acct2, env2.keyRef)).state, "active");
+    assert.equal((await provider.getKeyState(acct3, env3.keyRef)).state, "active");
+
+    // Concurrent OpenBao provisioning race on fresh account
+    const acctRace = new ObjectId().toHexString();
+    const raceResults = await Promise.allSettled([
+      provider.wrapDataKey(acctRace, crypto.randomBytes(32)),
+      provider.wrapDataKey(acctRace, crypto.randomBytes(32)),
+      provider.wrapDataKey(acctRace, crypto.randomBytes(32)),
+    ]);
+    assert.equal(raceResults.filter((r) => r.status === "fulfilled").length, 3);
   });
 
   it("verifies documented Docker TLS + persistent storage + scoped swyra-policy token and live HTTP fail-closed behavior", async () => {
