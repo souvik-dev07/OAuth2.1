@@ -278,6 +278,19 @@ jobs:
           INTERNAL_GATEWAY_SECRET: "ci_internal_gateway_secret_minimum_32_characters_key"
         run: npm run test:provider-portability
 
+      - name: Run OpenBao Self-Hosted Account-Key Provider Tests
+        working-directory: backend
+        env:
+          NODE_ENV: test
+          BETTER_AUTH_SECRET: ci_test_secret_minimum_32_characters_long_key
+          BETTER_AUTH_URL: http://127.0.0.1:3000
+          FRONTEND_URL: http://127.0.0.1:5173
+          GOOGLE_CLIENT_ID: test-google-client
+          GOOGLE_CLIENT_SECRET: test-google-secret
+          TRUSTED_PROXY_CIDRS: "10.0.0.0/8,127.0.0.1/32"
+          INTERNAL_GATEWAY_SECRET: "ci_internal_gateway_secret_minimum_32_characters_key"
+        run: npm run test:openbao-key-provider
+
       - name: Stop Shared Test MongoDB Service (Docker)
         if: always()
         run: npm run test:mongo:stop

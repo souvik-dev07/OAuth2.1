@@ -72,6 +72,7 @@ const securityTestFiles = [
   "tests/security/p2-smtp-transport-qualification.test.ts",
   "tests/security/p2-async-mail-architecture.test.ts",
   "tests/security/p2-provider-portability.test.ts",
+  "tests/security/p6b-openbao-account-key-provider.test.ts",
   "tests/security/test-client-mode-transition.ts",
   "tests/security/cross-client-refresh-matrix.ts",
   "tests/security/full-production-adversarial-suite.ts",

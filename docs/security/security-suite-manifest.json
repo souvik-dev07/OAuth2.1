@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "generated_at": "2026-10-02T00:00:00Z",
   "master_command": "npm run test:all-security",
-  "total_blocking_suites": 31,
+  "total_blocking_suites": 32,
   "suites": [
     {
       "name": "test-client-mode-transition",
@@ -306,6 +306,14 @@
       "file": "tests/security/p2-provider-portability.test.ts",
       "command": "npm run test:provider-portability",
       "purpose": "Verifies provider-independent Redis (native TCP/Valkey and Upstash REST) and extensible mail adapters (Resend, SMTP, signed webhook, custom registry).",
+      "blocking": true,
+      "classification": "security_gate"
+    },
+    {
+      "name": "p6b-openbao-account-key-provider",
+      "file": "tests/security/p6b-openbao-account-key-provider.test.ts",
+      "command": "npm run test:openbao-key-provider",
+      "purpose": "Verifies self-hosted OpenBao Transit AccountKeyProvider against real disposable OpenBao: per-account binding, key rotation, denial, destruction, fail-closed outages, and backup-restore resurrection prevention.",
       "blocking": true,
       "classification": "security_gate"
     }

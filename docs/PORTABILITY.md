@@ -19,13 +19,15 @@
   - Bundle & cold module load (`dist/index.cjs`: `5,840,338` bytes, `+507,087` bytes for `ioredis`): `apiTcp` `253.9 ms` (`119.2 MB` RSS) vs `apiDisabled` `277.6 ms` (`118.6 MB` RSS).
   - Verified against real `redis:8.8.3-alpine` and `valkey/valkey:8-alpine` (`rediss://` TLS, ACL `AUTH`, DB `/2` isolation, 2 concurrent OS processes, and HTTP MongoDB fallback).
 
-## 2. AWS KMS vs. Self Hosted Key Provider
+## 2. AWS KMS vs. Self Hosted Key Provider (OpenBao Transit Implemented)
 
-- **Evidence:**
-  - `backend/src/modules/identity/accounts/aws-kms-account-key-provider.ts:52` implements `AwsKmsAccountKeyProvider` using `@aws-sdk/client-kms` (`EncryptCommand` / `DecryptCommand` bound to `EncryptionContext`).
-  - `backend/src/modules/identity/accounts/account-key-provider.ts` defines the `AccountKeyProvider` interface and `LocalAccountKeyProvider` (`AES-256-GCM` master key wrapping for local tests).
-- **Required Changes:** Qualify a production self hosted `AccountKeyProvider` backed by HashiCorp Vault Transit, a local HSM (PKCS#11), or a dedicated KMS sidecar with strict key rotation and encryption context binding.
-- **Migration Constraints:** Existing `identity_profiles` documents store `wrappedDek` tied to the originating `kekId` and `aad`; migrating providers requires rewrapping DEKs or retaining multi key decryption until retired.
+- **Adapter & Configuration:**
+  - `backend/src/modules/identity/accounts/openbao-account-key-provider.ts` implements `AccountKeyProvider` using native `fetch` against OpenBao Transit (`aes256-gcm96`, `associated_data` bound to `swyra_account_id:<accountId>`, key rotation via `POST /keys/:name/rotate`, KV v2 denial state, and immediate `DELETE /keys/:name` destruction).
+  - `backend/src/modules/identity/accounts/key-provider-factory.ts` selects `openbao`, `aws_kms`, `in_memory` (disallowed in production), or `disabled` via `ACCOUNT_KEY_PROVIDER` (`backend/src/config/schema.ts` & `backend/src/config/index.ts`), without requiring AWS credentials.
+  - `docker-compose.yml` provides an optional `openbao` service (`docker compose --profile kms up`); architecture, operational costs, and backup caveats are documented in [0010-self-hosted-account-key-provider.md](specs/0010-self-hosted-account-key-provider.md).
+- **Measured Performance (`openbao/openbao:latest`, `n = 30`):**
+  - `wrapDataKey`: `p50: 10.59 ms`, `p95: 19.66 ms`; `unwrapDataKey`: `p50: 7.18 ms`, `p95: 11.81 ms`; `20` concurrent accounts: `130.38 ms` (`+2,809` bytes to `dist/index.cjs`).
+- **Destruction & Migration Constraints:** Deleting a Transit key prevents live unwrap of restored MongoDB `identity_profiles` (`key_destroyed`), but OpenBao Raft/storage snapshots taken before deletion would still contain the key unless snapshot retention/purge policies are enforced alongside `deletion_ledger`. Migrating existing envelopes requires re-sealing via `sealProtectedField` under the target provider.
 
 ## 3. Mandatory Google OAuth Configuration
 

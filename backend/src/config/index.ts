@@ -257,5 +257,19 @@ export const config = {
         get deletionReconcileIntervalMs(): number {
             return Math.max(1000, Number(process.env.IDENTITY_DELETION_RECONCILE_INTERVAL_MS) || (parsedEnv as any).IDENTITY_DELETION_RECONCILE_INTERVAL_MS || 30_000);
         },
+        get accountKeyProvider(): 'auto' | 'openbao' | 'aws_kms' | 'in_memory' | 'disabled' {
+            const val = (process.env.ACCOUNT_KEY_PROVIDER || (parsedEnv as any).ACCOUNT_KEY_PROVIDER || 'auto').trim();
+            if (val === 'openbao' || val === 'aws_kms' || val === 'in_memory' || val === 'disabled' || val === 'auto') return val;
+            throw new Error(`Invalid ACCOUNT_KEY_PROVIDER: "${val}"`);
+        },
+        get openbao() {
+            return {
+                addr: (process.env.OPENBAO_ADDR || (parsedEnv as any).OPENBAO_ADDR || '').trim() || undefined,
+                token: (process.env.OPENBAO_TOKEN || (parsedEnv as any).OPENBAO_TOKEN || '').trim() || undefined,
+                transitMount: (process.env.OPENBAO_TRANSIT_MOUNT || (parsedEnv as any).OPENBAO_TRANSIT_MOUNT || 'transit').trim(),
+                kvMount: (process.env.OPENBAO_KV_MOUNT || (parsedEnv as any).OPENBAO_KV_MOUNT || 'secret').trim(),
+                namespace: (process.env.OPENBAO_NAMESPACE || (parsedEnv as any).OPENBAO_NAMESPACE || '').trim() || undefined,
+            };
+        },
     },
 }

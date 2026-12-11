@@ -70,9 +70,15 @@ export const envSchema = z.object({
     SMTP_SECURE: z.enum(['true', 'false']).optional(),
     SMTP_USER: z.string().optional(),
     SMTP_PASS: z.string().optional(),
+    ACCOUNT_KEY_PROVIDER: z.enum(['auto', 'openbao', 'aws_kms', 'in_memory', 'disabled']).default('auto'),
+    OPENBAO_ADDR: z.string().optional(),
+    OPENBAO_TOKEN: z.string().optional(),
+    OPENBAO_TRANSIT_MOUNT: z.string().default('transit'),
+    OPENBAO_KV_MOUNT: z.string().default('secret'),
+    OPENBAO_NAMESPACE: z.string().optional(),
 }).superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production') {
-        const validateProductionUrl = (val: string, fieldName: 'BETTER_AUTH_URL' | 'FRONTEND_URL' | 'RESEND_API_URL') => {
+        const validateProductionUrl = (val: string, fieldName: 'BETTER_AUTH_URL' | 'FRONTEND_URL' | 'RESEND_API_URL' | 'OPENBAO_ADDR') => {
             try {
                 const u = new URL(val);
                 if (u.protocol !== 'https:') {
@@ -205,6 +211,38 @@ export const envSchema = z.object({
                 message: 'UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required when REDIS_PROVIDER=upstash',
                 path: ['UPSTASH_REDIS_REST_URL'],
             });
+        }
+    }
+    if (data.NODE_ENV === 'production' && data.ACCOUNT_KEY_PROVIDER === 'in_memory') {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'ACCOUNT_KEY_PROVIDER=in_memory is disallowed in production',
+            path: ['ACCOUNT_KEY_PROVIDER'],
+        });
+    }
+    if (data.ACCOUNT_KEY_PROVIDER === 'openbao') {
+        if (!data.OPENBAO_ADDR || !data.OPENBAO_TOKEN) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: 'OPENBAO_ADDR and OPENBAO_TOKEN are required when ACCOUNT_KEY_PROVIDER=openbao',
+                path: ['OPENBAO_ADDR'],
+            });
+        }
+    }
+    if (data.OPENBAO_ADDR) {
+        try {
+            const u = new URL(data.OPENBAO_ADDR);
+            if (data.NODE_ENV === 'production' && data.DEPLOYMENT_ENVIRONMENT === 'production') {
+                if (u.protocol !== 'https:') {
+                    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'OPENBAO_ADDR must use HTTPS in production', path: ['OPENBAO_ADDR'] });
+                }
+                const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+                if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.localhost')) {
+                    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'OPENBAO_ADDR cannot be a loopback address in production', path: ['OPENBAO_ADDR'] });
+                }
+            }
+        } catch {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'OPENBAO_ADDR must be a valid URL', path: ['OPENBAO_ADDR'] });
         }
     }
 

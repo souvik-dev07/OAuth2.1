@@ -38,6 +38,7 @@
     "test:smtp-transport": "node --import tsx tests/security/p2-smtp-transport-qualification.test.ts",
     "test:async-mail": "node --import tsx tests/security/p2-async-mail-architecture.test.ts",
     "test:provider-portability": "node --import tsx tests/security/p2-provider-portability.test.ts",
+    "test:openbao-key-provider": "node --import tsx tests/security/p6b-openbao-account-key-provider.test.ts",
     "test:client-policy-classification": "tsx tests/unit/client-policy-classification.test.ts",
     "test:client-policy-auth-methods": "tsx tests/unit/client-policy-auth-methods.test.ts",
     "test:client-policy-audit-cli": "tsx tests/unit/client-policy-audit-cli.test.ts",
