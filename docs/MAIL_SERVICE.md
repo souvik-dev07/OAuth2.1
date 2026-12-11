@@ -74,3 +74,9 @@ If queue/provider is unavailable: do not create accounts, do not call verificati
 Measure queue age, intent deadline misses, send acceptance/delivery/bounce rates, per-purpose costs, throttles and dead-letter counts. Logs use random job/request IDs and purpose/error category only. An operator diagnostic cannot return recipient or token to an ordinary admin.
 
 Test with a real local sink and controlled provider sandbox: wrong/replayed code, resend generation ordering, queue outage before/after commit, worker crash after send, timeout uncertainty, duplicate callbacks, forged callback signature, suppression, expiry before send, deletion cancellation and mailbox-flood budgets. Live mailbox delivery is separate evidence from an HTTP transport mock.
+
+## Final Async Mail Hardening (2026-12-11)
+
+- `runMailOutboxPass` enforces `executionDeadlineMs` before claiming any job (`maxDurationMs <= 0` processes `0` jobs), bounds MongoDB `maxTimeMS` and DNS lookups (60s IPv4 cache, `PROVIDER_TIMEOUT_MS = 10_000`), and clamps retries strictly before `min(job.deadline, intent.otpExpiresAt)`.
+- `outbox-enqueue.ts` dispatches `notifyMailQueueIfConfigured` without blocking HTTP handlers (`0 ms` SQS wait); `template.yaml` sets `VisibilityTimeout: 180` and `ScalingConfig.MaximumConcurrency: 2`.
+- Self-hosted Gmail SMTP (`smtp.gmail.com:465`) accepted registration OTP (`8,138.6 ms`), password reset (`5,328.6 ms`), and email change (`2,127.2 ms`) without AWS credentials; `/api/identity/registration/start` with SMTP blackholed (`192.0.2.1`) measured `p50: 19.4 ms`, `p95: 43 ms` (`n = 10`, all `HTTP 202`).

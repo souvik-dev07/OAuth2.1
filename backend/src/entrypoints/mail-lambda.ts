@@ -4,13 +4,14 @@ import { processNextMailOutboxJob, runMailOutboxPass } from "../infrastructure/m
 export async function handler(event: any) {
   const startedAt = Date.now();
   const maxDurationMs = 20_000;
+  const executionDeadlineMs = startedAt + maxDurationMs;
 
   if (Array.isArray(event?.Records) && event.Records.length > 0) {
     const db = await getDb();
     const batchItemFailures: Array<{ itemIdentifier: string }> = [];
 
     for (const record of event.Records) {
-      if (Date.now() - startedAt >= maxDurationMs) {
+      if (Date.now() >= executionDeadlineMs) {
         if (record?.messageId) batchItemFailures.push({ itemIdentifier: String(record.messageId) });
         continue;
       }
@@ -18,7 +19,7 @@ export async function handler(event: any) {
         const parsed = typeof record?.body === "string" ? JSON.parse(record.body) : record?.body;
         const jobId = typeof parsed?.jobId === "string" ? parsed.jobId : undefined;
         if (jobId) {
-          await processNextMailOutboxJob(db, { jobId });
+          await processNextMailOutboxJob(db, { jobId, executionDeadlineMs });
           const doc = await db.collection("mail_outbox").findOne({ jobId }, { projection: { status: 1 } });
           if (doc && (doc.status === "queued" || doc.status === "sending")) {
             batchItemFailures.push({ itemIdentifier: String(record.messageId) });

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import tls from "node:tls";
@@ -208,12 +209,129 @@ describe("P2 Cloud-Independent Async Mail Architecture Qualification", () => {
       assert.deepEqual(sqsOk.batchItemFailures, []);
       assert.equal(smtp.delivered.length, 5);
 
-      // 6. Invocation time budget prevents unbounded sequential processing
+      // 6. Zero remaining budget must process zero jobs
       await enqueueTransactionalEmail({ to: regEmail, subject: "B1", text: "1", html: "<p>1</p>", purpose: "t", templateVersion: "v1" });
       await enqueueTransactionalEmail({ to: regEmail, subject: "B2", text: "2", html: "<p>2</p>", purpose: "t", templateVersion: "v1" });
       const processedWithZeroBudget = await runMailOutboxPass(5, { maxDurationMs: 0 });
-      assert.equal(processedWithZeroBudget, 1, "Zero remaining budget must stop after 1 job");
+      assert.equal(processedWithZeroBudget, 0, "Zero remaining budget must process zero jobs");
       await runMailOutboxPass(5);
+
+      // 7. HTTP enqueue must NOT block on slow/unreachable SQS endpoint
+      const slowSqs = http.createServer((_req, res) => {
+        setTimeout(() => { res.writeHead(200); res.end("ok"); }, 1200);
+      });
+      await new Promise<void>((r) => slowSqs.listen(0, "127.0.0.1", r));
+      const sqsPort = (slowSqs.address() as any).port;
+      process.env.MAIL_QUEUE_URL = `http://127.0.0.1:${sqsPort}/queue`;
+      process.env.AWS_ACCESS_KEY_ID = "test-ak";
+      process.env.AWS_SECRET_ACCESS_KEY = "test-sk";
+      try {
+        const t0 = performance.now();
+        await enqueueTransactionalEmail({ to: regEmail, subject: "FastSQS", text: "fast", html: "<p>fast</p>", purpose: "t", templateVersion: "v1" });
+        const elapsedMs = performance.now() - t0;
+        assert.ok(elapsedMs < 400, `Expected non-blocking SQS enqueue (<400ms), got ${elapsedMs.toFixed(1)}ms`);
+      } finally {
+        delete process.env.MAIL_QUEUE_URL;
+        delete process.env.AWS_ACCESS_KEY_ID;
+        delete process.env.AWS_SECRET_ACCESS_KEY;
+        await new Promise<void>((r) => slowSqs.close(() => r()));
+      }
+      await runMailOutboxPass(5);
+
+      // 8. Expiry-aware retry & attempt limit (3 transient failures -> dead_letter)
+      smtp.setFail451(true);
+      const { jobId: retryJobId } = await enqueueTransactionalEmail({
+        to: regEmail,
+        subject: "RetryLimit",
+        text: "retry",
+        html: "<p>retry</p>",
+        purpose: "t",
+        templateVersion: "v1",
+      });
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await db.collection("mail_outbox").updateOne({ jobId: retryJobId }, { $set: { nextAttemptAt: new Date(Date.now() - 1000) } });
+        await runMailOutboxPass(1, { jobId: retryJobId });
+      }
+      const deadJob = await db.collection("mail_outbox").findOne({ jobId: retryJobId });
+      assert.equal(deadJob?.status, "dead_letter");
+      assert.equal(deadJob?.attemptCount, 3);
+      assert.equal(deadJob?.encryptedPayload, undefined);
+
+      // Short-TTL job must not schedule a retry past its deadline
+      const { jobId: shortJobId } = await enqueueTransactionalEmail(
+        {
+          to: regEmail,
+          subject: "ShortTTL",
+          text: "short",
+          html: "<p>short</p>",
+          purpose: "t",
+          templateVersion: "v1",
+        },
+        { deadlineMs: Date.now() + 80 }
+      );
+      await runMailOutboxPass(1, { jobId: shortJobId });
+      const shortJob = await db.collection("mail_outbox").findOne({ jobId: shortJobId });
+      assert.equal(shortJob?.status, "dead_letter");
+      smtp.setFail451(false);
+
+      // 9. Independent worker OS processes: concurrent zero-duplicate delivery + SIGKILL crash recovery
+      const beforeMulti = smtp.delivered.length;
+      const batchJobs = 4;
+      for (let i = 0; i < batchJobs; i++) {
+        await enqueueTransactionalEmail({ to: regEmail, subject: `MP-${i}`, text: `mp-${i}`, html: `<p>${i}</p>`, purpose: "t", templateVersion: "v1" });
+      }
+      const workerScript = path.resolve(process.cwd(), "src/entrypoints/mail-worker.ts");
+      const tsxBin = path.resolve(process.cwd(), "node_modules/.bin/tsx");
+      const caDir = fs.mkdtempSync(path.join(os.tmpdir(), "swyra-worker-ca-"));
+      const caPath = path.join(caDir, "ca.pem");
+      fs.writeFileSync(caPath, cert.cert, "utf8");
+      const childEnv: Record<string, string> = {
+        ...process.env as Record<string, string>,
+        MONGO_URI: suite.uri,
+        MAIL_WORKER_POLL_MS: "200",
+        MAIL_WORKER_BATCH_SIZE: "2",
+        NODE_EXTRA_CA_CERTS: caPath,
+      };
+      try {
+        const procA = spawn(tsxBin, [workerScript], { env: childEnv, stdio: "ignore" });
+        const procB = spawn(tsxBin, [workerScript], { env: childEnv, stdio: "ignore" });
+        for (let i = 0; i < 60 && smtp.delivered.length < beforeMulti + batchJobs; i++) {
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        procA.kill("SIGTERM");
+        procB.kill("SIGTERM");
+        await Promise.all([
+          new Promise<void>((r) => procA.once("exit", () => r())),
+          new Promise<void>((r) => procB.once("exit", () => r())),
+        ]);
+        assert.equal(smtp.delivered.length - beforeMulti, batchJobs, "Two independent worker processes must deliver all jobs with zero duplicates");
+
+        // Crash recovery: simulate SIGKILLed worker leaving an expired lease, then fresh worker process recovers it
+        const { jobId: crashJobId } = await enqueueTransactionalEmail({
+          to: regEmail,
+          subject: "CrashRecovery",
+          text: "crash",
+          html: "<p>crash</p>",
+          purpose: "t",
+          templateVersion: "v1",
+        });
+        await db.collection("mail_outbox").updateOne(
+          { jobId: crashJobId },
+          { $set: { status: "sending", leaseOwner: "sigkilled-worker", leaseExpiry: new Date(Date.now() - 5000) } }
+        );
+        const procC = spawn(tsxBin, [workerScript], { env: childEnv, stdio: "ignore" });
+        for (let i = 0; i < 60; i++) {
+          const doc = await db.collection("mail_outbox").findOne({ jobId: crashJobId });
+          if (doc?.status === "sent") break;
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        procC.kill("SIGTERM");
+        await new Promise<void>((r) => procC.once("exit", () => r()));
+        const recovered = await db.collection("mail_outbox").findOne({ jobId: crashJobId });
+        assert.equal(recovered?.status, "sent", "Fresh worker process must recover expired lease after crash");
+      } finally {
+        fs.rmSync(caDir, { recursive: true, force: true });
+      }
     } finally {
       for (const [k, v] of Object.entries(origEnv)) {
         if (v === undefined) delete process.env[k];

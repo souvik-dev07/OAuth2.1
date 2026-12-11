@@ -252,7 +252,7 @@ Resources:
     Type: AWS::SQS::Queue
     Condition: UseAsyncMailWorker
     Properties:
-      VisibilityTimeout: 60
+      VisibilityTimeout: 180
       RedrivePolicy:
         deadLetterTargetArn: !GetAtt MailDeadLetterQueue.Arn
         maxReceiveCount: 5
@@ -292,6 +292,8 @@ Resources:
           Properties:
             Queue: !GetAtt MailQueue.Arn
             BatchSize: 5
+            ScalingConfig:
+              MaximumConcurrency: 2
             FunctionResponseTypes:
               - ReportBatchItemFailures
         MailOutboxReconcile:

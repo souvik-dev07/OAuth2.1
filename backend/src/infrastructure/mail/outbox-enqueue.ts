@@ -71,7 +71,7 @@ export async function enqueueTransactionalEmail(
     updatedAt: now,
   });
 
-  await notifyMailQueueIfConfigured(jobId);
+  void notifyMailQueueIfConfigured(jobId).catch(() => false);
   return { jobId };
 }
 
@@ -117,6 +117,6 @@ export async function dispatchQueuedMailAfterCommit(jobId?: string): Promise<voi
   }
 
   if (jobId) {
-    await notifyMailQueueIfConfigured(jobId);
+    void notifyMailQueueIfConfigured(jobId).catch(() => false);
   }
 }

@@ -71,25 +71,42 @@ export async function sendTransactionalEmail(
   return sender.send(fullMessage, idempotencyKey, deadlineMs);
 }
 
-async function discardJob(col: any, jobId: string, leaseOwner: string, fence: number, reason: string): Promise<void> {
+async function discardJob(col: any, jobId: string, leaseOwner: string, fence: number, reason: string, maxTimeMS?: number): Promise<void> {
   await col.updateOne(
     { jobId, leaseOwner, fence, status: "sending" },
-    { $set: { status: "discarded", dropReason: reason, updatedAt: new Date() }, $unset: { encryptedPayload: "" } }
+    { $set: { status: "discarded", dropReason: reason, updatedAt: new Date() }, $unset: { encryptedPayload: "", leaseOwner: "", leaseExpiry: "" } },
+    maxTimeMS ? { maxTimeMS } : undefined
+  );
+}
+
+async function releaseClaimedJob(col: any, jobId: string, leaseOwner: string, fence: number): Promise<void> {
+  await col.updateOne(
+    { jobId, leaseOwner, fence, status: "sending" },
+    { $set: { status: "queued", nextAttemptAt: new Date(), updatedAt: new Date() }, $unset: { leaseOwner: "", leaseExpiry: "" } }
   );
 }
 
 /**
  * Claims and processes a single due outbox job using monotonic lease fencing,
- * inline deadline checks, suppression checks, and bounded retries.
+ * inline deadline checks, suppression checks, and expiry-aware bounded retries.
  */
 export async function processNextMailOutboxJob(
   databaseArg?: any,
-  opts?: { jobId?: string }
+  opts?: { jobId?: string; executionDeadlineMs?: number; signal?: AbortSignal }
 ): Promise<boolean> {
+  if (opts?.signal?.aborted) return false;
+  if (opts?.executionDeadlineMs !== undefined && Date.now() >= opts.executionDeadlineMs) {
+    return false;
+  }
+
   const database = databaseArg || await getDb();
   const outboxCol = database.collection("mail_outbox");
   const now = new Date();
   const leaseOwner = crypto.randomUUID();
+  const getDbBudgetMs = () =>
+    opts?.executionDeadlineMs !== undefined
+      ? Math.max(50, Math.min(5000, opts.executionDeadlineMs - Date.now()))
+      : undefined;
 
   const dueFilter: Record<string, any> = {
     $or: [
@@ -107,41 +124,58 @@ export async function processNextMailOutboxJob(
       $set: { status: "sending", leaseOwner, leaseExpiry: new Date(now.getTime() + LEASE_DURATION_MS), updatedAt: now },
       $inc: { fence: 1 },
     },
-    { sort: { nextAttemptAt: 1, createdAt: 1 }, returnDocument: "after" }
+    { sort: { nextAttemptAt: 1, createdAt: 1 }, returnDocument: "after", ...(getDbBudgetMs() ? { maxTimeMS: getDbBudgetMs() } : {}) }
   );
   const job = claimed && (claimed.value !== undefined ? claimed.value : claimed);
   if (!job) return false;
 
   const fence = job.fence as number;
-  const deadlineMs = new Date(job.deadline).getTime();
-  if (deadlineMs <= Date.now()) {
-    await discardJob(outboxCol, job.jobId, leaseOwner, fence, "deadline_expired");
+  const jobDeadlineMs = new Date(job.deadline).getTime();
+  if (jobDeadlineMs <= Date.now()) {
+    await discardJob(outboxCol, job.jobId, leaseOwner, fence, "deadline_expired", getDbBudgetMs());
     return true;
+  }
+
+  if (opts?.signal?.aborted || (opts?.executionDeadlineMs !== undefined && Date.now() >= opts.executionDeadlineMs)) {
+    await releaseClaimedJob(outboxCol, job.jobId, leaseOwner, fence);
+    return false;
   }
 
   const isRegistration = job.purpose === "registration" && Boolean(job.intentId);
+  const dbBudget = getDbBudgetMs();
   const [intent, suppression, globalOk] = await Promise.all([
-    isRegistration ? database.collection("registration_intents").findOne({ intentId: job.intentId }) : Promise.resolve(null),
-    database.collection("mail_suppressions").findOne({ emailLookup: job.emailLookup, active: true }),
+    isRegistration ? database.collection("registration_intents").findOne({ intentId: job.intentId }, dbBudget ? { maxTimeMS: dbBudget } : undefined) : Promise.resolve(null),
+    database.collection("mail_suppressions").findOne({ emailLookup: job.emailLookup, active: true }, dbBudget ? { maxTimeMS: dbBudget } : undefined),
     isGlobalMailBudgetAvailable(database),
   ]);
 
-  if (isRegistration && (!intent || intent.status !== "pending" || intent.generation !== job.generation || new Date(intent.otpExpiresAt).getTime() <= Date.now())) {
-    await discardJob(outboxCol, job.jobId, leaseOwner, fence, "superseded_or_expired_intent");
+  const otpExpiresAtMs = isRegistration && intent?.otpExpiresAt ? new Date(intent.otpExpiresAt).getTime() : Infinity;
+  if (isRegistration && (!intent || intent.status !== "pending" || intent.generation !== job.generation || otpExpiresAtMs <= Date.now())) {
+    await discardJob(outboxCol, job.jobId, leaseOwner, fence, "superseded_or_expired_intent", getDbBudgetMs());
     return true;
   }
   if (suppression) {
-    await discardJob(outboxCol, job.jobId, leaseOwner, fence, "recipient_suppressed");
+    await discardJob(outboxCol, job.jobId, leaseOwner, fence, "recipient_suppressed", getDbBudgetMs());
     return true;
   }
   if (!globalOk) {
-    await discardJob(outboxCol, job.jobId, leaseOwner, fence, "global_daily_cap");
+    await discardJob(outboxCol, job.jobId, leaseOwner, fence, "global_daily_cap", getDbBudgetMs());
     return true;
   }
   if (!job.encryptedPayload) {
-    await discardJob(outboxCol, job.jobId, leaseOwner, fence, "missing_payload");
+    await discardJob(outboxCol, job.jobId, leaseOwner, fence, "missing_payload", getDbBudgetMs());
     return true;
   }
+
+  if (opts?.signal?.aborted || (opts?.executionDeadlineMs !== undefined && Date.now() >= opts.executionDeadlineMs)) {
+    await releaseClaimedJob(outboxCol, job.jobId, leaseOwner, fence);
+    return false;
+  }
+
+  const effectiveJobDeadlineMs = Math.min(jobDeadlineMs, otpExpiresAtMs);
+  const sendDeadlineMs = opts?.executionDeadlineMs !== undefined
+    ? Math.min(effectiveJobDeadlineMs, opts.executionDeadlineMs)
+    : effectiveJobDeadlineMs;
 
   const plaintext = decryptMailPayload(job.encryptedPayload, { jobId: job.jobId, generation: job.generation, purpose: job.purpose });
   const message = renderOutboxEmail(plaintext);
@@ -149,7 +183,7 @@ export async function processNextMailOutboxJob(
   const attemptsDone = (job.attemptCount ?? 0) + 1;
 
   try {
-    const { providerMessageId } = await sender.send(message, job.idempotencyKey, deadlineMs);
+    const { providerMessageId } = await sender.send(message, job.idempotencyKey, sendDeadlineMs);
     await outboxCol.updateOne(
       { jobId: job.jobId, leaseOwner, fence, status: "sending" },
       {
@@ -158,11 +192,12 @@ export async function processNextMailOutboxJob(
       }
     );
   } catch (err: any) {
-    const remainingMs = deadlineMs - Date.now();
+    const remainingJobMs = effectiveJobDeadlineMs - Date.now();
     const isTransient = err?.permanent !== true && (err?.transient === true || err?.name === "TimeoutError" || err?.name === "AbortError" || err instanceof TypeError);
-    const canRetry = isTransient && attemptsDone < MAX_DELIVERY_ATTEMPTS && remainingMs > 20;
+    const canRetry = isTransient && attemptsDone < MAX_DELIVERY_ATTEMPTS && remainingJobMs > 100;
     if (canRetry) {
-      const backoffMs = Math.min(Math.max(10, remainingMs - 10), Math.min(5000, 150 * (2 ** (attemptsDone - 1)) + crypto.randomInt(0, 100)));
+      const rawBackoff = Math.min(5000, 150 * (2 ** (attemptsDone - 1)) + crypto.randomInt(0, 100));
+      const backoffMs = Math.min(Math.max(10, remainingJobMs - 50), rawBackoff);
       await outboxCol.updateOne(
         { jobId: job.jobId, leaseOwner, fence, status: "sending" },
         {
@@ -177,6 +212,8 @@ export async function processNextMailOutboxJob(
           $unset: { leaseOwner: "", leaseExpiry: "" },
         }
       );
+    } else if (isRegistration && otpExpiresAtMs <= Date.now()) {
+      await discardJob(outboxCol, job.jobId, leaseOwner, fence, "superseded_or_expired_intent");
     } else {
       await outboxCol.updateOne(
         { jobId: job.jobId, leaseOwner, fence, status: "sending" },
@@ -198,17 +235,26 @@ export async function processNextMailOutboxJob(
 
 export async function runMailOutboxPass(
   maxJobs = 10,
-  opts?: { maxDurationMs?: number; jobId?: string }
+  opts?: { maxDurationMs?: number; jobId?: string; signal?: AbortSignal }
 ): Promise<number> {
-  const database = await getDb();
   const startedAt = Date.now();
   const maxDurationMs = opts?.maxDurationMs ?? 20_000;
+  const executionDeadlineMs = startedAt + maxDurationMs;
+  if (opts?.signal?.aborted || maxDurationMs <= 0 || Date.now() >= executionDeadlineMs) {
+    return 0;
+  }
+
+  const database = await getDb();
   let count = 0;
   for (let i = 0; i < maxJobs; i++) {
-    if (i > 0 && Date.now() - startedAt >= maxDurationMs) {
+    if (opts?.signal?.aborted || Date.now() >= executionDeadlineMs) {
       break;
     }
-    const processed = await processNextMailOutboxJob(database, opts?.jobId && i === 0 ? { jobId: opts.jobId } : undefined);
+    const processed = await processNextMailOutboxJob(database, {
+      jobId: opts?.jobId && i === 0 ? opts.jobId : undefined,
+      executionDeadlineMs,
+      signal: opts?.signal,
+    });
     if (!processed) break;
     count++;
   }

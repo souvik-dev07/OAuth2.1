@@ -8,6 +8,7 @@ import { PROVIDER_TIMEOUT_MS, type EmailMessage, type EmailSender } from "./type
 let cachedTransporterKey = "";
 let cachedTransporter: Transporter | null = null;
 let testTlsCaOverride: string | undefined;
+const dnsCache = new Map<string, { address: string; expiresAt: number }>();
 
 export function setSmtpTestCaForTesting(caPem: string | undefined): void {
   if (config.env !== "test") return;
@@ -25,6 +26,7 @@ export function resetSmtpTransporterForTesting(): void {
   }
   cachedTransporter = null;
   cachedTransporterKey = "";
+  dnsCache.clear();
 }
 
 function classifySmtpError(err: any): never {
@@ -71,11 +73,36 @@ async function getOrCreateTransporter(timeoutMs: number): Promise<{ transporter:
   // Use OS dns.lookup (IPv4) instead of Nodemailer's internal dns.resolve to avoid 5s EDNS timeouts
   let connectHost = host;
   if (!net.isIP(host)) {
-    try {
-      const resolved = await dns.promises.lookup(host, { family: 4 });
-      if (resolved?.address) connectHost = resolved.address;
-    } catch {
-      connectHost = host;
+    const cachedDns = dnsCache.get(host);
+    if (cachedDns && cachedDns.expiresAt > Date.now()) {
+      connectHost = cachedDns.address;
+    } else {
+      const dnsBudgetMs = Math.max(1, Math.min(6000, timeoutMs));
+      let dnsTimer: ReturnType<typeof setTimeout> | null = null;
+      try {
+        const resolved = await Promise.race([
+          dns.promises.lookup(host, { family: 4 }),
+          new Promise<never>((_, reject) => {
+            dnsTimer = setTimeout(() => {
+              const e: any = new Error("SMTP DNS lookup deadline exceeded");
+              e.transient = true;
+              e.category = "smtp_dns_timeout";
+              reject(e);
+            }, dnsBudgetMs);
+          }),
+        ]);
+        if (resolved?.address) {
+          connectHost = resolved.address;
+          dnsCache.set(host, { address: resolved.address, expiresAt: Date.now() + 60_000 });
+        }
+      } catch (err: any) {
+        if (err?.category === "smtp_dns_timeout") {
+          throw err;
+        }
+        connectHost = host;
+      } finally {
+        if (dnsTimer) clearTimeout(dnsTimer);
+      }
     }
   }
 
@@ -112,16 +139,25 @@ async function getOrCreateTransporter(timeoutMs: number): Promise<{ transporter:
 
 export const smtpSender: EmailSender = {
   async send(message: EmailMessage, idempotencyKey: string, deadlineMs: number): Promise<{ providerMessageId: string }> {
-    const remaining = deadlineMs - Date.now();
-    if (remaining <= 0) {
+    const initialRemaining = deadlineMs - Date.now();
+    if (initialRemaining <= 0) {
       const e: any = new Error("Deadline exceeded before SMTP send");
       e.permanent = true;
       e.category = "deadline_expired";
       throw e;
     }
 
-    const timeoutMs = Math.max(250, Math.min(PROVIDER_TIMEOUT_MS, remaining));
-    const { transporter } = await getOrCreateTransporter(timeoutMs);
+    const initialTimeoutMs = Math.max(1, Math.min(PROVIDER_TIMEOUT_MS, initialRemaining));
+    const { transporter } = await getOrCreateTransporter(initialTimeoutMs);
+
+    const remainingAfterDns = deadlineMs - Date.now();
+    if (remainingAfterDns <= 0) {
+      const e: any = new Error("Deadline exceeded after SMTP DNS lookup");
+      e.transient = true;
+      e.category = "smtp_timeout";
+      throw e;
+    }
+    const timeoutMs = Math.max(1, Math.min(PROVIDER_TIMEOUT_MS, remainingAfterDns));
 
     let timer: ReturnType<typeof setTimeout> | null = null;
     try {

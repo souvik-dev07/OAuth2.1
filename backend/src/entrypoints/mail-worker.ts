@@ -15,6 +15,7 @@ async function main() {
     pollIntervalMs,
     batchSize,
     maxDurationMs: 20_000,
+    stopTimeoutMs: 5000,
     onError: (err: any) => {
       console.error("[MAIL_WORKER] Pass error:", err?.category || err?.message || "unknown");
     },
