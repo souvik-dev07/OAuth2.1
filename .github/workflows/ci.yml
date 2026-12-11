@@ -162,7 +162,12 @@ jobs:
         run: npm run test:p5-privacy
 
       - name: Pre-pull Redis Docker Image for Security Suites
-        run: docker pull redis:8.8.3-alpine
+        run: |
+          for attempt in 1 2 3; do
+            docker pull redis:8.8.3-alpine && break
+            echo "docker pull attempt $attempt failed; retrying in 5s..."
+            sleep 5
+          done
 
       - name: Start Local Development Redis Container
         run: docker compose -f redis-compose.yml up -d --wait
@@ -290,6 +295,10 @@ jobs:
           TRUSTED_PROXY_CIDRS: "10.0.0.0/8,127.0.0.1/32"
           INTERNAL_GATEWAY_SECRET: "ci_internal_gateway_secret_minimum_32_characters_key"
         run: npm run test:openbao-key-provider
+
+      - name: Run Optional Google & Password Screening Portability Tests
+        working-directory: backend
+        run: npm run test:google-password-portability
 
       - name: Stop Shared Test MongoDB Service (Docker)
         if: always()
