@@ -6,6 +6,7 @@ import { authProvider } from "../../../infrastructure/better-auth/auth";
 import { getBrowserSessionCookieName } from "../sessions/browser-session-registry";
 import { IdentityContextError, resolveOwnerDashboardContext } from "../contexts/owner-contexts";
 import { AccountKeyAccessError, type AccountKeyProvider } from "../accounts/account-key-provider";
+import { resolveRuntimeProtectedDeps } from "../accounts/key-provider-factory";
 import { ProtectedFieldError } from "../profile/protected-envelope";
 import type { ProtectedProfileCollection } from "../profile/protected-profile-store";
 import {
@@ -117,9 +118,10 @@ export function createOwnerExportHandlers(deps: OwnerExportRouteDeps = {}) {
       if (!jobId) return c.json({ error: "invalid_job_id", message: "Job ID required" }, 400);
 
       try {
+        const runtimeProtected = resolveRuntimeProtectedDeps(database, deps);
         const payload = await readOwnerExportArtifact(database, owner.userId, jobId, {
-          protectedProfileStore: deps.protectedProfileStore,
-          accountKeyProvider: deps.accountKeyProvider,
+          protectedProfileStore: runtimeProtected.protectedProfileStore,
+          accountKeyProvider: runtimeProtected.accountKeyProvider,
           migrationMode: deps.migrationMode,
         });
         c.header("Cache-Control", "no-store");

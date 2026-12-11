@@ -1,4 +1,5 @@
 import { config } from "../../../config";
+import { MongoProfileCollection, type ProtectedProfileCollection } from "../profile/protected-profile-store";
 import {
   AccountKeyAccessError,
   InMemoryAccountKeyProvider,
@@ -16,9 +17,6 @@ export function resolveAccountKeyProviderKind(): AccountKeyProviderKind {
   if (configured !== "auto") return configured;
   if (config.identity.openbao.addr && config.identity.openbao.token) {
     return "openbao";
-  }
-  if (config.env === "test") {
-    return "in_memory";
   }
   return "disabled";
 }
@@ -61,4 +59,21 @@ export function createConfiguredAccountKeyProvider(opts?: {
     cachedInMemoryProvider = new InMemoryAccountKeyProvider();
   }
   return cachedInMemoryProvider;
+}
+
+export function resolveRuntimeProtectedDeps(
+  database: any,
+  deps?: { protectedProfileStore?: ProtectedProfileCollection; accountKeyProvider?: AccountKeyProvider },
+): { protectedProfileStore?: ProtectedProfileCollection; accountKeyProvider?: AccountKeyProvider } {
+  const accountKeyProvider = deps?.accountKeyProvider ?? createConfiguredAccountKeyProvider() ?? undefined;
+  if (!accountKeyProvider) {
+    return {
+      protectedProfileStore: deps?.protectedProfileStore,
+      accountKeyProvider: undefined,
+    };
+  }
+  return {
+    protectedProfileStore: deps?.protectedProfileStore ?? new MongoProfileCollection(database),
+    accountKeyProvider,
+  };
 }

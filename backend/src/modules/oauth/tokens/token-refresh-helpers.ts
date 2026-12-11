@@ -1,6 +1,7 @@
 import { hashToken } from "../../../security/validation/security";
 import { mapProtectedTokenError, type TokenGrantDeps } from "../discovery/jwt";
 import { AccountKeyAccessError } from "../../identity/accounts/account-key-provider";
+import { resolveRuntimeProtectedDeps } from "../../identity/accounts/key-provider-factory";
 import { resolveAuthorizedProtectedUserInfoClaims } from "../../identity/profile/protected-profile-store";
 import { purgeTokensOnMintFailure } from "./token-linearize";
 
@@ -87,13 +88,14 @@ export async function preResolveRefreshProtectedClaims(params: {
     leaseOwner?: string;
 }): Promise<{ ok: true; requestDeps: TokenGrantDeps } | { ok: false; response: Response }> {
     const { deps, preRefreshUserId, preCheckUserDoc } = params;
-    if (!deps.protectedProfileStore || !deps.accountKeyProvider || !preRefreshUserId || !preCheckUserDoc) {
+    const runtimeProtected = resolveRuntimeProtectedDeps(params.database, deps);
+    if (!runtimeProtected.protectedProfileStore || !runtimeProtected.accountKeyProvider || !preRefreshUserId || !preCheckUserDoc) {
         return { ok: true, requestDeps: deps };
     }
     try {
         const preResolvedProtectedClaims = await resolveAuthorizedProtectedUserInfoClaims({
-            store: deps.protectedProfileStore,
-            provider: deps.accountKeyProvider,
+            store: runtimeProtected.protectedProfileStore,
+            provider: runtimeProtected.accountKeyProvider,
             accountId: preRefreshUserId,
             migrationMode: deps.migrationMode ?? "compat",
             userDoc: preCheckUserDoc,

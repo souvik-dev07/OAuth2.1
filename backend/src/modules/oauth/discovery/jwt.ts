@@ -8,6 +8,7 @@ import { checkAccountEligibilityWithLedger } from "../../../security/policies/ac
 import { getIdpSigningKey, resolveUserRoleForClient, type SupportedSigningAlgorithm } from "./keys";
 import { isSupportedSigningAlgorithm } from "../../../security/crypto/signing-key-envelope";
 import { AccountKeyAccessError, type AccountKeyProvider } from "../../identity/accounts/account-key-provider";
+import { createConfiguredAccountKeyProvider, resolveRuntimeProtectedDeps } from "../../identity/accounts/key-provider-factory";
 import { filterConsumerClaims } from "../../identity/privacy/claim-policy";
 import { ProtectedFieldError } from "../../identity/profile/protected-envelope";
 import {
@@ -52,17 +53,22 @@ export function buildProtectedIdTokenClaimFilter(
         let next = { ...payload };
         if (deps.preResolvedProtectedClaims) {
             next = { ...next, ...deps.preResolvedProtectedClaims };
-        } else if (deps.protectedProfileStore && deps.accountKeyProvider) {
-            const accountId = String(userDoc?._id || userDoc?.id || payload.sub || "");
-            next = await resolveAuthorizedProtectedUserInfoClaims({
-                store: deps.protectedProfileStore,
-                provider: deps.accountKeyProvider,
-                accountId,
-                migrationMode: deps.migrationMode ?? "compat",
-                userDoc,
-                scopes,
-                claims: next,
-            });
+        } else {
+            const runtimeProtected = deps.accountKeyProvider
+                ? deps
+                : resolveRuntimeProtectedDeps(await getDb(), deps);
+            if (runtimeProtected.accountKeyProvider && runtimeProtected.protectedProfileStore) {
+                const accountId = String(userDoc?._id || userDoc?.id || payload.sub || "");
+                next = await resolveAuthorizedProtectedUserInfoClaims({
+                    store: runtimeProtected.protectedProfileStore,
+                    provider: runtimeProtected.accountKeyProvider,
+                    accountId,
+                    migrationMode: deps.migrationMode ?? "compat",
+                    userDoc,
+                    scopes,
+                    claims: next,
+                });
+            }
         }
         return filterConsumerClaims(next, scopes, userDoc);
     };
@@ -163,13 +169,14 @@ export async function mintJwtAccessToken(params: {
         if (emailVerified !== undefined) claims.email_verified = emailVerified;
         if (name !== undefined) claims.name = name;
 
+        const runtimeProtected = resolveRuntimeProtectedDeps(database, deps);
         let finalClaims = claims;
         if (deps.preResolvedProtectedClaims) {
             finalClaims = filterConsumerClaims({ ...finalClaims, ...deps.preResolvedProtectedClaims }, scopes, userDoc);
-        } else if (deps.protectedProfileStore && deps.accountKeyProvider) {
+        } else if (runtimeProtected.protectedProfileStore && runtimeProtected.accountKeyProvider) {
             finalClaims = await resolveAuthorizedProtectedUserInfoClaims({
-                store: deps.protectedProfileStore,
-                provider: deps.accountKeyProvider,
+                store: runtimeProtected.protectedProfileStore,
+                provider: runtimeProtected.accountKeyProvider,
                 accountId: params.userId,
                 migrationMode: deps.migrationMode ?? "compat",
                 userDoc,

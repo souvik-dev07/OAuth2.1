@@ -7,6 +7,7 @@ import { getBrowserSessionCookieName } from "../sessions/browser-session-registr
 import { IdentityContextError, resolveOwnerDashboardContext } from "../contexts/owner-contexts";
 import { computeUsernameLookup, normalizeUsername } from "../../authentication/registration/registration-crypto";
 import { AccountKeyAccessError, type AccountKeyProvider } from "../accounts/account-key-provider";
+import { resolveRuntimeProtectedDeps } from "../accounts/key-provider-factory";
 import { ProtectedFieldError } from "./protected-envelope";
 import { readProtectedProfile, writeProtectedProfileFields, type ProtectedProfileCollection } from "./protected-profile-store";
 
@@ -238,13 +239,14 @@ async function runGetOwnerMe(c: Context, deps: OwnerProfileRouteDeps) {
   const user = await database.collection("user").findOne({ _id: new ObjectId(owner.userId) });
   if (!user) return c.json({ error: "not_found" }, 404);
 
+  const runtimeProtected = resolveRuntimeProtectedDeps(database, deps);
   let name = user.name ?? "";
   let email = user.email ?? "";
-  if (deps.protectedProfileStore && deps.accountKeyProvider) {
+  if (runtimeProtected.protectedProfileStore && runtimeProtected.accountKeyProvider) {
     try {
       const resolved = await readProtectedProfile({
-        store: deps.protectedProfileStore,
-        provider: deps.accountKeyProvider,
+        store: runtimeProtected.protectedProfileStore,
+        provider: runtimeProtected.accountKeyProvider,
         accountId: owner.userId,
         migrationMode: deps.migrationMode ?? "compat",
         legacyUserDoc: user,
@@ -331,10 +333,11 @@ async function runPatchOwnerMe(c: Context, deps: OwnerProfileRouteDeps) {
       const existingUser = await database.collection("user").findOne({ _id: userObjectId }, { session: mongoSession });
       // Legacy engine plaintext user.name/user.email remain until P6b write fencing and backfill.
       await database.collection("user").updateOne({ _id: userObjectId }, { $set: updates }, { session: mongoSession });
-      if (deps.protectedProfileStore && deps.accountKeyProvider && "name" in updates) {
+      const runtimeProtected = resolveRuntimeProtectedDeps(database, deps);
+      if (runtimeProtected.protectedProfileStore && runtimeProtected.accountKeyProvider && "name" in updates) {
         const doc = await writeProtectedProfileFields({
-          store: deps.protectedProfileStore,
-          provider: deps.accountKeyProvider,
+          store: runtimeProtected.protectedProfileStore,
+          provider: runtimeProtected.accountKeyProvider,
           accountId: owner.userId,
           name: updates.name,
           fallbackEmail: String(existingUser?.email || ""),

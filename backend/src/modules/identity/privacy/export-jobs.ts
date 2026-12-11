@@ -3,6 +3,7 @@ import { ObjectId } from "mongodb";
 import { config } from "../../../config";
 import { ensureIdentityCollectionIndexes } from "../../../infrastructure/database/indexes";
 import { AccountKeyAccessError, type AccountKeyProvider } from "../accounts/account-key-provider";
+import { resolveRuntimeProtectedDeps } from "../accounts/key-provider-factory";
 import { prepareOwnerExport, type OwnerExportPayload } from "./owner-export";
 import { openProtectedField, ProtectedFieldError, sealProtectedField, type ProtectedEnvelope } from "../profile/protected-envelope";
 import type { ProtectedProfileCollection } from "../profile/protected-profile-store";
@@ -179,14 +180,15 @@ export async function readOwnerExportArtifact(
     throw new ExportArtifactError("download_expired", 410, "Export download window has expired");
   }
 
+  const runtimeProtected = resolveRuntimeProtectedDeps(database, deps);
   const artifact = job.encryptedArtifact as StoredExportArtifact;
   let plaintext: string;
   if (artifact.mode === "account_key") {
-    if (!deps.accountKeyProvider) {
+    if (!runtimeProtected.accountKeyProvider) {
       throw new ExportArtifactError("decrypt_failed", 500, "Account key provider unavailable");
     }
     plaintext = await openProtectedField({
-      provider: deps.accountKeyProvider,
+      provider: runtimeProtected.accountKeyProvider,
       accountId: ownerUserId,
       collection: "export_jobs",
       recordId: jobId,
@@ -243,9 +245,10 @@ export async function processNextExportJob(database: any, deps: ExportJobDeps = 
       await failFencedJob(col, job.jobId, leaseOwner, fence, "account_deleting", "suppressed");
       return true;
     }
+    const runtimeProtected = resolveRuntimeProtectedDeps(database, deps);
     const payload = await prepareOwnerExport(database, job.ownerUserId, {
-      protectedProfileStore: deps.protectedProfileStore,
-      accountKeyProvider: deps.accountKeyProvider,
+      protectedProfileStore: runtimeProtected.protectedProfileStore,
+      accountKeyProvider: runtimeProtected.accountKeyProvider,
       migrationMode: deps.migrationMode,
     });
     if (!payload) {
@@ -254,11 +257,11 @@ export async function processNextExportJob(database: any, deps: ExportJobDeps = 
     }
 
     const serialized = JSON.stringify(payload);
-    const encryptedArtifact: StoredExportArtifact = deps.accountKeyProvider
+    const encryptedArtifact: StoredExportArtifact = runtimeProtected.accountKeyProvider
       ? {
           mode: "account_key",
           envelope: await sealProtectedField({
-            provider: deps.accountKeyProvider, accountId: job.ownerUserId, collection: "export_jobs", recordId: job.jobId, fieldPurpose: "export.artifact", plaintext: serialized,
+            provider: runtimeProtected.accountKeyProvider, accountId: job.ownerUserId, collection: "export_jobs", recordId: job.jobId, fieldPurpose: "export.artifact", plaintext: serialized,
           }),
         }
       : sealServerArtifact(job.ownerUserId, job.jobId, serialized);

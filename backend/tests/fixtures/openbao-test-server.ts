@@ -22,7 +22,7 @@ export async function startOpenBaoTestServer(): Promise<OpenBaoTestInstance> {
   try {
     execSync(
       `docker run -d --rm -p 127.0.0.1:0:8200 --cap-add IPC_LOCK --name ${containerName} ` +
-      `-e BAO_DEV_ROOT_TOKEN_ID=${token} -e BAO_DEV_LISTEN_ADDRESS=0.0.0.0:8200 openbao/openbao:latest`,
+      `-e BAO_DEV_ROOT_TOKEN_ID=${token} -e BAO_DEV_LISTEN_ADDRESS=0.0.0.0:8200 openbao/openbao:2.7.3`,
       { stdio: "pipe" },
     );
     const portOut = execSync(`docker port ${containerName} 8200`, { stdio: "pipe" }).toString().trim();

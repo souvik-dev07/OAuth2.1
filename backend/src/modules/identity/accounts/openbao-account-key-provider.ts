@@ -37,10 +37,15 @@ function accountAadBase64(accountId: string): string {
   return Buffer.from(`swyra_account_id:${accountId}`, "utf8").toString("base64");
 }
 
+function isValidKeyState(val: unknown): val is AccountKeyState {
+  return val === "active" || val === "denied" || val === "scheduled_destruction" || val === "destroyed";
+}
+
 /**
  * Self-hosted production AccountKeyProvider backed by OpenBao Transit + KV v2.
  * Uses native fetch with bounded timeouts, per-account Transit keys (aes256-gcm96),
- * associated_data account binding, key rotation, and fail-closed outage handling.
+ * associated_data account binding, atomic KV compare-and-set state transitions,
+ * pre-decryption denial enforcement, key rotation, and fail-closed outage handling.
  */
 export class OpenBaoAccountKeyProvider implements AccountKeyProvider {
   private readonly baseUrl: string;
@@ -110,26 +115,32 @@ export class OpenBaoAccountKeyProvider implements AccountKeyProvider {
     if (status !== 200) {
       throw new AccountKeyAccessError("provider_outage", `OpenBao KV read HTTP ${status}`);
     }
+    if (json?.data?.metadata?.deletion_time) return null;
     const rawState = json?.data?.data?.state;
     const seq = Number(json?.data?.metadata?.version ?? 0);
-    if (rawState === "denied" || rawState === "scheduled_destruction" || rawState === "destroyed" || rawState === "active") {
-      return { state: rawState, monotonicSeq: seq };
+    if (!isValidKeyState(rawState) || !Number.isInteger(seq) || seq <= 0) {
+      throw new AccountKeyAccessError("provider_outage", "Malformed OpenBao key-state record");
     }
-    return null;
+    return { state: rawState, monotonicSeq: seq };
   }
 
-  private async writeKvState(
+  private async writeKvStateCas(
     keyName: string,
     state: AccountKeyState,
+    cas: number,
     extra: Record<string, unknown> = {},
-  ): Promise<number> {
+  ): Promise<{ conflict: boolean; version: number }> {
     const { status, json } = await this.request("POST", `${this.kvMount}/data/swyra-key-state/${keyName}`, {
+      options: { cas },
       data: { state, updatedAt: new Date().toISOString(), ...extra },
     });
+    if (status === 400) {
+      return { conflict: true, version: 0 };
+    }
     if (status !== 200 && status !== 204) {
       throw new AccountKeyAccessError("provider_outage", `OpenBao KV write HTTP ${status}`);
     }
-    return Number(json?.data?.version ?? 1);
+    return { conflict: false, version: Number(json?.data?.version ?? 1) };
   }
 
   private async ensureTransitKey(keyName: string): Promise<void> {
@@ -140,6 +151,21 @@ export class OpenBaoAccountKeyProvider implements AccountKeyProvider {
     });
     if (status !== 200 && status !== 204) {
       throw new AccountKeyAccessError("provider_outage", `OpenBao key provision HTTP ${status}`);
+    }
+  }
+
+  private async destroyTransitKeyMaterial(keyName: string): Promise<void> {
+    const cfgRes = await this.request("POST", `${this.transitMount}/keys/${keyName}/config`, {
+      deletion_allowed: true,
+    });
+    if (cfgRes.status !== 200 && cfgRes.status !== 204 && cfgRes.status !== 404) {
+      throw new AccountKeyAccessError("provider_outage", `OpenBao key config HTTP ${cfgRes.status}`);
+    }
+    if (cfgRes.status !== 404) {
+      const delRes = await this.request("DELETE", `${this.transitMount}/keys/${keyName}`);
+      if (delRes.status !== 200 && delRes.status !== 204 && delRes.status !== 404) {
+        throw new AccountKeyAccessError("provider_outage", `OpenBao key delete HTTP ${delRes.status}`);
+      }
     }
   }
 
@@ -163,10 +189,21 @@ export class OpenBaoAccountKeyProvider implements AccountKeyProvider {
       associated_data: accountAadBase64(accountId),
     };
 
+    if (!kvState) {
+      const casRes = await this.writeKvStateCas(keyName, "active", 0);
+      if (casRes.conflict) {
+        const latest = await this.readKvState(keyName);
+        if (latest) this.assertUsableState(latest.state);
+      }
+      await this.ensureTransitKey(keyName);
+    }
+
     let res = await this.request("POST", `${this.transitMount}/encrypt/${keyName}`, payload);
     if (res.status === 400 || res.status === 404) {
+      // Re-check KV state before creating key so destroyed keys can never be recreated
+      const latest = await this.readKvState(keyName);
+      if (latest) this.assertUsableState(latest.state);
       await this.ensureTransitKey(keyName);
-      if (!kvState) await this.writeKvState(keyName, "active");
       res = await this.request("POST", `${this.transitMount}/encrypt/${keyName}`, payload);
     }
 
@@ -184,20 +221,16 @@ export class OpenBaoAccountKeyProvider implements AccountKeyProvider {
     wrappedKey: string,
   ): Promise<Buffer> {
     const keyName = this.assertOwnsKeyRef(accountId, keyRef);
-    const [kvState, decRes] = await Promise.all([
-      this.readKvState(keyName),
-      this.request("POST", `${this.transitMount}/decrypt/${keyName}`, {
-        ciphertext: wrappedKey,
-        associated_data: accountAadBase64(accountId),
-      }),
-    ]);
-
+    // Always enforce KV denial/destruction state BEFORE attempting decryption
+    const kvState = await this.readKvState(keyName);
     if (kvState) {
-      if (decRes.json?.data?.plaintext) {
-        Buffer.from(decRes.json.data.plaintext, "base64").fill(0);
-      }
       this.assertUsableState(kvState.state);
     }
+
+    const decRes = await this.request("POST", `${this.transitMount}/decrypt/${keyName}`, {
+      ciphertext: wrappedKey,
+      associated_data: accountAadBase64(accountId),
+    });
 
     if (decRes.status === 404) {
       throw new AccountKeyAccessError("key_destroyed", "Key has been destroyed");
@@ -240,15 +273,40 @@ export class OpenBaoAccountKeyProvider implements AccountKeyProvider {
     reason: string,
   ): Promise<{ state: "denied"; monotonicSeq: number }> {
     const keyName = this.assertOwnsKeyRef(accountId, keyRef);
-    const current = await this.getKeyState(accountId, keyRef);
-    if (current.state === "scheduled_destruction" || current.state === "destroyed") {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const [current, keyCheck] = await Promise.all([
+        this.readKvState(keyName),
+        this.request("GET", `${this.transitMount}/keys/${keyName}`),
+      ]);
+      if (current?.state === "scheduled_destruction" || current?.state === "destroyed") {
+        throw new AccountKeyAccessError(
+          current.state === "destroyed" ? "key_destroyed" : "key_scheduled_destruction",
+          "Cannot downgrade destruction state to temporary denial",
+        );
+      }
+      if (keyCheck.status === 404) {
+        throw new AccountKeyAccessError(
+          current ? "key_destroyed" : "key_not_found",
+          current ? "Key has been destroyed" : "Key not found",
+        );
+      }
+      if (keyCheck.status !== 200) {
+        throw new AccountKeyAccessError("provider_outage", `OpenBao key read HTTP ${keyCheck.status}`);
+      }
+      const cas = current ? current.monotonicSeq : 0;
+      const writeRes = await this.writeKvStateCas(keyName, "denied", cas, { reason });
+      if (!writeRes.conflict) {
+        return { state: "denied", monotonicSeq: writeRes.version };
+      }
+    }
+    const latest = await this.readKvState(keyName);
+    if (latest?.state === "scheduled_destruction" || latest?.state === "destroyed") {
       throw new AccountKeyAccessError(
-        current.state === "destroyed" ? "key_destroyed" : "key_scheduled_destruction",
+        latest.state === "destroyed" ? "key_destroyed" : "key_scheduled_destruction",
         "Cannot downgrade destruction state to temporary denial",
       );
     }
-    const monotonicSeq = await this.writeKvState(keyName, "denied", { reason });
-    return { state: "denied", monotonicSeq };
+    throw new AccountKeyAccessError("provider_outage", "Concurrent key-state conflict during denyAccess");
   }
 
   async scheduleDestruction(
@@ -256,27 +314,27 @@ export class OpenBaoAccountKeyProvider implements AccountKeyProvider {
     keyRef: string,
   ): Promise<{ state: "scheduled_destruction" | "destroyed"; idempotent: boolean }> {
     const keyName = this.assertOwnsKeyRef(accountId, keyRef);
-    const kvState = await this.readKvState(keyName);
-    if (kvState?.state === "destroyed") {
-      return { state: "destroyed", idempotent: true };
-    }
-
-    const cfgRes = await this.request("POST", `${this.transitMount}/keys/${keyName}/config`, {
-      deletion_allowed: true,
-    });
-    if (cfgRes.status !== 200 && cfgRes.status !== 204 && cfgRes.status !== 404) {
-      throw new AccountKeyAccessError("provider_outage", `OpenBao key config HTTP ${cfgRes.status}`);
-    }
-
-    if (cfgRes.status !== 404) {
-      const delRes = await this.request("DELETE", `${this.transitMount}/keys/${keyName}`);
-      if (delRes.status !== 200 && delRes.status !== 204 && delRes.status !== 404) {
-        throw new AccountKeyAccessError("provider_outage", `OpenBao key delete HTTP ${delRes.status}`);
+    let destroyedMaterial = false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const kvState = await this.readKvState(keyName);
+      if (kvState?.state === "destroyed") {
+        return { state: "destroyed", idempotent: !destroyedMaterial };
+      }
+      if (!destroyedMaterial) {
+        await this.destroyTransitKeyMaterial(keyName);
+        destroyedMaterial = true;
+      }
+      const cas = kvState ? kvState.monotonicSeq : 0;
+      const writeRes = await this.writeKvStateCas(keyName, "destroyed", cas);
+      if (!writeRes.conflict) {
+        return { state: "destroyed", idempotent: false };
       }
     }
-
-    await this.writeKvState(keyName, "destroyed");
-    return { state: "destroyed", idempotent: false };
+    const finalState = await this.readKvState(keyName);
+    if (finalState?.state === "destroyed") {
+      return { state: "destroyed", idempotent: true };
+    }
+    throw new AccountKeyAccessError("provider_outage", "Concurrent key-state conflict during scheduleDestruction");
   }
 
   async getKeyState(

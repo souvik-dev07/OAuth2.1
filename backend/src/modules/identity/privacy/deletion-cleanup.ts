@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { ObjectId } from "mongodb";
 import { AccountKeyAccessError, type AccountKeyProvider } from "../accounts/account-key-provider";
+import { createConfiguredAccountKeyProvider } from "../accounts/key-provider-factory";
 import { ensureIdentityCollectionIndexes } from "../../../infrastructure/database/indexes";
 
 const CLEANUP_LEASE_MS = 30_000;
@@ -68,20 +69,25 @@ export async function processNextDeletionCleanupJob(
     ? job.keyInventory
     : await collectAccountKeyRefs(database, userId, deps);
 
+  const accountKeyProvider = deps.accountKeyProvider ?? createConfiguredAccountKeyProvider() ?? undefined;
+
   try {
     if (job.state === "deleting") {
+      if (keyRefs.length > 0 && !accountKeyProvider) {
+        throw new AccountKeyAccessError("provider_outage", "Account key provider is required to destroy account keys");
+      }
       // Phase 1: Deny/schedule destruction on all account keys before purging profile envelopes
-      if (deps.accountKeyProvider && keyRefs.length > 0) {
+      if (accountKeyProvider && keyRefs.length > 0) {
         for (const keyRef of keyRefs) {
           try {
-            await deps.accountKeyProvider.denyAccess(userId, keyRef, `deletion:${job.operationId}`);
+            await accountKeyProvider.denyAccess(userId, keyRef, `deletion:${job.operationId}`);
           } catch (err) {
             if (!(err instanceof AccountKeyAccessError && (err.code === "key_scheduled_destruction" || err.code === "key_destroyed" || err.code === "key_not_found"))) {
               throw err;
             }
           }
           try {
-            await deps.accountKeyProvider.scheduleDestruction(userId, keyRef);
+            await accountKeyProvider.scheduleDestruction(userId, keyRef);
           } catch (err) {
             if (!(err instanceof AccountKeyAccessError && err.code === "key_not_found")) {
               throw err;
@@ -124,11 +130,14 @@ export async function processNextDeletionCleanupJob(
     }
 
     if (job.state === "key_destruction_pending") {
+      if (keyRefs.length > 0 && !accountKeyProvider) {
+        throw new AccountKeyAccessError("provider_outage", "Account key provider is required to verify key destruction");
+      }
       let allDestroyed = true;
-      if (deps.accountKeyProvider && keyRefs.length > 0) {
+      if (accountKeyProvider && keyRefs.length > 0) {
         for (const keyRef of keyRefs) {
           try {
-            const st = await deps.accountKeyProvider.getKeyState(userId, keyRef);
+            const st = await accountKeyProvider.getKeyState(userId, keyRef);
             if (st.state !== "destroyed") {
               allDestroyed = false;
               break;

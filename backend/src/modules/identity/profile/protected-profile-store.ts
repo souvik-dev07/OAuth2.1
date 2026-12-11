@@ -36,7 +36,20 @@ export class MongoProfileCollection implements ProtectedProfileCollection {
     const doc = await this.database
       .collection("identity_profiles")
       .findOne({ userId }, options?.session ? { session: options.session } : undefined);
-    return doc && doc.nameEnvelope && doc.emailEnvelope ? (doc as ProtectedProfileDoc) : null;
+    if (!doc || !doc.nameEnvelope || !doc.emailEnvelope) return null;
+    const parseEnv = (v: unknown) => {
+      if (typeof v !== "string") return v;
+      try {
+        return JSON.parse(v);
+      } catch {
+        return v;
+      }
+    };
+    return {
+      ...doc,
+      nameEnvelope: parseEnv(doc.nameEnvelope),
+      emailEnvelope: parseEnv(doc.emailEnvelope),
+    } as ProtectedProfileDoc;
   }
 
   async upsertByUserId(doc: ProtectedProfileDoc, options?: { session?: unknown }): Promise<void> {

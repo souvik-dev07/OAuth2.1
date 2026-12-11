@@ -47,10 +47,14 @@ services:
   # Optional Self-Hosted OpenBao Transit Key Authority (profile: kms)
   # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   openbao:
-    image: openbao/openbao:latest
+    image: openbao/openbao:2.7.3
     profiles: ["kms"]
+    command: ["bao", "server", "-config=/openbao/config/config.hcl"]
     cap_add:
       - IPC_LOCK
+    volumes:
+      - openbao_data:/openbao/file
+      - ./docker/openbao:/openbao/config:ro
     ports:
       - "127.0.0.1:8200:8200"
     restart: unless-stopped
@@ -74,3 +78,6 @@ services:
   # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   # This compose file is local-only. Production TLS must terminate at
   # CloudFront/API Gateway/ALB/Caddy or a real reverse-proxy config kept in repo.
+
+volumes:
+  openbao_data:

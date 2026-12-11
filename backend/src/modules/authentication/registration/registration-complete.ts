@@ -19,6 +19,7 @@ import {
 import { resolveAndEnrollSession } from "../../identity/sessions/browser-session-registry";
 import { checkCompromisedPassword } from "../credentials/compromised-password";
 import { AccountKeyAccessError, type AccountKeyProvider } from "../../identity/accounts/account-key-provider";
+import { resolveRuntimeProtectedDeps } from "../../identity/accounts/key-provider-factory";
 import type { ProtectedProfileCollection } from "../../identity/profile/protected-profile-store";
 import type { UsernameBloomFilter } from "./username-bloom-filter";
 
@@ -220,9 +221,10 @@ export async function completeVerifiedRegistration(
   const passwordHash = await txContext.password.hash(input.password);
   await completeHooks?.onBeforeCommitTransaction?.();
 
+  const runtimeProtected = resolveRuntimeProtectedDeps(database, deps);
   const protectedProfile =
-    deps.accountKeyProvider
-      ? { provider: deps.accountKeyProvider, store: deps.protectedProfileStore }
+    runtimeProtected.accountKeyProvider
+      ? { provider: runtimeProtected.accountKeyProvider, store: runtimeProtected.protectedProfileStore }
       : undefined;
 
   let createdUserId = "";

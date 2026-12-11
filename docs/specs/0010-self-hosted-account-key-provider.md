@@ -52,5 +52,7 @@ SWYRA Auth V2 seals per account protected fields (`identity_profiles`, `export_j
   - `ACCOUNT_KEY_PROVIDER`: `auto` | `openbao` | `aws_kms` | `in_memory` | `disabled` (default `auto`).
   - `OPENBAO_ADDR`, `OPENBAO_TOKEN`, `OPENBAO_TRANSIT_MOUNT` (default `transit`), `OPENBAO_KV_MOUNT` (default `secret`), `OPENBAO_NAMESPACE` (optional).
   - In `NODE_ENV=production`, `OPENBAO_ADDR` must use `https://` (non-loopback) unless `DEPLOYMENT_ENVIRONMENT=development-cloud` or `development`, and `in_memory` is disallowed in production.
+  - `resolveRuntimeProtectedDeps` wires the configured provider into registration, protected profiles, OAuth JWT issuance, UserInfo, refresh, export, email change, and deletion cleanup (failing closed when a required provider is missing).
+  - `docker-compose.yml` pins `openbao/openbao:2.7.3` with persistent file storage (`docker/openbao/config.hcl`) and least-privilege ACL policy (`docker/openbao/swyra-policy.hcl`).
 - **Migration Strategy:**
   - Existing encrypted envelopes carry `keyRef` (`mem_key_*`, AWS KMS ARN/ID, or `openbao:v1:*`). Re-sealing an existing profile (`sealProtectedField` under the target provider) migrates records cleanly without changing envelope schema (`ProtectedEnvelope`).

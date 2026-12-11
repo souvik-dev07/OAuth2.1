@@ -11,6 +11,7 @@ import { hashToken, resolveOAuthClient, checkPrivateAppTokenAccess } from "../..
 import { resolveUserRoleForClient } from "../discovery/keys";
 import { filterConsumerClaims } from "../../identity/privacy/claim-policy";
 import { AccountKeyAccessError, type AccountKeyProvider } from "../../identity/accounts/account-key-provider";
+import { resolveRuntimeProtectedDeps } from "../../identity/accounts/key-provider-factory";
 import { ProtectedFieldError } from "../../identity/profile/protected-envelope";
 import {
     resolveAuthorizedProtectedUserInfoClaims,
@@ -230,11 +231,12 @@ async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Respon
                             responsePayload.name = userDoc?.name || payload.name || (userDoc?.email ? userDoc.email.split("@")[0] : userId);
                         }
 
-                        if (deps.protectedProfileStore && deps.accountKeyProvider) {
+                        const runtimeProtected = resolveRuntimeProtectedDeps(database, deps);
+                        if (runtimeProtected.protectedProfileStore && runtimeProtected.accountKeyProvider) {
                             try {
                                 responsePayload = await resolveAuthorizedProtectedUserInfoClaims({
-                                    store: deps.protectedProfileStore,
-                                    provider: deps.accountKeyProvider,
+                                    store: runtimeProtected.protectedProfileStore,
+                                    provider: runtimeProtected.accountKeyProvider,
                                     accountId: userId,
                                     migrationMode: deps.migrationMode ?? "compat",
                                     userDoc,
@@ -389,11 +391,12 @@ async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Respon
                 data.role = resolved.role;
                 data.scoped_client_id = resolved.scopedClientId;
                 const opaqueScopes = accDoc?.scopes || accDoc?.scope || "openid";
-                if (deps.protectedProfileStore && deps.accountKeyProvider) {
+                const runtimeProtected = resolveRuntimeProtectedDeps(database, deps);
+                if (runtimeProtected.protectedProfileStore && runtimeProtected.accountKeyProvider) {
                     try {
                         data = await resolveAuthorizedProtectedUserInfoClaims({
-                            store: deps.protectedProfileStore,
-                            provider: deps.accountKeyProvider,
+                            store: runtimeProtected.protectedProfileStore,
+                            provider: runtimeProtected.accountKeyProvider,
                             accountId: userId,
                             migrationMode: deps.migrationMode ?? "compat",
                             userDoc,

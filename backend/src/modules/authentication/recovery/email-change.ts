@@ -9,6 +9,7 @@ import { IdentityContextError, resolveOwnerDashboardContext } from "../../identi
 import { computeEmailLookup, digestToken } from "../registration/registration-crypto";
 import { enqueueTransactionalEmail } from "../../../infrastructure/mail/outbox-enqueue";
 import { AccountKeyAccessError, type AccountKeyProvider } from "../../identity/accounts/account-key-provider";
+import { resolveRuntimeProtectedDeps } from "../../identity/accounts/key-provider-factory";
 import { ProtectedFieldError } from "../../identity/profile/protected-envelope";
 import { writeProtectedProfileFields, type ProtectedProfileCollection } from "../../identity/profile/protected-profile-store";
 
@@ -237,10 +238,11 @@ async function runEmailChangeConfirm(c: Context, deps: EmailChangeRouteDeps) {
         { upsert: true, session }
       );
 
-      if (deps.protectedProfileStore && deps.accountKeyProvider) {
+      const runtimeProtected = resolveRuntimeProtectedDeps(database, deps);
+      if (runtimeProtected.protectedProfileStore && runtimeProtected.accountKeyProvider) {
         await writeProtectedProfileFields({
-          store: deps.protectedProfileStore,
-          provider: deps.accountKeyProvider,
+          store: runtimeProtected.protectedProfileStore,
+          provider: runtimeProtected.accountKeyProvider,
           accountId: owner.userId,
           email: newEmail,
           fallbackName: String(userDoc.name || ""),
