@@ -167,6 +167,10 @@ jobs:
       - name: Start Local Development Redis Container
         run: docker compose -f redis-compose.yml up -d --wait
 
+      - name: Build Lambda Bundle
+        working-directory: backend
+        run: npm run build
+
       - name: Run Automated Security Test Suite
         working-directory: backend
         env:
@@ -260,10 +264,6 @@ jobs:
           TRUSTED_PROXY_CIDRS: "10.0.0.0/8,127.0.0.1/32"
           INTERNAL_GATEWAY_SECRET: "ci_internal_gateway_secret_minimum_32_characters_key"
         run: npm run test:async-mail
-
-      - name: Build Lambda Bundle
-        working-directory: backend
-        run: npm run build
 
       - name: Run Provider Portability Tests (Redis TCP & Mail Adapters)
         working-directory: backend
