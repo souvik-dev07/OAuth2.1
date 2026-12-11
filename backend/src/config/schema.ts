@@ -6,6 +6,7 @@ export const envSchema = z.object({
         'production',
         'test',
     ]),
+    SWYRA_PROCESS_ROLE: z.enum(['all', 'api', 'worker']).default('all'),
 
     PORT: z.coerce.number().default(3000),
 
@@ -55,7 +56,7 @@ export const envSchema = z.object({
     IDENTITY_OTP_VERIFIER_KEY_REF: z.string().optional(),
     IDENTITY_LOOKUP_KEY_REF: z.string().optional(),
     IDENTITY_MAIL_PAYLOAD_KEY_REF: z.string().optional(),
-    IDENTITY_MAIL_TRANSPORT: z.enum(['test_sink', 'ses', 'approved_smtp', 'signed_webhook', 'resend']).default('test_sink'),
+    IDENTITY_MAIL_TRANSPORT: z.string().trim().min(1).regex(/^[a-z0-9_]+$/).default('test_sink'),
     IDENTITY_MAIL_FROM: z.string().optional(),
     IDENTITY_MAIL_WEBHOOK_KEY_REF: z.string().optional(),
     IDENTITY_MAIL_TEST_SINK_URL: z.string().optional(),
@@ -130,7 +131,7 @@ export const envSchema = z.object({
                     path: ['IDENTITY_MAIL_TRANSPORT'],
                 });
             }
-            if (data.IDENTITY_MAIL_TRANSPORT === 'approved_smtp') {
+            if (data.SWYRA_PROCESS_ROLE !== 'api' && data.IDENTITY_MAIL_TRANSPORT === 'approved_smtp') {
                 for (const smtpKey of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'] as const) {
                     if (!data[smtpKey] || data[smtpKey]!.trim().length === 0) {
                         ctx.addIssue({
@@ -148,7 +149,7 @@ export const envSchema = z.object({
                     });
                 }
             }
-            if (data.IDENTITY_MAIL_TRANSPORT === 'resend') {
+            if (data.SWYRA_PROCESS_ROLE !== 'api' && data.IDENTITY_MAIL_TRANSPORT === 'resend') {
                 if (!data.RESEND_API_KEY || data.RESEND_API_KEY.trim().length === 0) {
                     ctx.addIssue({
                         code: z.ZodIssueCode.custom,

@@ -2,12 +2,14 @@ import { config } from "../config";
 import { closeDb } from "../infrastructure/database/mongo";
 import { ensureTtlIndexes } from "../infrastructure/database/indexes";
 import { resetSmtpTransporterForTesting } from "../infrastructure/mail/smtp-transport";
+import { validateRegisteredMailProvider } from "../infrastructure/mail/provider-registry";
 import { startMailWorker } from "../workers/mail";
 
 const pollIntervalMs = Math.max(200, Number(process.env.MAIL_WORKER_POLL_MS) || 1000);
 const batchSize = Math.max(1, Number(process.env.MAIL_WORKER_BATCH_SIZE) || 5);
 
 async function main() {
+  validateRegisteredMailProvider(config.identity.mailTransport);
   console.log(`[MAIL_WORKER] Starting self-hosted mail worker (transport=${config.identity.mailTransport}, pollMs=${pollIntervalMs})`);
   await ensureTtlIndexes();
 

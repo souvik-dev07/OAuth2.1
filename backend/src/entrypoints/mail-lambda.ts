@@ -1,7 +1,10 @@
+import { config } from "../config";
 import { getDb } from "../infrastructure/database/mongo";
 import { processNextMailOutboxJob, runMailOutboxPass } from "../infrastructure/mail/mail-service";
+import { validateRegisteredMailProvider } from "../infrastructure/mail/provider-registry";
 
 export async function handler(event: any) {
+  validateRegisteredMailProvider(config.identity.mailTransport);
   const startedAt = Date.now();
   const maxDurationMs = 20_000;
   const executionDeadlineMs = startedAt + maxDurationMs;

@@ -261,6 +261,10 @@ jobs:
           INTERNAL_GATEWAY_SECRET: "ci_internal_gateway_secret_minimum_32_characters_key"
         run: npm run test:async-mail
 
+      - name: Build Lambda Bundle
+        working-directory: backend
+        run: npm run build
+
       - name: Run Provider Portability Tests (Redis TCP & Mail Adapters)
         working-directory: backend
         env:
@@ -277,10 +281,6 @@ jobs:
       - name: Stop Shared Test MongoDB Service (Docker)
         if: always()
         run: npm run test:mongo:stop
-
-      - name: Build Lambda Bundle
-        working-directory: backend
-        run: npm run build
 
       - name: Build Standalone Node Server Bundle
         working-directory: backend

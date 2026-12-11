@@ -53,3 +53,14 @@ export function getMailProvider(name: string): EmailSender {
   }
   return typeof entry === "function" ? entry() : entry;
 }
+
+export function validateRegisteredMailProvider(name: string): EmailSender {
+  const provider = getMailProvider(name);
+  if (!provider || typeof provider.send !== "function") {
+    const e: any = new Error(`Invalid mail transport provider "${name}": missing send() method`);
+    e.permanent = true;
+    e.category = "mail_provider_invalid";
+    throw e;
+  }
+  return provider;
+}

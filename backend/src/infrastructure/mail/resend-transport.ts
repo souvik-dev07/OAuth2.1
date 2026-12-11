@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import { config } from "../../config";
 import { PROVIDER_TIMEOUT_MS, type EmailMessage, type EmailSender } from "./types";
 
@@ -79,9 +78,28 @@ export const resendSender: EmailSender = {
       throw e;
     }
 
-    const body = (await res.json().catch(() => ({}))) as { id?: string };
+    let body: { id?: unknown } | null = null;
+    try {
+      body = (await res.json()) as { id?: unknown };
+    } catch {
+      const e: any = new Error("Resend API returned malformed JSON response");
+      e.transient = true;
+      e.uncertainDelivery = true;
+      e.category = "resend_malformed_response";
+      throw e;
+    }
+
+    const providerId = typeof body?.id === "string" ? body.id.trim() : "";
+    if (!providerId) {
+      const e: any = new Error("Resend API response missing provider message id");
+      e.transient = true;
+      e.uncertainDelivery = true;
+      e.category = "resend_malformed_response";
+      throw e;
+    }
+
     return {
-      providerMessageId: String(body?.id || `resend-${crypto.randomUUID()}`),
+      providerMessageId: providerId,
     };
   },
 };

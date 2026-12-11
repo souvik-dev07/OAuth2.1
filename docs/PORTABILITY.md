@@ -10,13 +10,14 @@
 
 - **Adapter & Configuration:**
   - `backend/src/infrastructure/redis/types.ts` defines the minimal `RedisEvalAdapter` and `RateLimiterAdapter` interfaces.
-  - `backend/src/infrastructure/redis/tcp-client.ts` implements `TcpRedisClient` (native RESP2 `redis://` and `rediss://` TLS 1.2+ TCP client with ACL/legacy `AUTH`, DB selection, `EVAL`, `SCAN`, `DEL`, and 2s connect/command timeouts) and `TcpSlidingWindowLimiter` (atomic Lua sorted-set sliding window).
-  - `backend/src/infrastructure/redis/redis.ts` selects `"upstash"`, `"tcp"`, or `"disabled"` via `REDIS_PROVIDER` (`auto` | `upstash` | `tcp` | `disabled`, `backend/src/config/schema.ts` & `backend/src/config/index.ts`), preserving `REDIS_KEY_PREFIX` namespace isolation, `origin-lua.ts` scripts, `rateLimiters.*`, and MongoDB fallback on outages.
+  - `backend/src/infrastructure/redis/tcp-client.ts` wraps maintained `ioredis` (`lazyConnect: true`, `connectTimeout: 2000`, `commandTimeout: 2000`, `maxRetriesPerRequest: 1`, `enableOfflineQueue: false`) for `redis://` and `rediss://` (TLS 1.2+ verified, IP SAN safe), ACL/legacy `AUTH`, non-default DB `SELECT`, `EVAL`, `SCAN`, `DEL`, and `TcpSlidingWindowLimiter` (using Redis server-side `TIME` to eliminate client clock skew).
+  - `backend/src/infrastructure/redis/redis.ts` selects `"upstash"`, `"tcp"`, or `"disabled"` via `REDIS_PROVIDER` (`auto` | `upstash` | `tcp` | `disabled`, `backend/src/config/schema.ts` & `backend/src/config/index.ts`), preserving `REDIS_KEY_PREFIX` namespace isolation, `origin-lua.ts` scripts, `rateLimiters.*`, and HTTP-level MongoDB fallback on outages.
   - `docker-compose.yml` provides an optional `valkey` service (`docker compose --profile redis up`) so self hosted deployments run native Valkey/Redis without AWS or Upstash credentials.
-- **Measured Performance (`redis:8.8.3-alpine`, `n = 50`):**
-  - `TcpRedisClient.eval`: `p50: 0.16 ms`, `p95: 0.43 ms` (`TcpSlidingWindowLimiter`: `p50: 0.25 ms`, `p95: 0.88 ms`).
+- **Measured Performance (`ioredis`, `redis:8.8.3-alpine`, `n = 50`):**
+  - `TcpRedisClient.eval`: `p50: 0.13 ms`, `p95: 0.24 ms` (`TcpSlidingWindowLimiter` with server `TIME`: `p50: 0.15 ms`, `p95: 0.41 ms`).
   - Upstash HTTP bridge `eval`: `p50: 1.23 ms`, `p95: 3.62 ms`.
-  - Cold module load (`dist/index.cjs`, `5,333,251` bytes): `apiTcp` `208.1 ms` (`113.1 MB` RSS) vs `apiDisabled` `216.7 ms` (`112.3 MB` RSS).
+  - Bundle & cold module load (`dist/index.cjs`: `5,840,338` bytes, `+507,087` bytes for `ioredis`): `apiTcp` `253.9 ms` (`119.2 MB` RSS) vs `apiDisabled` `277.6 ms` (`118.6 MB` RSS).
+  - Verified against real `redis:8.8.3-alpine` and `valkey/valkey:8-alpine` (`rediss://` TLS, ACL `AUTH`, DB `/2` isolation, 2 concurrent OS processes, and HTTP MongoDB fallback).
 
 ## 2. AWS KMS vs. Self Hosted Key Provider
 

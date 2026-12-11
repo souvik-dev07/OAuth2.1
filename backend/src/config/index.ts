@@ -218,8 +218,8 @@ export const config = {
         get mailWebhookKeyRef(): string {
             return process.env.IDENTITY_MAIL_WEBHOOK_KEY_REF || (parsedEnv as any).IDENTITY_MAIL_WEBHOOK_KEY_REF || `${config.auth.secret}-mail-webhook`;
         },
-        get mailTransport(): 'test_sink' | 'ses' | 'approved_smtp' | 'signed_webhook' | 'resend' {
-            return (process.env.IDENTITY_MAIL_TRANSPORT || (parsedEnv as any).IDENTITY_MAIL_TRANSPORT || 'test_sink') as any;
+        get mailTransport(): string {
+            return (process.env.IDENTITY_MAIL_TRANSPORT || (parsedEnv as any).IDENTITY_MAIL_TRANSPORT || 'test_sink').trim().toLowerCase();
         },
         get resendApiKey(): string | undefined {
             return process.env.RESEND_API_KEY || (parsedEnv as any).RESEND_API_KEY || undefined;

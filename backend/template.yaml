@@ -212,6 +212,7 @@ Resources:
       Environment:
         Variables:
           NODE_ENV: production
+          SWYRA_PROCESS_ROLE: api
           MONGO_URI: !Ref MongoUri
           BETTER_AUTH_SECRET: !Ref BetterAuthSecret
           BETTER_AUTH_URL: !Ref BetterAuthUrl
@@ -237,12 +238,6 @@ Resources:
           IDENTITY_MAIL_PAYLOAD_KEY_REF: !Ref IdentityMailPayloadKeyRef
           IDENTITY_MAIL_FROM: !Ref IdentityMailFrom
           IDENTITY_MAIL_TRANSPORT: !Ref IdentityMailTransport
-          SMTP_HOST: !Ref SmtpHost
-          SMTP_PORT: !Ref SmtpPort
-          SMTP_SECURE: !Ref SmtpSecure
-          SMTP_USER: !Ref SmtpUser
-          SMTP_PASS: !Ref SmtpPass
-          RESEND_API_KEY: !Ref ResendApiKey
           PASSWORD_SCREENING_OUTAGE_POLICY: !Ref PasswordScreeningOutagePolicy
           MAIL_QUEUE_URL: !If [UseAsyncMailWorker, !Ref MailQueue, ""]
       Policies:
@@ -282,6 +277,7 @@ Resources:
       Environment:
         Variables:
           NODE_ENV: production
+          SWYRA_PROCESS_ROLE: worker
           MONGO_URI: !Ref MongoUri
           BETTER_AUTH_SECRET: !Ref BetterAuthSecret
           BETTER_AUTH_URL: !Ref BetterAuthUrl
