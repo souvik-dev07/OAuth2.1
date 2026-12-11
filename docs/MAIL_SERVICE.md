@@ -1,14 +1,17 @@
 # V2 email verification and delivery service
 
-**Status:** Implemented & locally qualified (`approved_smtp` via Nodemailer, `signed_webhook`, `test_sink`, durable encrypted MongoDB outbox). Updated 2026-12-11.  
-Live AWS `swyra-auth-v2-dev` inbox delivery remains blocked until `SMTP_HOST` and `SMTP_USER` are populated in `.env` and an authorized test inbox is confirmed.
+**Status:** Implemented & locally qualified (`approved_smtp` via Nodemailer in independent worker, `signed_webhook`, `test_sink`, durable encrypted MongoDB outbox, optional AWS SQS + EventBridge reconciliation). Updated 2026-12-11.  
+See [0009-async-mail-architecture.md](specs/0009-async-mail-architecture.md) and [PORTABILITY.md](PORTABILITY.md) for architecture and portability details.
 
-## 1. Implementation Modules (`backend/src/infrastructure/mail/`)
+## 1. Implementation Modules (`backend/src/infrastructure/mail/` & `entrypoints/`)
 
 - `types.ts`: Shared `EmailMessage`, `EmailSender`, and `PROVIDER_TIMEOUT_MS` (`5000 ms`).
-- `smtp-transport.ts`: Native Nodemailer `approved_smtp` adapter using lazy transporter creation (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`), implicit TLS on `465`, mandatory STARTTLS on `587`, strict `rejectUnauthorized: true` (`TLSv1.2+`), port `25` rejection, bounded timeouts, socket teardown on timeout (`uncertainDelivery: true`), and permanent (`535`/`5xx`) vs transient (`4xx`/network) classification.
+- `outbox-enqueue.ts` & `sqs-notifier.ts`: API side outbox writer (`enqueueTransactionalEmail`, `dispatchQueuedMailAfterCommit`) and pure `node:crypto` SigV4 SQS wake up notifier (`MAIL_QUEUE_URL` optional). Keeps `nodemailer` and `@aws-sdk/client-sqs` completely out of the API bundle (`dist/index.cjs` `5.1mb`).
+- `smtp-transport.ts`: Native Nodemailer `approved_smtp` adapter using OS `dns.promises.lookup(..., { family: 4 })` with TLS `servername` SNI (fixing `EDNS` timeouts), implicit TLS on `465`, mandatory `requireTLS: true` on non-`465` ports, strict `rejectUnauthorized: true` (`TLSv1.2+`), port `25` rejection, bounded timeouts, socket teardown on timeout (`uncertainDelivery: true`), and permanent (`535`/`5xx`) vs transient (`4xx`/network) classification.
 - `webhook-transport.ts`: HMAC-SHA256 `signed_webhook` / `ses` HTTP adapter.
-- `mail-service.ts`: Durable `mail_outbox` worker (`processNextMailOutboxJob`, `runMailOutboxPass`) awaited inline in `registration.ts` so AWS Lambda does not freeze mid-send, plus unified `sendTransactionalEmail` for Better Auth password reset (`auth.ts`), contact email change (`email-change.ts`), and legacy verification fallback (`auth-verification-email.ts`).
+- `mail-service.ts`: Durable `mail_outbox` worker (`processNextMailOutboxJob`, `runMailOutboxPass` with `20_000 ms` invocation budget) shared by both workers.
+- `entrypoints/mail-worker.ts` & `workers/mail.ts`: Independent self hosted Node.js mail worker (`dist/mail-worker.cjs`, `2.5mb`, zero AWS credentials required).
+- `entrypoints/mail-lambda.ts`: Optional AWS SQS + DLQ + EventBridge `rate(1 minute)` reconciliation Lambda (`dist/mail-lambda/index.cjs`, `2.5mb`).
 
 ## 1. Boundary and deployment choice
 

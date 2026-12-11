@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "generated_at": "2026-10-02T00:00:00Z",
   "master_command": "npm run test:all-security",
-  "total_blocking_suites": 29,
+  "total_blocking_suites": 30,
   "suites": [
     {
       "name": "test-client-mode-transition",
@@ -290,6 +290,14 @@
       "file": "tests/security/p2-smtp-transport-qualification.test.ts",
       "command": "npm run test:smtp-transport",
       "purpose": "Verifies native Nodemailer TLS SMTP delivery, 451 transient retry, 535 auth and 550 permanent rejections, bounded timeouts, and unified transactional email.",
+      "blocking": true,
+      "classification": "security_gate"
+    },
+    {
+      "name": "p2-async-mail-architecture",
+      "file": "tests/security/p2-async-mail-architecture.test.ts",
+      "command": "npm run test:async-mail",
+      "purpose": "Verifies cloud-independent async mail workers, concurrent lease fencing, crashed-worker lease recovery, SQS batchItemFailures, and invocation time budgets.",
       "blocking": true,
       "classification": "security_gate"
     }

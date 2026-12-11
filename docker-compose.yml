@@ -18,6 +18,21 @@ services:
       retries: 3
 
   # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  # Self-Hosted Independent Mail Worker (MongoDB Outbox -> SMTP)
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  mail-worker:
+    build: ./backend
+    command: ["node", "dist/mail-worker.cjs"]
+    env_file: ./backend/.env
+    environment:
+      - NODE_ENV=production
+      - MAIL_WORKER_POLL_MS=1000
+      - MAIL_WORKER_BATCH_SIZE=5
+    restart: unless-stopped
+    depends_on:
+      - api
+
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   # React Frontend — Auth UI
   # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   frontend:

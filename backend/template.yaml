@@ -109,11 +109,16 @@ Parameters:
   PasswordScreeningOutagePolicy:
     Type: String
     Default: "fail_open_audited"
+  EnableAsyncMailWorker:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
 
 Conditions:
   HasCustomFunctionName: !Not [!Equals [!Ref FunctionNameParam, ""]]
   UseHttpApi: !Equals [!Ref EnableHttpApi, "true"]
   NotUseHttpApi: !Not [!Equals [!Ref EnableHttpApi, "true"]]
+  UseAsyncMailWorker: !Equals [!Ref EnableAsyncMailWorker, "true"]
 
 Globals:
   Function:
@@ -225,8 +230,74 @@ Resources:
           SMTP_USER: !Ref SmtpUser
           SMTP_PASS: !Ref SmtpPass
           PASSWORD_SCREENING_OUTAGE_POLICY: !Ref PasswordScreeningOutagePolicy
+          MAIL_QUEUE_URL: !If [UseAsyncMailWorker, !Ref MailQueue, ""]
+      Policies:
+        - !If
+          - UseAsyncMailWorker
+          - Statement:
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt MailQueue.Arn
+          - !Ref "AWS::NoValue"
       FunctionUrlConfig:
         AuthType: !If [UseHttpApi, AWS_IAM, NONE]
+
+  MailDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Condition: UseAsyncMailWorker
+    Properties:
+      MessageRetentionPeriod: 1209600
+
+  MailQueue:
+    Type: AWS::SQS::Queue
+    Condition: UseAsyncMailWorker
+    Properties:
+      VisibilityTimeout: 60
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt MailDeadLetterQueue.Arn
+        maxReceiveCount: 5
+
+  MailWorkerFunction:
+    Type: AWS::Serverless::Function
+    Condition: UseAsyncMailWorker
+    Properties:
+      Handler: index.handler
+      CodeUri: dist/mail-lambda/
+      MemorySize: 256
+      Timeout: 30
+      Environment:
+        Variables:
+          NODE_ENV: production
+          MONGO_URI: !Ref MongoUri
+          BETTER_AUTH_SECRET: !Ref BetterAuthSecret
+          BETTER_AUTH_URL: !Ref BetterAuthUrl
+          GOOGLE_CLIENT_ID: !Ref GoogleClientId
+          GOOGLE_CLIENT_SECRET: !Ref GoogleClientSecret
+          FRONTEND_URL: !Ref FrontendUrl
+          INTERNAL_GATEWAY_SECRET: !Ref InternalGatewaySecret
+          IDENTITY_REGISTRATION_MODE: !Ref IdentityRegistrationMode
+          IDENTITY_OTP_VERIFIER_KEY_REF: !Ref IdentityOtpVerifierKeyRef
+          IDENTITY_LOOKUP_KEY_REF: !Ref IdentityLookupKeyRef
+          IDENTITY_MAIL_PAYLOAD_KEY_REF: !Ref IdentityMailPayloadKeyRef
+          IDENTITY_MAIL_FROM: !Ref IdentityMailFrom
+          IDENTITY_MAIL_TRANSPORT: !Ref IdentityMailTransport
+          SMTP_HOST: !Ref SmtpHost
+          SMTP_PORT: !Ref SmtpPort
+          SMTP_SECURE: !Ref SmtpSecure
+          SMTP_USER: !Ref SmtpUser
+          SMTP_PASS: !Ref SmtpPass
+      Events:
+        MailQueueTrigger:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt MailQueue.Arn
+            BatchSize: 5
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+        MailOutboxReconcile:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
 
 Outputs:
   ApiUrl:

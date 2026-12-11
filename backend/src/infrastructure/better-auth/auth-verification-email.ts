@@ -1,5 +1,5 @@
 import { config } from "../../config";
-import { sendTransactionalEmail } from "../mail/mail-service";
+import { enqueueTransactionalEmail } from "../mail/outbox-enqueue";
 
 export interface SendVerificationEmailParams {
   user: any;
@@ -13,7 +13,7 @@ export async function sendVerificationEmailHandler({ user, url, token }: SendVer
     if (config.identity.mailTransport !== "test_sink") {
       const safeUrl = new URL(url).toString();
       const escapedUrl = safeUrl.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-      await sendTransactionalEmail({
+      await enqueueTransactionalEmail({
         to: user.email,
         subject: "Verify your SWYRA Auth email address",
         text: `Verify your email address using this link: ${safeUrl}`,

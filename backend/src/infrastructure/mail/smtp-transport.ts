@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import dns from "node:dns";
+import net from "node:net";
 import nodemailer, { type Transporter } from "nodemailer";
 import { config } from "../../config";
 import { PROVIDER_TIMEOUT_MS, type EmailMessage, type EmailSender } from "./types";
@@ -51,7 +53,7 @@ function classifySmtpError(err: any): never {
   throw out;
 }
 
-function getOrCreateTransporter(timeoutMs: number): { transporter: Transporter; key: string } {
+async function getOrCreateTransporter(timeoutMs: number): Promise<{ transporter: Transporter; key: string }> {
   const { host, port, secure, user, pass } = config.identity.smtp;
   if (!host || !user || !pass || !config.identity.mailFrom) {
     const e: any = new Error("SMTP transport configuration incomplete");
@@ -66,28 +68,39 @@ function getOrCreateTransporter(timeoutMs: number): { transporter: Transporter; 
     throw e;
   }
 
-  const key = `${host}|${port}|${secure}|${user}|${timeoutMs}|${Boolean(testTlsCaOverride)}`;
+  // Use OS dns.lookup (IPv4) instead of Nodemailer's internal dns.resolve to avoid 5s EDNS timeouts
+  let connectHost = host;
+  if (!net.isIP(host)) {
+    try {
+      const resolved = await dns.promises.lookup(host, { family: 4 });
+      if (resolved?.address) connectHost = resolved.address;
+    } catch {
+      connectHost = host;
+    }
+  }
+
+  const key = `${host}|${connectHost}|${port}|${secure}|${user}|${timeoutMs}|${Boolean(testTlsCaOverride)}`;
   if (cachedTransporter && cachedTransporterKey === key) {
     return { transporter: cachedTransporter, key };
   }
 
   resetSmtpTransporterForTesting();
-  const isPort587 = port === 587;
   const isPort465 = port === 465;
+  const useImplicitTls = isPort465 || secure;
 
   const transporter = nodemailer.createTransport({
-    host,
+    host: connectHost,
     port,
-    secure: isPort465 ? true : isPort587 ? false : secure,
-    requireTLS: isPort587 ? true : undefined,
+    secure: useImplicitTls,
+    requireTLS: !useImplicitTls ? true : undefined,
     auth: { user, pass },
-    dnsTimeout: timeoutMs,
     connectionTimeout: timeoutMs,
     greetingTimeout: timeoutMs,
     socketTimeout: timeoutMs,
     tls: {
       rejectUnauthorized: true,
       minVersion: "TLSv1.2",
+      ...(!net.isIP(host) ? { servername: host } : {}),
       ...(testTlsCaOverride ? { ca: testTlsCaOverride } : {}),
     },
   });
@@ -108,7 +121,7 @@ export const smtpSender: EmailSender = {
     }
 
     const timeoutMs = Math.max(250, Math.min(PROVIDER_TIMEOUT_MS, remaining));
-    const { transporter } = getOrCreateTransporter(timeoutMs);
+    const { transporter } = await getOrCreateTransporter(timeoutMs);
 
     let timer: ReturnType<typeof setTimeout> | null = null;
     try {

@@ -30,9 +30,11 @@
   - 6-digit `crypto.randomInt` OTP stored only as keyed HMAC-SHA256 `otpVerifier` (`IDENTITY_OTP_VERIFIER_KEY_REF`), AES-256-GCM encrypted contact email and outbox payload (`IDENTITY_MAIL_PAYLOAD_KEY_REF`), HMAC-SHA256 lookup (`IDENTITY_LOOKUP_KEY_REF`), atomic single-use `findOneAndUpdate` consumption, resend invalidation, attempt limits, distributed budgets, and legacy `/api/auth/sign-up/email` + engine bypass closure (`403 ERR_VERIFIED_REGISTRATION_REQUIRED`).
 - **Transactional Account Bootstrap (`backend/src/modules/authentication/registration/registration-complete.ts`, `registration-tx-engine.ts`):**
   - Atomically commits `user`, `account`, `identity_lookup`, `identity_profiles`, and consumes `registration_intents` inside MongoDB `withTransaction`. Newly verified users establish ordinary sessions and `"observed"` devices (never auto-promoted to `"trusted"`).
-- **Mail Transport Qualification (`backend/src/infrastructure/mail/smtp-transport.ts`, `webhook-transport.ts`, `mail-service.ts`, `registration.ts`, `auth.ts`, `email-change.ts`):**
-  - Integrated native Nodemailer `approved_smtp` (`nodemailer` + `@types/nodemailer`, Lambda `dist/index.cjs` `5.5mb` vs `5.1mb` baseline) with lazy transporter creation, `465` implicit TLS / `587` STARTTLS, strict `rejectUnauthorized: true`, port `25` rejection, bounded timeouts with socket teardown (`uncertainDelivery: true`), awaited inline `runMailOutboxPass(5)` for Lambda durability, and unified `sendTransactionalEmail` across password reset (`auth.ts`), email change (`email-change.ts`), and verification emails (`auth-verification-email.ts`).
-  - Verified locally against a controlled TLS SMTP server (`p2-smtp-transport-qualification.test.ts`): `451` retry, `535` auth fail, `550` permanent fail, connection timeout socket closure, and `envSchema` validation without `IDENTITY_MAIL_PROVIDER_URL`.
+- **Mail Transport & Cloud Independent Async Architecture (`backend/src/infrastructure/mail/outbox-enqueue.ts`, `sqs-notifier.ts`, `smtp-transport.ts`, `mail-service.ts`, `entrypoints/mail-worker.ts`, `entrypoints/mail-lambda.ts`):**
+  - Removed all SMTP and webhook execution from HTTP request paths (`registration.ts`, `auth.ts`, `email-change.ts`, `auth-verification-email.ts`) and isolated `nodemailer` out of the API bundle (`dist/index.cjs` **`5.1mb`**, `NODEMAILER_IN_API_BUNDLE: false`; `dist/mail-worker.cjs` **`2.5mb`**; `dist/mail-lambda/index.cjs` **`2.5mb`**).
+  - Resolved Nodemailer `EDNS` 5s timeout in `smtp-transport.ts` via OS `dns.promises.lookup(..., { family: 4 })` + TLS `servername` SNI (`smtp.gmail.com:465` TLS + `AUTH` verified in **`1,340.6 ms`** after lookup) and enforced `requireTLS: true` on all non-`465` ports.
+  - Added self hosted Docker Compose `mail-worker` profile (`docker-compose.yml`, `backend/Dockerfile` Node 24) and optional AWS SQS + DLQ + EventBridge `rate(1 minute)` reconciliation in `backend/template.yaml` (`EnableAsyncMailWorker`).
+  - Verified locally in `p2-async-mail-architecture.test.ts` and `p2-smtp-transport-qualification.test.ts`: zero inline SMTP on HTTP `202`, concurrent workers (`w1`/`w2`) with zero duplicates, crashed worker lease recovery, SQS `batchItemFailures` on `451`, `20_000 ms` invocation budget, and zero AWS credentials required in self hosted mode.
 - **Frontend (`frontend/src/features/registration/CompleteRegistration.tsx`):**
   - Added explicit handling for `ERR_COMPROMISED_PASSWORD` and `ERR_PASSWORD_SCREENING_UNAVAILABLE`, and directed newly verified users to `/account` for optional Passkey/TOTP enrollment (`Set up passkey & open account`) or `/auth`.
 
@@ -42,14 +44,14 @@
 
 | Check | Command | Result |
 |---|---|---|
-| Backend typecheck & Lambda build | `cd backend && npm run typecheck && npm run build` | **PASS** (`dist/index.cjs` `5.5mb`) |
+| Backend typecheck & bundles | `cd backend && npm run typecheck && npm run build && npm run build:mail-worker && npm run build:mail-lambda` | **PASS** (`dist/index.cjs` `5.1mb`, `mail-worker.cjs` `2.5mb`, `mail-lambda/index.cjs` `2.5mb`, `0` nodemailer in API bundle) |
 | Frontend typecheck, lint & UI build | `cd frontend && npx tsc -b && npm run lint && npm run build:ui` | **PASS** (`0` errors) |
-| Docs, integration & SAM checks | `cd backend && npm run security:docs-check && npm run security:integration-check && sam validate --lint` | **PASS** (`0` errors, 29 blocking manifest suites) |
+| Docs, integration & SAM checks | `cd backend && npm run security:docs-check && npm run security:integration-check && sam validate --lint` | **PASS** (`0` errors, 30 blocking manifest suites) |
 | Unit tests | `cd backend && npm run test:unit` | **PASS** (`17 / 17` suites) |
-| Native Nodemailer SMTP suite | `cd backend && npm run test:smtp-transport` | **PASS** (`2 / 2` tests: TLS SMTP, 451 retry, 535/550/timeout, schema) |
+| Async mail & Nodemailer SMTP suites | `cd backend && npm run test:async-mail && npm run test:smtp-transport` | **PASS** (`1/1` async mail + `2/2` TLS SMTP) |
 | Verified registration qualification | `cd backend && npm run test:verified-registration` | **PASS** (`signed_webhook` HMAC + retry, concurrent verify `200`/`409`, `503` outage, `0` auto-trusted devices) |
 | Device security suite | `cd backend && npm run test:device-security` | **PASS** (`10 / 10` tests) |
-| Full blocking security harness | `cd backend && npm run test:all-security:local` | **PASS** (`69 / 69` suites, `0` failed) |
+| Full blocking security harness | `cd backend && npm run test:all-security:local` | **PASS** (`70 / 70` suites, `0` failed) |
 | Browser E2E (P2a, P2b, WebAuthn, Consumers) | `p2a-registration-browser`, `p2b-complete-browser`, `test:device-browser-e2e`, `test:browser-e2e` | **PASS** (all suites green) |
 
 **Local Execution Latency (`n=10`, deterministic `test_sink`):**
@@ -61,5 +63,5 @@
 
 ## 4. Remaining Cloud Blockers (`NOT VERIFIED`)
 
-- **Live AWS `swyra-auth-v2-dev` Verified Registration & Real Inbox OTP Delivery:** **BLOCKED** because `SMTP_HOST` and `SMTP_USER` are currently empty in `backend/.env` (preventing live SMTP connectivity verification and cloud dev deployment with `IDENTITY_REGISTRATION_MODE=verified`), and an authorized test inbox has not yet been confirmed for real receipt verification.
+- **Live AWS `swyra-auth-v2-dev` Verified Registration & Real Inbox OTP Delivery:** **BLOCKED** pending population of `IDENTITY_OTP_VERIFIER_KEY_REF`, `IDENTITY_LOOKUP_KEY_REF`, and `IDENTITY_MAIL_PAYLOAD_KEY_REF` in `backend/.env` and owner confirmation of an authorized test inbox for real receipt verification (`smtp.gmail.com:465` TLS + auth verified locally in `1,340.6 ms`).
 - **`ML-KEM` (`X25519MLKEM768`) TLS Transport:** Remains **NOT VERIFIED** (separate subsequent phase).

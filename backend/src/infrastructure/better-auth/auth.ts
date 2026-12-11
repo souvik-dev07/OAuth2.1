@@ -15,7 +15,7 @@ import {
 } from "./auth-roles";
 import { resolveTrustedOrigins } from "./auth-trusted-origins";
 import { sendVerificationEmailHandler } from "./auth-verification-email";
-import { sendTransactionalEmail } from "../mail/mail-service";
+import { enqueueTransactionalEmail } from "../mail/outbox-enqueue";
 import { ObjectId } from "mongodb";
 
 export { isSuperAdminUser };
@@ -56,7 +56,7 @@ export const authProvider = betterAuth({
                 throw new Error("Password reset URL origin or protocol rejected");
             }
             const escapedUrl = safeUrl.toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-            await sendTransactionalEmail({
+            await enqueueTransactionalEmail({
                 to: user.email,
                 subject: "Reset your SWYRA Auth password",
                 text: `Reset your SWYRA Auth password using this single-use link: ${safeUrl.toString()}\nIf you did not request a password reset, you can ignore this message.`,

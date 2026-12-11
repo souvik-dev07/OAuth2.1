@@ -1,90 +1,38 @@
 import crypto from "node:crypto";
 import { getDb } from "../database/mongo";
 import { config } from "../../config";
-import { isLoopbackHost } from "../../security/validation/security";
-import { decryptMailPayload, type OutboxMailPlaintext } from "../../modules/authentication/registration/registration-crypto";
+import { decryptMailPayload } from "../../modules/authentication/registration/registration-crypto";
 import { isGlobalMailBudgetAvailable } from "../../modules/authentication/registration/registration-budgets";
 import { PROVIDER_TIMEOUT_MS, type EmailMessage, type EmailSender } from "./types";
 import { smtpSender } from "./smtp-transport";
 import { webhookSender } from "./webhook-transport";
+import {
+  clearTestMailSink,
+  deliverToTestSink,
+  getTestMailSinkMessages,
+  isMailWorkerAutoDispatchEnabled,
+  recordEmailChangeMailForTesting,
+  recordPasswordResetMailForTesting,
+  renderOutboxEmail,
+  setMailWorkerAutoDispatchForTesting,
+} from "./mail-test-sink";
 
 export type { EmailMessage, EmailSender };
+export {
+  clearTestMailSink,
+  getTestMailSinkMessages,
+  isMailWorkerAutoDispatchEnabled,
+  recordEmailChangeMailForTesting,
+  recordPasswordResetMailForTesting,
+  setMailWorkerAutoDispatchForTesting,
+};
+
 const MAX_DELIVERY_ATTEMPTS = 3;
 const LEASE_DURATION_MS = 30_000;
-
-const testSinkMessages: Array<EmailMessage & { idempotencyKey: string; providerMessageId: string; receivedAt: string }> = [];
 let transportOverride: EmailSender | null = null;
-let autoDispatchEnabled = true;
 
-export function getTestMailSinkMessages() {
-  return [...testSinkMessages];
-}
-export function clearTestMailSink(): void {
-  testSinkMessages.length = 0;
-}
 export function setTestMailTransportOverride(sender: EmailSender | null): void {
   transportOverride = sender;
-}
-export function setMailWorkerAutoDispatchForTesting(enabled: boolean): void {
-  autoDispatchEnabled = enabled;
-}
-export function isMailWorkerAutoDispatchEnabled(): boolean {
-  return autoDispatchEnabled;
-}
-
-export function recordPasswordResetMailForTesting(email: string, url: string, token: string): void {
-  if (config.env === "production") return;
-  testSinkMessages.push({
-    to: email,
-    from: "noreply@swyra.local",
-    subject: "Reset your SWYRA Auth password",
-    text: `Reset URL: ${url} (token: ${token})`,
-    html: `<a href="${url}">Reset password</a>`,
-    purpose: "password_reset",
-    templateVersion: "v1",
-    idempotencyKey: crypto.randomUUID(),
-    providerMessageId: `local_sink_${crypto.randomUUID()}`,
-    receivedAt: new Date().toISOString(),
-  });
-}
-
-export function recordEmailChangeMailForTesting(
-  to: string,
-  purpose: "email_change_verify" | "email_change_notice",
-  text: string,
-): void {
-  if (config.env === "production") return;
-  testSinkMessages.push({
-    to,
-    from: "noreply@swyra.local",
-    subject: purpose === "email_change_verify" ? "Confirm your new email address" : "Your SWYRA Auth email was changed",
-    text,
-    html: `<p>${text}</p>`,
-    purpose,
-    templateVersion: "v1",
-    idempotencyKey: crypto.randomUUID(),
-    providerMessageId: `local_sink_${crypto.randomUUID()}`,
-    receivedAt: new Date().toISOString(),
-  });
-}
-
-function escapeHtml(raw: string): string {
-  return raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-
-function renderRegistrationEmail(payload: OutboxMailPlaintext): EmailMessage {
-  const codeSafe = escapeHtml(payload.code);
-  const ctxSafe = escapeHtml(payload.requestContext || "Account registration");
-  const expiresMin = Math.max(1, payload.expiresMinutes);
-  return {
-    to: payload.email,
-    from: config.identity.mailFrom,
-    subject: "SWYRA Auth verification code",
-    text: `Your verification code is ${payload.code}. It expires in ${expiresMin} minutes.\nContext: ${payload.requestContext || "Account registration"}\nIf you did not request this code, you can ignore this message.`,
-    html: `<p>Your verification code is <strong>${codeSafe}</strong>. It expires in ${expiresMin} minutes.</p><p>Context: ${ctxSafe}</p><p>If you did not request this code, you can ignore this message.</p>`,
-    purpose: payload.purpose,
-    templateVersion: payload.templateVersion,
-  };
 }
 
 const defaultSender: EmailSender = {
@@ -100,43 +48,11 @@ const defaultSender: EmailSender = {
     const transport = config.identity.mailTransport;
 
     if (transport === "test_sink") {
-      if (config.env === "production") {
-        const e: any = new Error("test_sink is forbidden in production");
-        e.permanent = true;
-        e.category = "invalid_transport";
-        throw e;
-      }
-      const sinkUrl = config.identity.mailTestSinkUrl;
-      if (sinkUrl) {
-        const u = new URL(sinkUrl);
-        if (!isLoopbackHost(u.hostname)) {
-          const e: any = new Error("Loopback host required for test sink URL");
-          e.permanent = true;
-          throw e;
-        }
-        const res = await fetch(sinkUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-          body: JSON.stringify({ to: message.to, subject: message.subject, text: message.text }),
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-        if (!res.ok) {
-          const e: any = new Error(`Test sink returned HTTP ${res.status}`);
-          e.transient = res.status >= 500 || res.status === 429;
-          throw e;
-        }
-        const data = await res.json().catch(() => ({}));
-        return { providerMessageId: String((data as any).messageId || `sink-${crypto.randomUUID()}`) };
-      }
-      const providerMessageId = `sink-${crypto.randomUUID()}`;
-      testSinkMessages.push({ ...message, idempotencyKey, providerMessageId, receivedAt: new Date().toISOString() });
-      return { providerMessageId };
+      return deliverToTestSink(message, idempotencyKey, timeoutMs);
     }
-
     if (transport === "approved_smtp") {
       return smtpSender.send(message, idempotencyKey, deadlineMs);
     }
-
     return webhookSender.send(message, idempotencyKey, deadlineMs);
   },
 };
@@ -166,19 +82,27 @@ async function discardJob(col: any, jobId: string, leaseOwner: string, fence: nu
  * Claims and processes a single due outbox job using monotonic lease fencing,
  * inline deadline checks, suppression checks, and bounded retries.
  */
-export async function processNextMailOutboxJob(databaseArg?: any): Promise<boolean> {
+export async function processNextMailOutboxJob(
+  databaseArg?: any,
+  opts?: { jobId?: string }
+): Promise<boolean> {
   const database = databaseArg || await getDb();
   const outboxCol = database.collection("mail_outbox");
   const now = new Date();
   const leaseOwner = crypto.randomUUID();
 
+  const dueFilter: Record<string, any> = {
+    $or: [
+      { status: "queued", nextAttemptAt: { $lte: now } },
+      { status: "sending", leaseExpiry: { $lt: now } },
+    ],
+  };
+  if (opts?.jobId) {
+    dueFilter.jobId = opts.jobId;
+  }
+
   const claimed = await outboxCol.findOneAndUpdate(
-    {
-      $or: [
-        { status: "queued", nextAttemptAt: { $lte: now } },
-        { status: "sending", leaseExpiry: { $lt: now } },
-      ],
-    },
+    dueFilter,
     {
       $set: { status: "sending", leaseOwner, leaseExpiry: new Date(now.getTime() + LEASE_DURATION_MS), updatedAt: now },
       $inc: { fence: 1 },
@@ -195,13 +119,14 @@ export async function processNextMailOutboxJob(databaseArg?: any): Promise<boole
     return true;
   }
 
+  const isRegistration = job.purpose === "registration" && Boolean(job.intentId);
   const [intent, suppression, globalOk] = await Promise.all([
-    database.collection("registration_intents").findOne({ intentId: job.intentId }),
+    isRegistration ? database.collection("registration_intents").findOne({ intentId: job.intentId }) : Promise.resolve(null),
     database.collection("mail_suppressions").findOne({ emailLookup: job.emailLookup, active: true }),
     isGlobalMailBudgetAvailable(database),
   ]);
 
-  if (!intent || intent.status !== "pending" || intent.generation !== job.generation || new Date(intent.otpExpiresAt).getTime() <= Date.now()) {
+  if (isRegistration && (!intent || intent.status !== "pending" || intent.generation !== job.generation || new Date(intent.otpExpiresAt).getTime() <= Date.now())) {
     await discardJob(outboxCol, job.jobId, leaseOwner, fence, "superseded_or_expired_intent");
     return true;
   }
@@ -219,7 +144,7 @@ export async function processNextMailOutboxJob(databaseArg?: any): Promise<boole
   }
 
   const plaintext = decryptMailPayload(job.encryptedPayload, { jobId: job.jobId, generation: job.generation, purpose: job.purpose });
-  const message = renderRegistrationEmail(plaintext);
+  const message = renderOutboxEmail(plaintext);
   const sender = transportOverride || defaultSender;
   const attemptsDone = (job.attemptCount ?? 0) + 1;
 
@@ -271,11 +196,19 @@ export async function processNextMailOutboxJob(databaseArg?: any): Promise<boole
   return true;
 }
 
-export async function runMailOutboxPass(maxJobs = 10): Promise<number> {
+export async function runMailOutboxPass(
+  maxJobs = 10,
+  opts?: { maxDurationMs?: number; jobId?: string }
+): Promise<number> {
   const database = await getDb();
+  const startedAt = Date.now();
+  const maxDurationMs = opts?.maxDurationMs ?? 20_000;
   let count = 0;
   for (let i = 0; i < maxJobs; i++) {
-    const processed = await processNextMailOutboxJob(database);
+    if (i > 0 && Date.now() - startedAt >= maxDurationMs) {
+      break;
+    }
+    const processed = await processNextMailOutboxJob(database, opts?.jobId && i === 0 ? { jobId: opts.jobId } : undefined);
     if (!processed) break;
     count++;
   }

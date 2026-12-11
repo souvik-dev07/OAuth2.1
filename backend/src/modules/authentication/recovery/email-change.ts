@@ -7,7 +7,7 @@ import { authProvider } from "../../../infrastructure/better-auth/auth";
 import { getBrowserSessionCookieName } from "../../identity/sessions/browser-session-registry";
 import { IdentityContextError, resolveOwnerDashboardContext } from "../../identity/contexts/owner-contexts";
 import { computeEmailLookup, digestToken } from "../registration/registration-crypto";
-import { sendTransactionalEmail } from "../../../infrastructure/mail/mail-service";
+import { enqueueTransactionalEmail } from "../../../infrastructure/mail/outbox-enqueue";
 import { AccountKeyAccessError, type AccountKeyProvider } from "../../identity/accounts/account-key-provider";
 import { ProtectedFieldError } from "../../identity/profile/protected-envelope";
 import { writeProtectedProfileFields, type ProtectedProfileCollection } from "../../identity/profile/protected-profile-store";
@@ -148,7 +148,7 @@ async function runEmailChangeRequest(c: Context, deps: EmailChangeRouteDeps) {
     consumedAt: null,
   });
 
-  await sendTransactionalEmail({
+  await enqueueTransactionalEmail({
     to: newEmail,
     subject: "Confirm your new SWYRA Auth email address",
     text: `Confirm your email change using this single-use verification token: ${rawToken}`,
@@ -294,7 +294,7 @@ async function runEmailChangeConfirm(c: Context, deps: EmailChangeRouteDeps) {
   }
 
   if (oldEmail) {
-    await sendTransactionalEmail({
+    await enqueueTransactionalEmail({
       to: oldEmail,
       subject: "Your SWYRA Auth email was changed",
       text: `Your SWYRA Auth account email address was changed to ${newEmail}. If you did not authorize this change, contact support immediately.`,

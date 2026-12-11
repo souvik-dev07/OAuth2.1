@@ -5,6 +5,10 @@
   "scripts": {
     "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && esbuild --bundle --outfile=./dist/index.cjs --platform=node --target=node24 --format=cjs ./src/entrypoints/lambda.ts",
     "build:node": "esbuild --bundle --outfile=./dist/index.cjs --platform=node --target=node24 --format=cjs ./src/entrypoints/node-server.ts",
+    "build:mail-worker": "esbuild --bundle --outfile=./dist/mail-worker.cjs --platform=node --target=node24 --format=cjs ./src/entrypoints/mail-worker.ts",
+    "build:mail-lambda": "esbuild --bundle --outfile=./dist/mail-lambda/index.cjs --platform=node --target=node24 --format=cjs ./src/entrypoints/mail-lambda.ts",
+    "start:mail-worker": "node dist/mail-worker.cjs",
+    "dev:mail-worker": "tsx watch --env-file=.env src/entrypoints/mail-worker.ts",
     "typecheck": "tsc --project tsconfig.json --noEmit",
     "start": "node dist/index.cjs",
     "build:vercel": "esbuild --bundle --outfile=./dist/index.cjs --platform=node --target=node24 --format=cjs ./src/entrypoints/vercel.ts",
@@ -32,6 +36,7 @@
     "test:device-security": "node --import tsx tests/security/v2-device-security.test.ts",
     "test:verified-registration": "node --import tsx tests/security/p2-verified-registration-qualification.test.ts",
     "test:smtp-transport": "node --import tsx tests/security/p2-smtp-transport-qualification.test.ts",
+    "test:async-mail": "node --import tsx tests/security/p2-async-mail-architecture.test.ts",
     "test:client-policy-classification": "tsx tests/unit/client-policy-classification.test.ts",
     "test:client-policy-auth-methods": "tsx tests/unit/client-policy-auth-methods.test.ts",
     "test:client-policy-audit-cli": "tsx tests/unit/client-policy-audit-cli.test.ts",

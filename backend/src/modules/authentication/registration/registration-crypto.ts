@@ -92,6 +92,9 @@ export interface OutboxMailPlaintext {
   templateVersion: string;
   requestContext: string;
   expiresMinutes: number;
+  subject?: string;
+  text?: string;
+  html?: string;
 }
 
 export function encryptMailPayload(

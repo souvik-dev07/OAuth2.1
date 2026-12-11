@@ -16,7 +16,7 @@ import {
   decryptContactEmail,
 } from "./registration-crypto";
 import { reserveMailSendBudgets } from "./registration-budgets";
-import { runMailOutboxPass, isMailWorkerAutoDispatchEnabled } from "../../../infrastructure/mail/mail-service";
+import { dispatchQueuedMailAfterCommit } from "../../../infrastructure/mail/outbox-enqueue";
 import {
   BROWSER_COOKIE,
   PROOF_COOKIE,
@@ -121,11 +121,9 @@ export async function handleRegistrationStart(c: Context): Promise<Response> {
     return c.json({ error: "service_unavailable", code: "ERR_MAIL_UNAVAILABLE", retryAfterSeconds: 60, requestId }, 503);
   }
 
-  if (isMailWorkerAutoDispatchEnabled()) {
-    await runMailOutboxPass(5).catch((err: any) => {
-      console.error("[MAIL_OUTBOX] Inline dispatch error:", err?.category || "dispatch_error");
-    });
-  }
+  await dispatchQueuedMailAfterCommit(jobId).catch((err: any) => {
+    console.error("[MAIL_OUTBOX] Post-commit dispatch error:", err?.category || "dispatch_error");
+  });
 
   return c.json({
     accepted: true, intentId, expiresInSeconds: intentTtlSec, codeExpiresInSeconds: otpTtlSec,
@@ -190,9 +188,11 @@ export async function handleRegistrationResend(c: Context): Promise<Response> {
         opt
       );
 
+      let createdJobId: string | undefined;
       const suppressed = await database.collection("mail_suppressions").findOne({ emailLookup: intent.emailLookup, active: true }, opt);
       if (!suppressed) {
         const jobId = crypto.randomUUID();
+        createdJobId = jobId;
         const targetEmail = email || (intent.encryptedEmail ? decryptContactEmail(intent.encryptedEmail, { intentId, emailLookup: intent.emailLookup }) : null);
         if (targetEmail) {
           const encryptedPayload = encryptMailPayload({
@@ -207,7 +207,7 @@ export async function handleRegistrationResend(c: Context): Promise<Response> {
           }, opt);
         }
       }
-      return { kind: "ok" as const };
+      return { kind: "ok" as const, jobId: createdJobId };
     });
 
     if (txOutcome.kind === "not_found") return c.json({ error: "not_found", code: "ERR_INTENT_NOT_FOUND", requestId }, 404);
@@ -217,15 +217,13 @@ export async function handleRegistrationResend(c: Context): Promise<Response> {
       c.header("Retry-After", String(txOutcome.retryAfterSeconds));
       return c.json({ error: "rate_limited", code: "ERR_MAIL_RATE_LIMITED", retryAfterSeconds: txOutcome.retryAfterSeconds, requestId }, 429);
     }
+    await dispatchQueuedMailAfterCommit(txOutcome.jobId).catch((err: any) => {
+      console.error("[MAIL_OUTBOX] Post-resend dispatch error:", err?.category || "dispatch_error");
+    });
   } catch (err: any) {
     console.error("[REG_RESEND] Storage/budget failure:", err?.message || err);
     return c.json({ error: "service_unavailable", code: "ERR_MAIL_UNAVAILABLE", retryAfterSeconds: 60, requestId }, 503);
   }
 
-  if (isMailWorkerAutoDispatchEnabled()) {
-    await runMailOutboxPass(5).catch((err: any) => {
-      console.error("[MAIL_OUTBOX] Inline dispatch error:", err?.category || "dispatch_error");
-    });
-  }
   return c.json({ accepted: true, intentId, resendCooldownSeconds: config.identity.mailResendSeconds, requestId }, 202);
 }

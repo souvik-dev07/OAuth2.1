@@ -221,6 +221,10 @@ describe("P2 Native Nodemailer SMTP Transport & Unified Mail Qualification", () 
       const sBody = await sRes.json();
       assert.equal(smtp.delivered.length, 0);
 
+      // First worker pass hits 451 transient error -> stays queued
+      await runMailOutboxPass(5);
+      assert.equal(smtp.delivered.length, 0);
+
       // Simulate worker restart/next pass after backoff
       await db.collection("mail_outbox").updateMany({ intentId: sBody.intentId }, { $set: { nextAttemptAt: new Date(Date.now() - 1000) } });
       await runMailOutboxPass(5);
@@ -246,6 +250,7 @@ describe("P2 Native Nodemailer SMTP Transport & Unified Mail Qualification", () 
       });
       assert.equal(sRes2.status, 202);
       const sBody2 = await sRes2.json();
+      await runMailOutboxPass(5);
       const dlAuth = await db.collection("mail_outbox").findOne({ intentId: sBody2.intentId });
       assert.equal(dlAuth?.status, "dead_letter");
       assert.equal(dlAuth?.errorCategory, "smtp_auth_failed");
@@ -261,6 +266,7 @@ describe("P2 Native Nodemailer SMTP Transport & Unified Mail Qualification", () 
       });
       assert.equal(sRes3.status, 202);
       const sBody3 = await sRes3.json();
+      await runMailOutboxPass(5);
       const dl550 = await db.collection("mail_outbox").findOne({ intentId: sBody3.intentId });
       assert.equal(dl550?.status, "dead_letter");
       assert.equal(dl550?.errorCategory, "smtp_permanent_rejected");

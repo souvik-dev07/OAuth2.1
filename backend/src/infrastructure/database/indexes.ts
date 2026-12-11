@@ -35,6 +35,8 @@ async function ensureIdentityCollectionIndexesImpl(db: Awaited<ReturnType<typeof
     "trusted_devices",
     "webauthn_challenges",
     "device_step_up_challenges",
+    "mail_outbox",
+    "mail_suppressions",
   ];
   await Promise.all(cols.map((col) => db.createCollection(col).catch(() => {})));
   const safeCreate = async (col: string, spec: any, options?: any) => {
@@ -103,6 +105,10 @@ async function ensureIdentityCollectionIndexesImpl(db: Awaited<ReturnType<typeof
     ensureStrictUniqueIndex("identity_lookup", { kind: 1, keyVersion: 1, keyedLookup: 1 }),
     safeCreate("webauthn_challenges", { expiresAt: 1 }, { expireAfterSeconds: 0 }),
     safeCreate("device_step_up_challenges", { expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    ensureStrictUniqueIndex("mail_outbox", { jobId: 1 }),
+    safeCreate("mail_outbox", { status: 1, nextAttemptAt: 1 }),
+    safeCreate("mail_outbox", { intentId: 1, generation: 1 }),
+    safeCreate("mail_suppressions", { emailLookup: 1, active: 1 }),
   ]);
   await db.collection("totp_used_steps").dropIndex("userId_1_step_1_purpose_1").catch(() => {});
   await db.collection("totp_used_steps").dropIndex("userId_1_step_1").catch(() => {});
