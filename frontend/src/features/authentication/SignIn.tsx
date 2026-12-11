@@ -110,7 +110,7 @@ export const SignIn: React.FC = () => {
 
   useEffect(() => {
     let active = true;
-    apiFetch('/api/auth/capabilities')
+    apiFetch('/api/identity/registration/config')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!active) return;
