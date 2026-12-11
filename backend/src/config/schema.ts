@@ -27,6 +27,8 @@ export const envSchema = z.object({
     UPSTASH_REDIS_REST_URL: z.string().optional(),
     UPSTASH_REDIS_REST_TOKEN: z.string().optional(),
     UPSTASH_REDIS_API_KEY: z.string().optional(),
+    REDIS_PROVIDER: z.enum(['auto', 'upstash', 'tcp', 'disabled']).default('auto'),
+    REDIS_TCP_URL: z.string().optional(),
     REDIS_URL: z.string().optional(),
     REDIS_TOKEN: z.string().optional(),
     REDIS_KEY_PREFIX: z.string().regex(/^[a-zA-Z0-9_-]+$/).default('swyra'),
@@ -53,11 +55,13 @@ export const envSchema = z.object({
     IDENTITY_OTP_VERIFIER_KEY_REF: z.string().optional(),
     IDENTITY_LOOKUP_KEY_REF: z.string().optional(),
     IDENTITY_MAIL_PAYLOAD_KEY_REF: z.string().optional(),
-    IDENTITY_MAIL_TRANSPORT: z.enum(['test_sink', 'ses', 'approved_smtp', 'signed_webhook']).default('test_sink'),
+    IDENTITY_MAIL_TRANSPORT: z.enum(['test_sink', 'ses', 'approved_smtp', 'signed_webhook', 'resend']).default('test_sink'),
     IDENTITY_MAIL_FROM: z.string().optional(),
     IDENTITY_MAIL_WEBHOOK_KEY_REF: z.string().optional(),
     IDENTITY_MAIL_TEST_SINK_URL: z.string().optional(),
     IDENTITY_MAIL_PROVIDER_URL: z.string().optional(),
+    RESEND_API_KEY: z.string().optional(),
+    RESEND_API_URL: z.string().optional(),
     IDENTITY_GLOBAL_MAIL_DAILY_BUDGET: z.coerce.number().int().positive().default(1000),
     PASSWORD_SCREENING_OUTAGE_POLICY: z.enum(['fail_open_audited', 'fail_closed']).default('fail_open_audited'),
     SMTP_HOST: z.string().optional(),
@@ -67,7 +71,7 @@ export const envSchema = z.object({
     SMTP_PASS: z.string().optional(),
 }).superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production') {
-        const validateProductionUrl = (val: string, fieldName: 'BETTER_AUTH_URL' | 'FRONTEND_URL') => {
+        const validateProductionUrl = (val: string, fieldName: 'BETTER_AUTH_URL' | 'FRONTEND_URL' | 'RESEND_API_URL') => {
             try {
                 const u = new URL(val);
                 if (u.protocol !== 'https:') {
@@ -144,6 +148,62 @@ export const envSchema = z.object({
                     });
                 }
             }
+            if (data.IDENTITY_MAIL_TRANSPORT === 'resend') {
+                if (!data.RESEND_API_KEY || data.RESEND_API_KEY.trim().length === 0) {
+                    ctx.addIssue({
+                        code: z.ZodIssueCode.custom,
+                        message: 'RESEND_API_KEY is required when IDENTITY_MAIL_TRANSPORT=resend',
+                        path: ['RESEND_API_KEY'],
+                    });
+                }
+                if (data.RESEND_API_URL) {
+                    validateProductionUrl(data.RESEND_API_URL, 'RESEND_API_URL');
+                }
+            }
+            if (data.IDENTITY_MAIL_TRANSPORT === 'ses') {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    message: 'IDENTITY_MAIL_TRANSPORT=ses has no built-in adapter; use approved_smtp, resend, or signed_webhook',
+                    path: ['IDENTITY_MAIL_TRANSPORT'],
+                });
+            }
+        }
+    }
+
+    const tcpCandidate = data.REDIS_TCP_URL || (data.REDIS_URL && /^rediss?:\/\//i.test(data.REDIS_URL) ? data.REDIS_URL : undefined);
+    if (data.REDIS_TCP_URL) {
+        try {
+            const u = new URL(data.REDIS_TCP_URL);
+            if (u.protocol !== 'redis:' && u.protocol !== 'rediss:') {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    message: 'REDIS_TCP_URL must use redis:// or rediss://',
+                    path: ['REDIS_TCP_URL'],
+                });
+            }
+        } catch {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: 'REDIS_TCP_URL must be a valid Redis URL',
+                path: ['REDIS_TCP_URL'],
+            });
+        }
+    }
+    if (data.REDIS_PROVIDER === 'tcp' && !tcpCandidate) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'REDIS_TCP_URL (or redis:// REDIS_URL) is required when REDIS_PROVIDER=tcp',
+            path: ['REDIS_TCP_URL'],
+        });
+    }
+    if (data.REDIS_PROVIDER === 'upstash') {
+        const upstashToken = data.UPSTASH_REDIS_REST_TOKEN || data.UPSTASH_REDIS_API_KEY;
+        if (!data.UPSTASH_REDIS_REST_URL || !upstashToken) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: 'UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required when REDIS_PROVIDER=upstash',
+                path: ['UPSTASH_REDIS_REST_URL'],
+            });
         }
     }
 

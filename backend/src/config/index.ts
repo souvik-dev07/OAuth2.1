@@ -18,14 +18,35 @@ export const config = {
     },
 
     redis: {
+        get provider(): 'auto' | 'upstash' | 'tcp' | 'disabled' {
+            const raw = process.env.REDIS_PROVIDER || (parsedEnv as any).REDIS_PROVIDER || 'auto';
+            if (raw === 'upstash' || raw === 'tcp' || raw === 'disabled' || raw === 'auto') return raw;
+            throw new Error(`Invalid REDIS_PROVIDER: "${raw}"`);
+        },
+        get tcpUrl(): string | undefined {
+            if (process.env.NODE_ENV === "test" && !process.env.ALLOW_TEST_REDIS) {
+                return process.env.TEST_REDIS_TCP_URL || undefined;
+            }
+            const candidate =
+                process.env.REDIS_TCP_URL ||
+                (process.env.REDIS_URL && /^rediss?:\/\//i.test(process.env.REDIS_URL) ? process.env.REDIS_URL : undefined) ||
+                (process.env.NODE_ENV !== "test"
+                    ? (parsedEnv as any).REDIS_TCP_URL ||
+                      (parsedEnv.REDIS_URL && /^rediss?:\/\//i.test(parsedEnv.REDIS_URL) ? parsedEnv.REDIS_URL : undefined)
+                    : undefined);
+            return candidate || undefined;
+        },
         get url() {
             if (process.env.NODE_ENV === "test" && !process.env.ALLOW_TEST_REDIS) {
                 return process.env.TEST_REDIS_URL || undefined;
             }
             return (
                 process.env.UPSTASH_REDIS_REST_URL ||
-                process.env.REDIS_URL ||
-                (process.env.NODE_ENV !== "test" ? parsedEnv.UPSTASH_REDIS_REST_URL || parsedEnv.REDIS_URL : undefined)
+                (process.env.REDIS_URL && /^https?:\/\//i.test(process.env.REDIS_URL) ? process.env.REDIS_URL : undefined) ||
+                (process.env.NODE_ENV !== "test"
+                    ? parsedEnv.UPSTASH_REDIS_REST_URL ||
+                      (parsedEnv.REDIS_URL && /^https?:\/\//i.test(parsedEnv.REDIS_URL) ? parsedEnv.REDIS_URL : undefined)
+                    : undefined)
             );
         },
         get token() {
@@ -41,8 +62,17 @@ export const config = {
                     : undefined)
             );
         },
+        get activeProvider(): 'upstash' | 'tcp' | 'disabled' {
+            const p = this.provider;
+            if (p === 'disabled') return 'disabled';
+            if (p === 'upstash') return this.url && this.token ? 'upstash' : 'disabled';
+            if (p === 'tcp') return this.tcpUrl ? 'tcp' : 'disabled';
+            if (this.url && this.token) return 'upstash';
+            if (this.tcpUrl) return 'tcp';
+            return 'disabled';
+        },
         get enabled(): boolean {
-            return Boolean(this.url && this.token)
+            return this.activeProvider !== 'disabled';
         },
         get keyPrefix(): string {
             return process.env.REDIS_KEY_PREFIX || parsedEnv.REDIS_KEY_PREFIX || 'swyra'
@@ -188,8 +218,14 @@ export const config = {
         get mailWebhookKeyRef(): string {
             return process.env.IDENTITY_MAIL_WEBHOOK_KEY_REF || (parsedEnv as any).IDENTITY_MAIL_WEBHOOK_KEY_REF || `${config.auth.secret}-mail-webhook`;
         },
-        get mailTransport(): 'test_sink' | 'ses' | 'approved_smtp' | 'signed_webhook' {
+        get mailTransport(): 'test_sink' | 'ses' | 'approved_smtp' | 'signed_webhook' | 'resend' {
             return (process.env.IDENTITY_MAIL_TRANSPORT || (parsedEnv as any).IDENTITY_MAIL_TRANSPORT || 'test_sink') as any;
+        },
+        get resendApiKey(): string | undefined {
+            return process.env.RESEND_API_KEY || (parsedEnv as any).RESEND_API_KEY || undefined;
+        },
+        get resendApiUrl(): string {
+            return process.env.RESEND_API_URL || (parsedEnv as any).RESEND_API_URL || 'https://api.resend.com/emails';
         },
         get mailFrom(): string {
             return process.env.IDENTITY_MAIL_FROM || (parsedEnv as any).IDENTITY_MAIL_FROM || 'no-reply@swyra.local';

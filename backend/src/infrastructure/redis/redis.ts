@@ -1,89 +1,91 @@
-import { Redis } from "@upstash/redis";
+import { Redis as UpstashRedis } from "@upstash/redis";
 import { Ratelimit } from "@upstash/ratelimit";
 import { config } from "../../config";
+import { TcpRedisClient, TcpSlidingWindowLimiter } from "./tcp-client";
+import type { RateLimiterAdapter, RedisEvalAdapter } from "./types";
 
-export const redisEnabled = config.redis.enabled;
+export const redisProvider = config.redis.activeProvider;
+export const redisEnabled = redisProvider !== "disabled";
 
 const REDIS_CALL_TIMEOUT_MS = 2000;
 
-export let redis = redisEnabled
-  ? new Redis({
+function createConfiguredRedisClient(): RedisEvalAdapter | null {
+  if (redisProvider === "upstash") {
+    return new UpstashRedis({
       url: config.redis.url!,
       token: config.redis.token!,
       retry: false,
       signal: () => AbortSignal.timeout(REDIS_CALL_TIMEOUT_MS),
-    })
-  : null;
+    }) as unknown as RedisEvalAdapter;
+  }
+  if (redisProvider === "tcp") {
+    return new TcpRedisClient(config.redis.tcpUrl!);
+  }
+  return null;
+}
 
-function buildRateLimiters(client: Redis | null) {
+export let redis: RedisEvalAdapter | null = createConfiguredRedisClient();
+
+function isUpstashClient(client: RedisEvalAdapter): client is UpstashRedis & RedisEvalAdapter {
+  return typeof (client as any).pipeline === "function";
+}
+
+function makeLimiter(
+  client: RedisEvalAdapter,
+  maxRequests: number,
+  windowSeconds: number,
+  prefix: string,
+): RateLimiterAdapter {
+  if (isUpstashClient(client)) {
+    return new Ratelimit({
+      redis: client as unknown as UpstashRedis,
+      limiter: Ratelimit.slidingWindow(maxRequests, `${windowSeconds} s` as any),
+      prefix,
+    });
+  }
+  return new TcpSlidingWindowLimiter(client, maxRequests, windowSeconds * 1000, prefix);
+}
+
+function buildRateLimiters(client: RedisEvalAdapter | null) {
   if (!client) return undefined;
+  const kp = config.redis.keyPrefix;
   return {
-    signIn: new Ratelimit({
-      redis: client,
-      limiter: Ratelimit.slidingWindow(20, "60 s"),
-      prefix: `${config.redis.keyPrefix}:rl:signin`,
-    }),
-    twoFactor: new Ratelimit({
-      redis: client,
-      limiter: Ratelimit.slidingWindow(10, "60 s"),
-      prefix: `${config.redis.keyPrefix}:rl:2fa`,
-    }),
-    signUp: new Ratelimit({
-      redis: client,
-      limiter: Ratelimit.slidingWindow(5, "60 s"),
-      prefix: `${config.redis.keyPrefix}:rl:signup`,
-    }),
-    passwordReset: new Ratelimit({
-      redis: client,
-      limiter: Ratelimit.slidingWindow(5, "60 s"),
-      prefix: `${config.redis.keyPrefix}:rl:pwreset`,
-    }),
-    adminProvision: new Ratelimit({
-      redis: client,
-      limiter: Ratelimit.slidingWindow(5, "60 s"),
-      prefix: `${config.redis.keyPrefix}:rl:adminprovision`,
-    }),
-    corsLookup: new Ratelimit({
-      redis: client,
-      limiter: Ratelimit.slidingWindow(30, "60 s"),
-      prefix: `${config.redis.keyPrefix}:rl:corslookup`,
-    }),
-    credentialStuffingTarget: new Ratelimit({
-      redis: client,
-      limiter: Ratelimit.slidingWindow(15, "300 s"),
-      prefix: `${config.redis.keyPrefix}:rl:target`,
-    }),
-    userInfo: new Ratelimit({
-      redis: client,
-      limiter: Ratelimit.slidingWindow(60, "60 s"),
-      prefix: `${config.redis.keyPrefix}:rl:userinfo`,
-    }),
+    signIn: makeLimiter(client, 20, 60, `${kp}:rl:signin`),
+    twoFactor: makeLimiter(client, 10, 60, `${kp}:rl:2fa`),
+    signUp: makeLimiter(client, 5, 60, `${kp}:rl:signup`),
+    passwordReset: makeLimiter(client, 5, 60, `${kp}:rl:pwreset`),
+    adminProvision: makeLimiter(client, 5, 60, `${kp}:rl:adminprovision`),
+    corsLookup: makeLimiter(client, 30, 60, `${kp}:rl:corslookup`),
+    credentialStuffingTarget: makeLimiter(client, 15, 300, `${kp}:rl:target`),
+    userInfo: makeLimiter(client, 60, 60, `${kp}:rl:userinfo`),
   };
 }
 
 export let rateLimiters = buildRateLimiters(redis);
 
-export function setRedisClientForTesting(client: Redis | null): void {
+export function setRedisClientForTesting(client: RedisEvalAdapter | null): void {
   redis = client;
   rateLimiters = buildRateLimiters(client);
 }
 
-if (!redisEnabled && config.env === "production") {
-  console.warn(
-    "[WARN] UPSTASH_REDIS_REST_URL/TOKEN not set in production. " +
-      "Rate limiting and CORS origin cache will fall back to MongoDB. " +
-      "This is fully secure but slower under load — configure Upstash " +
-      "when you outgrow single-instance MongoDB round-trip latency, or " +
-      "leave it unset if you're self-hosting solo and don't need it yet.",
-  );
+export async function closeRedis(): Promise<void> {
+  if (redis?.close) {
+    await redis.close().catch(() => {});
+  }
 }
 
-// rateLimiters initialized via buildRateLimiters(redis) above
+if (!redisEnabled && config.env === "production") {
+  console.warn(
+    "[WARN] Redis (REDIS_TCP_URL or UPSTASH_REDIS_REST_URL/TOKEN) not set in production. " +
+      "Rate limiting and CORS origin cache will fall back to MongoDB. " +
+      "This is secure but slower under load; configure native Redis/Valkey or Upstash when needed.",
+  );
+}
 
 export type RateLimiterName = keyof NonNullable<typeof rateLimiters>;
 
 export async function checkRateLimit(
-  limiter: Ratelimit,
+  limiter: RateLimiterAdapter,
   key: string,
 ): Promise<{ allowed: boolean; remaining: number }> {
   try {
@@ -95,7 +97,6 @@ export async function checkRateLimit(
   }
 }
 
-// Re-export Lua scripts and Redis origin cache methods for seamless compatibility
 export {
   GET_ORIGIN_CACHE_LUA,
   SET_ORIGIN_CACHE_LUA,

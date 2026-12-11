@@ -7,6 +7,8 @@ export interface RealRedisServerInstance {
   server: http.Server;
   url: string;
   port: number;
+  tcpPort: number;
+  tcpUrl: string;
   token: string;
   isRealRedis: true;
   isDedicated: boolean;
@@ -486,12 +488,17 @@ export async function createRealRedisServer(
 
   const serverPort = addr.port;
   const url = `http://127.0.0.1:${serverPort}`;
+  const tcpUrl = password
+    ? `redis://:${encodeURIComponent(password)}@${host}:${port}`
+    : `redis://${host}:${port}`;
   const token = "real-redis-test-token";
 
   return {
     server,
     url,
     port: serverPort,
+    tcpPort: port,
+    tcpUrl,
     token,
     isRealRedis: true,
     isDedicated,

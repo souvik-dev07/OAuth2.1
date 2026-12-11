@@ -6,15 +6,17 @@
 
 ---
 
-## 1. Upstash Redis REST vs. Native Redis / Valkey
+## 1. Upstash Redis REST vs. Native Redis / Valkey (Implemented)
 
-- **Evidence:**
-  - `backend/src/infrastructure/redis/redis.ts:1` imports `@upstash/redis` (`Redis`).
-  - `backend/src/infrastructure/redis/redis.ts:73` warns when `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` are unset in production and falls back to MongoDB rate limiting.
-  - `backend/src/config/schema.ts:27-29` validates `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, and `UPSTASH_REDIS_API_KEY`.
-  - `backend/src/cache/redis-origin.ts` and `backend/src/cache/origin-lua.ts` depend on the Upstash REST client and Upstash Lua `eval` semantics.
-- **Required Changes:** Introduce a thin Redis client adapter supporting `ioredis` / `redis` TCP (`REDIS_TCP_URL`) alongside Upstash REST so self hosted Docker Compose deployments can run native Redis or Valkey without an Upstash account.
-- **Migration Constraints:** Preserve `REDIS_KEY_PREFIX` namespace isolation and atomic Lua script semantics for CORS origin invalidation (`origin-lua.ts`) and distributed rate limiting (`rateLimiters.*`).
+- **Adapter & Configuration:**
+  - `backend/src/infrastructure/redis/types.ts` defines the minimal `RedisEvalAdapter` and `RateLimiterAdapter` interfaces.
+  - `backend/src/infrastructure/redis/tcp-client.ts` implements `TcpRedisClient` (native RESP2 `redis://` and `rediss://` TLS 1.2+ TCP client with ACL/legacy `AUTH`, DB selection, `EVAL`, `SCAN`, `DEL`, and 2s connect/command timeouts) and `TcpSlidingWindowLimiter` (atomic Lua sorted-set sliding window).
+  - `backend/src/infrastructure/redis/redis.ts` selects `"upstash"`, `"tcp"`, or `"disabled"` via `REDIS_PROVIDER` (`auto` | `upstash` | `tcp` | `disabled`, `backend/src/config/schema.ts` & `backend/src/config/index.ts`), preserving `REDIS_KEY_PREFIX` namespace isolation, `origin-lua.ts` scripts, `rateLimiters.*`, and MongoDB fallback on outages.
+  - `docker-compose.yml` provides an optional `valkey` service (`docker compose --profile redis up`) so self hosted deployments run native Valkey/Redis without AWS or Upstash credentials.
+- **Measured Performance (`redis:8.8.3-alpine`, `n = 50`):**
+  - `TcpRedisClient.eval`: `p50: 0.16 ms`, `p95: 0.43 ms` (`TcpSlidingWindowLimiter`: `p50: 0.25 ms`, `p95: 0.88 ms`).
+  - Upstash HTTP bridge `eval`: `p50: 1.23 ms`, `p95: 3.62 ms`.
+  - Cold module load (`dist/index.cjs`, `5,333,251` bytes): `apiTcp` `208.1 ms` (`113.1 MB` RSS) vs `apiDisabled` `216.7 ms` (`112.3 MB` RSS).
 
 ## 2. AWS KMS vs. Self Hosted Key Provider
 

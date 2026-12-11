@@ -109,6 +109,17 @@ Parameters:
   PasswordScreeningOutagePolicy:
     Type: String
     Default: "fail_open_audited"
+  RedisProvider:
+    Type: String
+    Default: "auto"
+  RedisTcpUrl:
+    Type: String
+    NoEcho: true
+    Default: ""
+  ResendApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
   EnableAsyncMailWorker:
     Type: String
     Default: "false"
@@ -219,6 +230,8 @@ Resources:
           WEBAUTHN_ALLOWED_ORIGINS: !Ref WebAuthnAllowedOrigins
           UPSTASH_REDIS_REST_URL: !Ref UpstashRedisRestUrl
           UPSTASH_REDIS_REST_TOKEN: !Ref UpstashRedisRestToken
+          REDIS_PROVIDER: !Ref RedisProvider
+          REDIS_TCP_URL: !Ref RedisTcpUrl
           IDENTITY_OTP_VERIFIER_KEY_REF: !Ref IdentityOtpVerifierKeyRef
           IDENTITY_LOOKUP_KEY_REF: !Ref IdentityLookupKeyRef
           IDENTITY_MAIL_PAYLOAD_KEY_REF: !Ref IdentityMailPayloadKeyRef
@@ -229,6 +242,7 @@ Resources:
           SMTP_SECURE: !Ref SmtpSecure
           SMTP_USER: !Ref SmtpUser
           SMTP_PASS: !Ref SmtpPass
+          RESEND_API_KEY: !Ref ResendApiKey
           PASSWORD_SCREENING_OUTAGE_POLICY: !Ref PasswordScreeningOutagePolicy
           MAIL_QUEUE_URL: !If [UseAsyncMailWorker, !Ref MailQueue, ""]
       Policies:
@@ -286,6 +300,7 @@ Resources:
           SMTP_SECURE: !Ref SmtpSecure
           SMTP_USER: !Ref SmtpUser
           SMTP_PASS: !Ref SmtpPass
+          RESEND_API_KEY: !Ref ResendApiKey
       Events:
         MailQueueTrigger:
           Type: SQS

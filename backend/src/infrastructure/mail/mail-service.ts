@@ -4,11 +4,9 @@ import { config } from "../../config";
 import { decryptMailPayload } from "../../modules/authentication/registration/registration-crypto";
 import { isGlobalMailBudgetAvailable } from "../../modules/authentication/registration/registration-budgets";
 import { PROVIDER_TIMEOUT_MS, type EmailMessage, type EmailSender } from "./types";
-import { smtpSender } from "./smtp-transport";
-import { webhookSender } from "./webhook-transport";
+import { getMailProvider } from "./provider-registry";
 import {
   clearTestMailSink,
-  deliverToTestSink,
   getTestMailSinkMessages,
   isMailWorkerAutoDispatchEnabled,
   recordEmailChangeMailForTesting,
@@ -44,16 +42,8 @@ const defaultSender: EmailSender = {
       e.category = "deadline_expired";
       throw e;
     }
-    const timeoutMs = Math.min(PROVIDER_TIMEOUT_MS, remaining);
-    const transport = config.identity.mailTransport;
-
-    if (transport === "test_sink") {
-      return deliverToTestSink(message, idempotencyKey, timeoutMs);
-    }
-    if (transport === "approved_smtp") {
-      return smtpSender.send(message, idempotencyKey, deadlineMs);
-    }
-    return webhookSender.send(message, idempotencyKey, deadlineMs);
+    const provider = getMailProvider(config.identity.mailTransport);
+    return provider.send(message, idempotencyKey, deadlineMs);
   },
 };
 
