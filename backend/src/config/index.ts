@@ -105,11 +105,14 @@ export const config = {
     },
 
     google: {
-        get clientId() {
-            return process.env.GOOGLE_CLIENT_ID || parsedEnv.GOOGLE_CLIENT_ID
+        get enabled(): boolean {
+            return Boolean(this.clientId && this.clientSecret);
         },
-        get clientSecret() {
-            return process.env.GOOGLE_CLIENT_SECRET || parsedEnv.GOOGLE_CLIENT_SECRET
+        get clientId(): string | undefined {
+            return (process.env.GOOGLE_CLIENT_ID || parsedEnv.GOOGLE_CLIENT_ID || '').trim() || undefined;
+        },
+        get clientSecret(): string | undefined {
+            return (process.env.GOOGLE_CLIENT_SECRET || parsedEnv.GOOGLE_CLIENT_SECRET || '').trim() || undefined;
         },
     },
 
@@ -273,6 +276,21 @@ export const config = {
         },
         get awsKmsKeyId(): string | undefined {
             return (process.env.AWS_KMS_KEY_ID || (parsedEnv as any).AWS_KMS_KEY_ID || '').trim() || undefined;
+        },
+        get passwordScreeningProvider(): string {
+            return (process.env.PASSWORD_SCREENING_PROVIDER || (parsedEnv as any).PASSWORD_SCREENING_PROVIDER || 'hibp').trim();
+        },
+        get passwordScreeningEndpoint(): string | undefined {
+            return (process.env.PASSWORD_SCREENING_ENDPOINT || (parsedEnv as any).PASSWORD_SCREENING_ENDPOINT || '').trim() || undefined;
+        },
+        get passwordScreeningApiKey(): string | undefined {
+            return (process.env.PASSWORD_SCREENING_API_KEY || (parsedEnv as any).PASSWORD_SCREENING_API_KEY || '').trim() || undefined;
+        },
+        get passwordScreeningDatasetPath(): string | undefined {
+            return (process.env.PASSWORD_SCREENING_DATASET_PATH || (parsedEnv as any).PASSWORD_SCREENING_DATASET_PATH || '').trim() || undefined;
+        },
+        get passwordScreeningTimeoutMs(): number {
+            return Math.max(100, Number(process.env.PASSWORD_SCREENING_TIMEOUT_MS) || (parsedEnv as any).PASSWORD_SCREENING_TIMEOUT_MS || 2000);
         },
     },
 }

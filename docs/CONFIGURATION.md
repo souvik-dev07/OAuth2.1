@@ -14,7 +14,8 @@ Read actual `backend/src/config/schema.ts`, `index.ts`, environment templates an
 | `MONGO_URI` | Required database connection | TLS/least privilege; V2 atomic workflows need replica set |
 | `BETTER_AUTH_SECRET` | Required, >=32 characters | Dedicated engine secret, not all-purpose V2 key |
 | `BETTER_AUTH_URL`, `FRONTEND_URL` | Canonical backend issuer/UI origin | Hardened production HTTPS/non-loopback validation; reference same-origin gateway |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Required strings in current schema | Backend upstream identity configuration; does not enable arbitrary auto-provisioning |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional pair; partial configuration is rejected | When both are omitted, Google OAuth is disabled cleanly; existing Google-linked `account` records remain intact |
+| `PASSWORD_SCREENING_PROVIDER`, `PASSWORD_SCREENING_ENDPOINT`, `PASSWORD_SCREENING_DATASET_PATH` | `hibp` (default), `self_hosted_prefix`, `offline_dataset`, or `disabled` | Controls k-anonymity SHA-1 prefix screening across registration, login (`offline_dataset`/`self_hosted_prefix`), reset, and password change; malformed/corrupt responses never classify as clean |
 | `INTERNAL_GATEWAY_SECRET` | Hardened production required >=32 chars, backend supports bounded dual-secret rotation | Prefer random 32-byte secret; configure gateway and origin, never commit generated secret config |
 | `TRUSTED_PROXY_CIDRS` | Required nonempty in production by app boot | Use actual trusted peers; never broad arbitrary internet trust |
 | `ALLOW_DEV_CLIENTS_IN_PRODUCTION` | Default false | Explicit operator policy for development callbacks, not open/private/client-type choice |

@@ -106,6 +106,7 @@ auth.get("/jwks.json", handleGetJwks);
 auth.get("/jwks", handleGetJwks);
 auth.get("/openid-configuration", handleGetOpenIdConfiguration);
 auth.get("/oauth-authorization-server", handleGetOpenIdConfiguration);
+auth.get("/capabilities", (c) => c.json({ socialProviders: { google: config.google.enabled } }));
 
 // 10. Validated Two-Factor Verification & Telemetry
 auth.post("/two-factor/verify-totp", handleVerifyTotp);

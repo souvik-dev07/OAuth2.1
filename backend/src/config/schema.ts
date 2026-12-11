@@ -15,8 +15,8 @@ export const envSchema = z.object({
     BETTER_AUTH_SECRET: z.string().min(32),
     BETTER_AUTH_URL: z.string(),
 
-    GOOGLE_CLIENT_ID: z.string(),
-    GOOGLE_CLIENT_SECRET: z.string(),
+    GOOGLE_CLIENT_ID: z.string().optional(),
+    GOOGLE_CLIENT_SECRET: z.string().optional(),
     FRONTEND_URL: z.string(),
     TRUSTED_PROXY_CIDRS: z.string().default(''),
     AUTH_PUBLIC_SIGNUP_ENABLED: z.string().default('true'),
@@ -65,6 +65,11 @@ export const envSchema = z.object({
     RESEND_API_URL: z.string().optional(),
     IDENTITY_GLOBAL_MAIL_DAILY_BUDGET: z.coerce.number().int().positive().default(1000),
     PASSWORD_SCREENING_OUTAGE_POLICY: z.enum(['fail_open_audited', 'fail_closed']).default('fail_open_audited'),
+    PASSWORD_SCREENING_PROVIDER: z.string().trim().min(1).regex(/^[a-z0-9_]+$/).default('hibp'),
+    PASSWORD_SCREENING_ENDPOINT: z.string().optional(),
+    PASSWORD_SCREENING_API_KEY: z.string().optional(),
+    PASSWORD_SCREENING_DATASET_PATH: z.string().optional(),
+    PASSWORD_SCREENING_TIMEOUT_MS: z.coerce.number().int().positive().default(2000),
     SMTP_HOST: z.string().optional(),
     SMTP_PORT: z.coerce.number().int().positive().optional(),
     SMTP_SECURE: z.enum(['true', 'false']).optional(),
@@ -246,6 +251,52 @@ export const envSchema = z.object({
         } catch {
             ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'OPENBAO_ADDR must be a valid URL', path: ['OPENBAO_ADDR'] });
         }
+    }
+
+    const googleId = data.GOOGLE_CLIENT_ID?.trim() || '';
+    const googleSecret = data.GOOGLE_CLIENT_SECRET?.trim() || '';
+    if ((googleId && !googleSecret) || (!googleId && googleSecret)) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must both be configured or both be omitted',
+            path: [googleId ? 'GOOGLE_CLIENT_SECRET' : 'GOOGLE_CLIENT_ID'],
+        });
+    }
+
+    if (data.PASSWORD_SCREENING_PROVIDER === 'self_hosted_prefix') {
+        const endpoint = data.PASSWORD_SCREENING_ENDPOINT?.trim() || '';
+        if (!endpoint) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: 'PASSWORD_SCREENING_ENDPOINT is required when PASSWORD_SCREENING_PROVIDER=self_hosted_prefix',
+                path: ['PASSWORD_SCREENING_ENDPOINT'],
+            });
+        } else {
+            try {
+                const u = new URL(endpoint);
+                if (data.NODE_ENV === 'production' && data.DEPLOYMENT_ENVIRONMENT === 'production' && u.protocol !== 'https:') {
+                    ctx.addIssue({
+                        code: z.ZodIssueCode.custom,
+                        message: 'PASSWORD_SCREENING_ENDPOINT must use HTTPS in production',
+                        path: ['PASSWORD_SCREENING_ENDPOINT'],
+                    });
+                }
+            } catch {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    message: 'PASSWORD_SCREENING_ENDPOINT must be a valid URL',
+                    path: ['PASSWORD_SCREENING_ENDPOINT'],
+                });
+            }
+        }
+    }
+
+    if (data.PASSWORD_SCREENING_PROVIDER === 'offline_dataset' && !data.PASSWORD_SCREENING_DATASET_PATH?.trim()) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'PASSWORD_SCREENING_DATASET_PATH is required when PASSWORD_SCREENING_PROVIDER=offline_dataset',
+            path: ['PASSWORD_SCREENING_DATASET_PATH'],
+        });
     }
 
     if (data.AUTH_EMAIL_VERIFICATION_ENABLED === 'true') {

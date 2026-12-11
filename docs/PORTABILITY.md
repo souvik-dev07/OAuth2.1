@@ -32,21 +32,20 @@
   - OAuth lifecycle with OpenBao (`RS256`, `n = 10` after warmup): `POST /api/auth/oauth2/token` (`authorization_code`) `p50: 117.52 ms`, `p95: 123.48 ms`; `POST /api/auth/oauth2/token` (`refresh_token`) `p50: 88.25 ms`, `p95: 98.96 ms`; `GET /api/auth/oauth2/userinfo` `p50: 30.49 ms`, `p95: 37.33 ms`.
 - **Destruction & Migration Constraints:** Deleting a Transit key prevents live unwrap of restored MongoDB `identity_profiles` (`key_destroyed`), but OpenBao Raft/storage snapshots taken before deletion would still contain the key unless snapshot retention/purge policies are enforced alongside `deletion_ledger`. Migrating existing envelopes requires re-sealing via `sealProtectedField` under the target provider.
 
-## 3. Mandatory Google OAuth Configuration
+## 3. Optional Google OAuth Configuration (Implemented)
 
-- **Evidence:**
-  - `backend/src/config/schema.ts:17` defines `GOOGLE_CLIENT_ID: z.string()` and `GOOGLE_CLIENT_SECRET: z.string()` as mandatory non optional strings.
-  - `backend/src/infrastructure/better-auth/auth.ts` configures `socialProviders.google` unconditionally.
-- **Required Changes:** Make `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` optional in `envSchema` and register `socialProviders.google` only when both are configured.
-- **Migration Constraints:** Self hosted deployments without a Google Cloud project currently must supply placeholder strings unless made optional; existing Google linked `account` records must remain readable if Google login is disabled later.
+- **Implementation:**
+  - `backend/src/config/schema.ts` & `backend/src/config/index.ts` make `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` optional (`config.google.enabled`) and reject partially configured pairs at startup.
+  - `backend/src/infrastructure/better-auth/auth.ts` registers `socialProviders.google` only when `config.google.enabled` is true (preserving `disableSignUp` / `disableImplicitSignUp` and existing Google-linked `account` records).
+  - `GET /api/auth/capabilities` (`backend/src/modules/oauth/routes.ts`) and `GET /api/identity/registration/config` (`registration-shared.ts`) expose `socialProviders.google`, and `frontend/src/features/authentication/SignIn.tsx` hides the Google button when disabled.
 
-## 4. External HIBP Password Screening
+## 4. Provider-Independent Password Screening (Implemented)
 
-- **Evidence:**
-  - `backend/src/modules/authentication/credentials/compromised-password.ts:43` calls `https://api.pwnedpasswords.com/range/${prefix}` (5 character SHA-1 k-anonymity prefix, 2 second timeout).
-  - `backend/src/config/schema.ts:62` exposes `PASSWORD_SCREENING_OUTAGE_POLICY` (`fail_open_audited` | `fail_closed`).
-- **Required Changes:** Optional offline breached password bloom/prefix dataset or internal mirror for air gapped self hosted deployments.
-- **Migration Constraints:** Offline datasets require periodic updates and must preserve k-anonymity / zero plaintext password logging.
+- **Implementation & Formats:**
+  - `backend/src/modules/authentication/credentials/password-screening-provider.ts` defines `PasswordScreeningProvider` (`lookupSha1Prefix`), `HibpPasswordScreeningProvider`, `SelfHostedPrefixPasswordScreeningProvider`, and `registerPasswordScreeningProvider`. Malformed, empty, HTML, or truncated responses return `ok: false` and are never classified as `screened_clean`.
+  - `backend/src/modules/authentication/credentials/offline-password-dataset.ts` implements `OfflineDatasetPasswordScreeningProvider` (`SWYRAPWD` v1: 16-byte header + `16^5` 8-byte prefix index table on disk + sorted 22-byte suffix records) using positional reads (`O(bucket)` memory, never loading the dataset into Lambda RAM) and atomic `manifest.json` + `sha256` hot-swapping. Because positional slot lookups (`0.107 ms` p50) already run in sub-millisecond time with zero RSS growth, a Bloom filter pre-check is unnecessary.
+  - `compromised-password.ts`, `sign-up.ts`, `registration-complete.ts`, `oauth/routes.ts` (reset/change password), and `sign-in.ts` (local/private screening lockdown via `handleCompromisedAccountLockdown`) enforce screening with `PASSWORD_SCREENING_OUTAGE_POLICY`.
+- **Measured Offline Dataset Benchmark (`10,000` entries):** `datasetSizeBytes: 8,608,624` bytes, `buildMs: 337.21 ms`, `hitLookupMs p50: 0.128 ms` (`p95: 0.376 ms`), `missLookupMs p50: 0.107 ms` (`p95: 0.315 ms`), `rssDeltaBytes: 0`.
 
 ## 5. Cloud Specific Ingress & `ML-KEM` Transport
 

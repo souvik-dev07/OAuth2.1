@@ -46,6 +46,9 @@ export async function handleGetRegistrationConfig(c: Context): Promise<Response>
     otpTtlSeconds: config.identity.otpTtlSeconds,
     intentTtlSeconds: config.identity.intentTtlSeconds,
     proofTtlSeconds: config.identity.proofTtlSeconds,
+    socialProviders: {
+      google: config.google.enabled,
+    },
   });
 }
 

@@ -2,6 +2,10 @@ import crypto from "node:crypto";
 import { ObjectId, type Db } from "mongodb";
 import { config } from "../../../config";
 import { recordAuthEvent } from "../../../infrastructure/database/state";
+import {
+  createConfiguredPasswordScreeningProvider,
+  type PasswordScreeningProvider,
+} from "./password-screening-provider";
 
 export type PasswordScreeningPolicyResult =
   | "screened_clean"
@@ -26,25 +30,37 @@ export function getPasswordScreeningOutagePolicy(): "fail_open_audited" | "fail_
  */
 export async function checkCompromisedPassword(
   password: string,
-  opts?: { fetchFn?: typeof fetch; timeoutMs?: number }
+  opts?: { fetchFn?: typeof fetch; timeoutMs?: number; provider?: PasswordScreeningProvider }
 ): Promise<CompromisedPasswordResult> {
   if (!password || typeof password !== "string") {
     return { compromised: false, count: 0, screened: false };
   }
-  if (process.env.NODE_ENV === "test" && !opts?.fetchFn && process.env.ENABLE_HIBP_IN_TEST !== "true") {
+  const providerKind = config.identity.passwordScreeningProvider;
+  if (
+    process.env.NODE_ENV === "test" &&
+    providerKind === "hibp" &&
+    !opts?.fetchFn &&
+    !opts?.provider &&
+    process.env.ENABLE_HIBP_IN_TEST !== "true"
+  ) {
     return { compromised: false, count: 0, screened: false };
   }
   const sha1 = crypto.createHash("sha1").update(password, "utf8").digest("hex").toUpperCase();
   const prefix = sha1.slice(0, 5);
   const suffix = sha1.slice(5);
-  const fetchFn = opts?.fetchFn ?? fetch;
 
   try {
-    const res = await fetchFn(`https://api.pwnedpasswords.com/range/${prefix}`, {
-      headers: { "Add-Padding": "true", "User-Agent": "SWYRA-Auth-V2" },
-      signal: AbortSignal.timeout(opts?.timeoutMs ?? 2000),
-    });
-    if (!res.ok) {
+    const provider =
+      opts?.provider ??
+      (await createConfiguredPasswordScreeningProvider({
+        fetchFn: opts?.fetchFn,
+        timeoutMs: opts?.timeoutMs,
+      }));
+    if (!provider) {
+      return { compromised: false, count: 0, screened: false };
+    }
+    const range = await provider.lookupSha1Prefix(prefix, { timeoutMs: opts?.timeoutMs });
+    if (!range.ok) {
       const policy = getPasswordScreeningOutagePolicy();
       return {
         compromised: false,
@@ -53,16 +69,9 @@ export async function checkCompromisedPassword(
         policyResult: policy === "fail_closed" ? "unscreened_fail_closed" : "unscreened_fail_open",
       };
     }
-    const text = await res.text();
-    for (const line of text.split(/\r?\n/)) {
-      const [hashSuffix, countStr] = line.trim().split(":");
-      if (hashSuffix === suffix) {
-        const count = Number(countStr);
-        if (Number.isFinite(count) && count > 0) {
-          return { compromised: true, count, screened: true, policyResult: "compromised" };
-        }
-        return { compromised: false, count: 0, screened: true, policyResult: "screened_clean" };
-      }
+    const count = range.entries.get(suffix) ?? 0;
+    if (count > 0) {
+      return { compromised: true, count, screened: true, policyResult: "compromised" };
     }
     return { compromised: false, count: 0, screened: true, policyResult: "screened_clean" };
   } catch {

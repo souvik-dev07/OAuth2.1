@@ -134,16 +134,18 @@ export const authProvider = betterAuth({
         enabled: false,
     },
 
-    socialProviders: {
-        google: {
-            clientId: config.google.clientId,
-            clientSecret: config.google.clientSecret,
-            disableSignUp:
-                !config.auth.publicSignupEnabled,
-            disableImplicitSignUp:
-                !config.auth.publicSignupEnabled,
-        },
-    },
+    socialProviders: config.google.enabled
+        ? {
+              google: {
+                  clientId: config.google.clientId!,
+                  clientSecret: config.google.clientSecret!,
+                  disableSignUp:
+                      !config.auth.publicSignupEnabled,
+                  disableImplicitSignUp:
+                      !config.auth.publicSignupEnabled,
+              },
+          }
+        : {},
 
     user: {
         additionalFields: {

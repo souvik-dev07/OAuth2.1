@@ -22,6 +22,10 @@ import { enforceTargetRateLimit } from "./rate-limit";
 import { getBrowserSessionCookieName } from "../../identity/sessions/browser-session-registry";
 import { attachOrdinaryBrowserSessionToResponse } from "../../identity/sessions/session-adapter";
 import { isAccountDeniedInLedger } from "../../../security/policies/account-eligibility";
+import {
+    checkCompromisedPassword,
+    handleCompromisedAccountLockdown,
+} from "./compromised-password";
 
 /**
  * Handle password sign-in (/sign-in/email).
@@ -270,6 +274,42 @@ export async function handleSignInEmail(c: any): Promise<Response> {
         const resClone = res.clone();
         const resJson = await resClone.json().catch(() => null);
         const isTwoFactorRequired = Boolean(resJson?.twoFactorRedirect);
+
+        if (
+            authUserId &&
+            typeof body?.password === "string" &&
+            body.password.length > 0 &&
+            (config.identity.passwordScreeningProvider === "offline_dataset" ||
+                config.identity.passwordScreeningProvider === "self_hosted_prefix")
+        ) {
+            const loginScreen = await checkCompromisedPassword(body.password);
+            if (loginScreen.compromised) {
+                await handleCompromisedAccountLockdown(database, {
+                    userId: authUserId,
+                    reason: "login_compromised_password",
+                    ipAddress: safeIp,
+                    userAgent: safeUserAgent,
+                });
+                return c.json(
+                    {
+                        status: false,
+                        error: "compromised_credential_lockdown",
+                        message: "This password has appeared in a known data breach. Please reset your password to continue.",
+                    },
+                    403
+                );
+            }
+            if (loginScreen.policyResult === "unscreened_fail_closed") {
+                return c.json(
+                    {
+                        status: false,
+                        error: "password_screening_unavailable",
+                        message: "Password safety screening is temporarily unavailable. Please try again shortly.",
+                    },
+                    503
+                );
+            }
+        }
 
         if (isTwoFactorRequired) {
             if (clientCtx.isBoundOAuthFlow && authUserId) {
