@@ -314,27 +314,51 @@ export class OpenBaoAccountKeyProvider implements AccountKeyProvider {
     keyRef: string,
   ): Promise<{ state: "scheduled_destruction" | "destroyed"; idempotent: boolean }> {
     const keyName = this.assertOwnsKeyRef(accountId, keyRef);
-    let destroyedMaterial = false;
-    for (let attempt = 0; attempt < 10; attempt++) {
+    let pendingVersion = 0;
+    let alreadyPending = false;
+
+    // Phase 1: Commit monotonic scheduled_destruction fence in KV BEFORE deleting Transit material
+    for (let attempt = 0; attempt < 6; attempt++) {
       const kvState = await this.readKvState(keyName);
       if (kvState?.state === "destroyed") {
-        return { state: "destroyed", idempotent: !destroyedMaterial };
+        return { state: "destroyed", idempotent: true };
       }
-      if (!destroyedMaterial) {
-        await this.destroyTransitKeyMaterial(keyName);
-        destroyedMaterial = true;
+      if (kvState?.state === "scheduled_destruction") {
+        pendingVersion = kvState.monotonicSeq;
+        alreadyPending = true;
+        break;
       }
       const cas = kvState ? kvState.monotonicSeq : 0;
-      const writeRes = await this.writeKvStateCas(keyName, "destroyed", cas);
-      if (!writeRes.conflict) {
-        return { state: "destroyed", idempotent: false };
+      const pendingRes = await this.writeKvStateCas(keyName, "scheduled_destruction", cas);
+      if (!pendingRes.conflict) {
+        pendingVersion = pendingRes.version;
+        break;
       }
     }
-    const finalState = await this.readKvState(keyName);
-    if (finalState?.state === "destroyed") {
-      return { state: "destroyed", idempotent: true };
+    if (pendingVersion <= 0) {
+      const latest = await this.readKvState(keyName);
+      if (latest?.state === "destroyed") return { state: "destroyed", idempotent: true };
+      if (latest?.state === "scheduled_destruction") {
+        pendingVersion = latest.monotonicSeq;
+        alreadyPending = true;
+      } else {
+        throw new AccountKeyAccessError("provider_outage", "Concurrent key-state conflict entering scheduled_destruction");
+      }
     }
-    throw new AccountKeyAccessError("provider_outage", "Concurrent key-state conflict during scheduleDestruction");
+
+    // Phase 2: Destroy Transit key material while fence is active
+    await this.destroyTransitKeyMaterial(keyName);
+
+    // Phase 3: Commit terminal destroyed state via CAS
+    const doneRes = await this.writeKvStateCas(keyName, "destroyed", pendingVersion);
+    if (doneRes.conflict) {
+      const latest = await this.readKvState(keyName);
+      if (latest?.state === "destroyed") {
+        return { state: "destroyed", idempotent: true };
+      }
+      throw new AccountKeyAccessError("provider_outage", "Concurrent key-state conflict finalizing destroyed state");
+    }
+    return { state: "destroyed", idempotent: alreadyPending };
   }
 
   async getKeyState(
@@ -349,6 +373,9 @@ export class OpenBaoAccountKeyProvider implements AccountKeyProvider {
 
     if (kvState?.state === "destroyed") {
       return { state: "destroyed", monotonicSeq: kvState.monotonicSeq };
+    }
+    if (kvState?.state === "scheduled_destruction") {
+      return { state: "scheduled_destruction", monotonicSeq: kvState.monotonicSeq };
     }
     if (keyRes.status === 404) {
       if (kvState) {

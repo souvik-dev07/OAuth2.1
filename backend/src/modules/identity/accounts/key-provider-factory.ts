@@ -5,7 +5,7 @@ import {
   InMemoryAccountKeyProvider,
   type AccountKeyProvider,
 } from "./account-key-provider";
-import { AwsKmsAccountKeyProvider, type AwsKmsClient } from "./aws-kms-account-key-provider";
+import { AwsKmsAccountKeyProvider, createAwsKmsHttpClient, type AwsKmsClient } from "./aws-kms-account-key-provider";
 import { OpenBaoAccountKeyProvider } from "./openbao-account-key-provider";
 
 export type AccountKeyProviderKind = "openbao" | "aws_kms" | "in_memory" | "disabled";
@@ -17,6 +17,9 @@ export function resolveAccountKeyProviderKind(): AccountKeyProviderKind {
   if (configured !== "auto") return configured;
   if (config.identity.openbao.addr && config.identity.openbao.token) {
     return "openbao";
+  }
+  if (config.identity.awsKmsKeyId && process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {
+    return "aws_kms";
   }
   return "disabled";
 }
@@ -43,12 +46,14 @@ export function createConfiguredAccountKeyProvider(opts?: {
   }
 
   if (kind === "aws_kms") {
-    if (!opts?.awsKmsClient || !opts?.resolveAwsAccountKeyRef) {
-      throw new AccountKeyAccessError("provider_outage", "AWS KMS client and key-ref resolver must be configured");
+    const keyId = config.identity.awsKmsKeyId;
+    const resolver = opts?.resolveAwsAccountKeyRef ?? (keyId ? () => keyId : undefined);
+    if (!resolver) {
+      throw new AccountKeyAccessError("provider_outage", "AWS_KMS_KEY_ID or key-ref resolver must be configured");
     }
     return new AwsKmsAccountKeyProvider({
-      client: opts.awsKmsClient,
-      resolveAccountKeyRef: opts.resolveAwsAccountKeyRef,
+      client: opts?.awsKmsClient ?? createAwsKmsHttpClient(),
+      resolveAccountKeyRef: resolver,
     });
   }
 
@@ -64,14 +69,8 @@ export function createConfiguredAccountKeyProvider(opts?: {
 export function resolveRuntimeProtectedDeps(
   database: any,
   deps?: { protectedProfileStore?: ProtectedProfileCollection; accountKeyProvider?: AccountKeyProvider },
-): { protectedProfileStore?: ProtectedProfileCollection; accountKeyProvider?: AccountKeyProvider } {
+): { protectedProfileStore: ProtectedProfileCollection; accountKeyProvider?: AccountKeyProvider } {
   const accountKeyProvider = deps?.accountKeyProvider ?? createConfiguredAccountKeyProvider() ?? undefined;
-  if (!accountKeyProvider) {
-    return {
-      protectedProfileStore: deps?.protectedProfileStore,
-      accountKeyProvider: undefined,
-    };
-  }
   return {
     protectedProfileStore: deps?.protectedProfileStore ?? new MongoProfileCollection(database),
     accountKeyProvider,

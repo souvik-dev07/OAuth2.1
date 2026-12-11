@@ -19,19 +19,62 @@ function buildUserIdFilters(userId: string): any[] {
   return filters;
 }
 
-async function collectAccountKeyRefs(database: any, userId: string, deps: DeletionCleanupDeps): Promise<string[]> {
+function parseEnvelopeKeyRef(raw: unknown): string | null {
+  let obj: any = raw;
+  if (typeof raw === "string") {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  return typeof obj?.keyRef === "string" && obj.keyRef ? obj.keyRef : null;
+}
+
+async function collectAccountKeyInventory(
+  database: any,
+  userId: string,
+  deps: DeletionCleanupDeps
+): Promise<{ keyRefs: string[]; hasProtectedRecords: boolean }> {
   const refs = new Set<string>();
   if (deps.keyRefsProvider) {
-    for (const r of await deps.keyRefsProvider(database, userId)) refs.add(r);
+    for (const r of await deps.keyRefsProvider(database, userId)) {
+      if (typeof r === "string" && r) refs.add(r);
+    }
   }
-  const [userDoc, profDoc] = await Promise.all([
-    database.collection("user").findOne(ObjectId.isValid(userId) && userId.length === 24 ? { _id: new ObjectId(userId) } : { id: userId }),
-    database.collection("identity_profiles").findOne({ userId }),
+  const userQuery =
+    ObjectId.isValid(userId) && userId.length === 24
+      ? { $or: [{ _id: new ObjectId(userId) }, { id: userId }] }
+      : { id: userId };
+  const [userDoc, profDocs, exportJobs] = await Promise.all([
+    database.collection("user").findOne(userQuery),
+    database.collection("identity_profiles").find({ userId }).toArray(),
+    database.collection("export_jobs").find({ ownerUserId: userId }).toArray(),
   ]);
+
+  let hasProtectedRecords = Boolean(userDoc?.keyRef);
   if (typeof userDoc?.keyRef === "string" && userDoc.keyRef) refs.add(userDoc.keyRef);
-  if (typeof profDoc?.nameEnvelope?.keyRef === "string") refs.add(profDoc.nameEnvelope.keyRef);
-  if (typeof profDoc?.emailEnvelope?.keyRef === "string") refs.add(profDoc.emailEnvelope.keyRef);
-  return [...refs];
+
+  for (const profDoc of profDocs) {
+    if (profDoc?.keyRef || profDoc?.nameEnvelope || profDoc?.emailEnvelope) {
+      hasProtectedRecords = true;
+    }
+    if (typeof profDoc?.keyRef === "string" && profDoc.keyRef) refs.add(profDoc.keyRef);
+    const nameRef = parseEnvelopeKeyRef(profDoc?.nameEnvelope);
+    if (nameRef) refs.add(nameRef);
+    const emailRef = parseEnvelopeKeyRef(profDoc?.emailEnvelope);
+    if (emailRef) refs.add(emailRef);
+  }
+
+  for (const jobDoc of exportJobs) {
+    if (jobDoc?.encryptedArtifact?.mode === "account_key") {
+      hasProtectedRecords = true;
+      const artRef = parseEnvelopeKeyRef(jobDoc?.encryptedArtifact?.envelope);
+      if (artRef) refs.add(artRef);
+    }
+  }
+
+  return { keyRefs: [...refs], hasProtectedRecords };
 }
 
 export async function processNextDeletionCleanupJob(
@@ -65,14 +108,18 @@ export async function processNextDeletionCleanupJob(
   const userId = String(job.userId);
   const fence = job.fence as number;
   const uFilters = buildUserIdFilters(userId);
-  const keyRefs: string[] = Array.isArray(job.keyInventory) && job.keyInventory.length > 0
-    ? job.keyInventory
-    : await collectAccountKeyRefs(database, userId, deps);
+  const inventory = Array.isArray(job.keyInventory)
+    ? { keyRefs: job.keyInventory as string[], hasProtectedRecords: job.keyInventory.length > 0 }
+    : await collectAccountKeyInventory(database, userId, deps);
+  const keyRefs = inventory.keyRefs;
 
   const accountKeyProvider = deps.accountKeyProvider ?? createConfiguredAccountKeyProvider() ?? undefined;
 
   try {
     if (job.state === "deleting") {
+      if (inventory.hasProtectedRecords && keyRefs.length === 0) {
+        throw new AccountKeyAccessError("key_not_found", "Protected account records are missing key inventory");
+      }
       if (keyRefs.length > 0 && !accountKeyProvider) {
         throw new AccountKeyAccessError("provider_outage", "Account key provider is required to destroy account keys");
       }
@@ -130,6 +177,9 @@ export async function processNextDeletionCleanupJob(
     }
 
     if (job.state === "key_destruction_pending") {
+      if (!Array.isArray(job.keyInventory)) {
+        throw new AccountKeyAccessError("key_not_found", "Deletion job is missing required key inventory");
+      }
       if (keyRefs.length > 0 && !accountKeyProvider) {
         throw new AccountKeyAccessError("provider_outage", "Account key provider is required to verify key destruction");
       }
@@ -137,7 +187,13 @@ export async function processNextDeletionCleanupJob(
       if (accountKeyProvider && keyRefs.length > 0) {
         for (const keyRef of keyRefs) {
           try {
-            const st = await accountKeyProvider.getKeyState(userId, keyRef);
+            let st = await accountKeyProvider.getKeyState(userId, keyRef);
+            if (st.state === "scheduled_destruction") {
+              const res = await accountKeyProvider.scheduleDestruction(userId, keyRef);
+              if (res.state === "destroyed") {
+                st = { state: "destroyed", monotonicSeq: st.monotonicSeq };
+              }
+            }
             if (st.state !== "destroyed") {
               allDestroyed = false;
               break;

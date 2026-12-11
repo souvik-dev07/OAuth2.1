@@ -271,5 +271,8 @@ export const config = {
                 namespace: (process.env.OPENBAO_NAMESPACE || (parsedEnv as any).OPENBAO_NAMESPACE || '').trim() || undefined,
             };
         },
+        get awsKmsKeyId(): string | undefined {
+            return (process.env.AWS_KMS_KEY_ID || (parsedEnv as any).AWS_KMS_KEY_ID || '').trim() || undefined;
+        },
     },
 }

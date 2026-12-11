@@ -12,6 +12,7 @@ import { createConfiguredAccountKeyProvider, resolveRuntimeProtectedDeps } from 
 import { filterConsumerClaims } from "../../identity/privacy/claim-policy";
 import { ProtectedFieldError } from "../../identity/profile/protected-envelope";
 import {
+    assertNoProtectedProfileWithoutProvider,
     resolveAuthorizedProtectedUserInfoClaims,
     type ProtectedProfileCollection,
 } from "../../identity/profile/protected-profile-store";
@@ -57,8 +58,8 @@ export function buildProtectedIdTokenClaimFilter(
             const runtimeProtected = deps.accountKeyProvider
                 ? deps
                 : resolveRuntimeProtectedDeps(await getDb(), deps);
+            const accountId = String(userDoc?._id || userDoc?.id || payload.sub || "");
             if (runtimeProtected.accountKeyProvider && runtimeProtected.protectedProfileStore) {
-                const accountId = String(userDoc?._id || userDoc?.id || payload.sub || "");
                 next = await resolveAuthorizedProtectedUserInfoClaims({
                     store: runtimeProtected.protectedProfileStore,
                     provider: runtimeProtected.accountKeyProvider,
@@ -68,6 +69,8 @@ export function buildProtectedIdTokenClaimFilter(
                     scopes,
                     claims: next,
                 });
+            } else if (runtimeProtected.protectedProfileStore && accountId) {
+                await assertNoProtectedProfileWithoutProvider(runtimeProtected.protectedProfileStore, accountId);
             }
         }
         return filterConsumerClaims(next, scopes, userDoc);
@@ -184,6 +187,8 @@ export async function mintJwtAccessToken(params: {
                 claims: finalClaims,
             });
             finalClaims = filterConsumerClaims(finalClaims, scopes, userDoc);
+        } else if (!runtimeProtected.accountKeyProvider) {
+            await assertNoProtectedProfileWithoutProvider(runtimeProtected.protectedProfileStore, params.userId);
         }
 
         const signingAlg = signingKey.alg ?? targetAlg ?? "RS256";

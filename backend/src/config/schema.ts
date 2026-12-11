@@ -76,6 +76,7 @@ export const envSchema = z.object({
     OPENBAO_TRANSIT_MOUNT: z.string().default('transit'),
     OPENBAO_KV_MOUNT: z.string().default('secret'),
     OPENBAO_NAMESPACE: z.string().optional(),
+    AWS_KMS_KEY_ID: z.string().optional(),
 }).superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production') {
         const validateProductionUrl = (val: string, fieldName: 'BETTER_AUTH_URL' | 'FRONTEND_URL' | 'RESEND_API_URL' | 'OPENBAO_ADDR') => {
@@ -228,6 +229,13 @@ export const envSchema = z.object({
                 path: ['OPENBAO_ADDR'],
             });
         }
+    }
+    if (data.ACCOUNT_KEY_PROVIDER === 'aws_kms' && (!data.AWS_KMS_KEY_ID || !data.AWS_KMS_KEY_ID.trim())) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'AWS_KMS_KEY_ID is required when ACCOUNT_KEY_PROVIDER=aws_kms',
+            path: ['AWS_KMS_KEY_ID'],
+        });
     }
     if (data.OPENBAO_ADDR) {
         try {

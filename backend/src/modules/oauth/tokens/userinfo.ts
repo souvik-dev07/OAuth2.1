@@ -14,6 +14,7 @@ import { AccountKeyAccessError, type AccountKeyProvider } from "../../identity/a
 import { resolveRuntimeProtectedDeps } from "../../identity/accounts/key-provider-factory";
 import { ProtectedFieldError } from "../../identity/profile/protected-envelope";
 import {
+    assertNoProtectedProfileWithoutProvider,
     resolveAuthorizedProtectedUserInfoClaims,
     type ProtectedProfileCollection,
 } from "../../identity/profile/protected-profile-store";
@@ -248,6 +249,14 @@ async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Respon
                                 if (mapped) return mapped;
                                 throw err;
                             }
+                        } else {
+                            try {
+                                await assertNoProtectedProfileWithoutProvider(runtimeProtected.protectedProfileStore, userId);
+                            } catch (err) {
+                                const mapped = mapProtectedUserInfoError(c, err);
+                                if (mapped) return mapped;
+                                throw err;
+                            }
                         }
 
                         return c.json(filterConsumerClaims(responsePayload, scopes, userDoc), 200);
@@ -403,6 +412,14 @@ async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Respon
                             scopes: opaqueScopes,
                             claims: data,
                         });
+                    } catch (err) {
+                        const mapped = mapProtectedUserInfoError(c, err);
+                        if (mapped) return mapped;
+                        throw err;
+                    }
+                } else {
+                    try {
+                        await assertNoProtectedProfileWithoutProvider(runtimeProtected.protectedProfileStore, userId);
                     } catch (err) {
                         const mapped = mapProtectedUserInfoError(c, err);
                         if (mapped) return mapped;

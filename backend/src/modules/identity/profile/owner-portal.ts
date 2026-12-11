@@ -9,7 +9,7 @@ import { computeUsernameLookup, normalizeUsername } from "../../authentication/r
 import { AccountKeyAccessError, type AccountKeyProvider } from "../accounts/account-key-provider";
 import { resolveRuntimeProtectedDeps } from "../accounts/key-provider-factory";
 import { ProtectedFieldError } from "./protected-envelope";
-import { readProtectedProfile, writeProtectedProfileFields, type ProtectedProfileCollection } from "./protected-profile-store";
+import { assertNoProtectedProfileWithoutProvider, readProtectedProfile, writeProtectedProfileFields, type ProtectedProfileCollection } from "./protected-profile-store";
 
 export interface OwnerProfileRouteDeps {
   getDb?: () => Promise<any>;
@@ -258,6 +258,14 @@ async function runGetOwnerMe(c: Context, deps: OwnerProfileRouteDeps) {
       if (mapped) return c.json({ error: mapped.code, message: mapped.message }, mapped.status as any);
       throw err;
     }
+  } else {
+    try {
+      await assertNoProtectedProfileWithoutProvider(runtimeProtected.protectedProfileStore, owner.userId);
+    } catch (err) {
+      const mapped = mapProtectedErrorStatus(err);
+      if (mapped) return c.json({ error: mapped.code, message: mapped.message }, mapped.status as any);
+      throw err;
+    }
   }
 
   return c.json({
@@ -345,6 +353,8 @@ async function runPatchOwnerMe(c: Context, deps: OwnerProfileRouteDeps) {
         });
         void doc;
         protectedWritten = { name: updates.name, email: String(existingUser?.email || "") };
+      } else if (!runtimeProtected.accountKeyProvider) {
+        await assertNoProtectedProfileWithoutProvider(runtimeProtected.protectedProfileStore, owner.userId);
       }
     });
   } catch (err: any) {

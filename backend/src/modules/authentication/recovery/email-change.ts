@@ -11,7 +11,7 @@ import { enqueueTransactionalEmail } from "../../../infrastructure/mail/outbox-e
 import { AccountKeyAccessError, type AccountKeyProvider } from "../../identity/accounts/account-key-provider";
 import { resolveRuntimeProtectedDeps } from "../../identity/accounts/key-provider-factory";
 import { ProtectedFieldError } from "../../identity/profile/protected-envelope";
-import { writeProtectedProfileFields, type ProtectedProfileCollection } from "../../identity/profile/protected-profile-store";
+import { assertNoProtectedProfileWithoutProvider, writeProtectedProfileFields, type ProtectedProfileCollection } from "../../identity/profile/protected-profile-store";
 
 export interface EmailChangeRouteDeps {
   getDb?: () => Promise<any>;
@@ -248,6 +248,8 @@ async function runEmailChangeConfirm(c: Context, deps: EmailChangeRouteDeps) {
           fallbackName: String(userDoc.name || ""),
           session,
         });
+      } else if (!runtimeProtected.accountKeyProvider) {
+        await assertNoProtectedProfileWithoutProvider(runtimeProtected.protectedProfileStore, owner.userId);
       }
 
       const uFilters = buildUserIdFilters(owner.userId);

@@ -1,4 +1,4 @@
-import type { AccountKeyProvider } from "../accounts/account-key-provider";
+import { AccountKeyAccessError, type AccountKeyProvider } from "../accounts/account-key-provider";
 import { parseScopeSet, resolveOwnerPrivacyPreferences } from "../privacy/claim-policy";
 import { openProtectedField, ProtectedFieldError, sealProtectedField, type ProtectedEnvelope } from "./protected-envelope";
 
@@ -211,6 +211,22 @@ export async function readProtectedProfile(params: {
   }
 
   throw new ProtectedFieldError("profile_not_found", "Protected profile record not found");
+}
+
+/**
+ * Fails closed when a protected profile record exists in MongoDB while no AccountKeyProvider is active.
+ */
+export async function assertNoProtectedProfileWithoutProvider(
+  store: ProtectedProfileCollection,
+  accountId: string
+): Promise<void> {
+  const existing = await store.findByUserId(accountId);
+  if (existing) {
+    throw new AccountKeyAccessError(
+      "provider_outage",
+      "Protected profile record exists but account key provider is disabled or unavailable"
+    );
+  }
 }
 
 /**

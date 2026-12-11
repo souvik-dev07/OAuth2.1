@@ -24,22 +24,23 @@ export function startDeletionReconcileWorker(options: {
   intervalMs?: number;
   maxBatch?: number;
   getDbFn?: () => Promise<any>;
+  cleanupDeps?: DeletionCleanupDeps;
   onError?: (err: unknown) => void;
 } = {}) {
   const intervalMs = Math.max(100, options.intervalMs ?? config.identity.deletionReconcileIntervalMs);
   const maxBatch = options.maxBatch ?? 20;
   let stopped = false;
-  let inFlight: Promise<{ reconciledCount: number }> | null = null;
+  let inFlight: Promise<{ reconciledCount: number; cleanedCount: number }> | null = null;
 
-  const triggerNow = async (): Promise<{ reconciledCount: number }> => {
-    if (stopped) return { reconciledCount: 0 };
+  const triggerNow = async (): Promise<{ reconciledCount: number; cleanedCount: number }> => {
+    if (stopped) return { reconciledCount: 0, cleanedCount: 0 };
     if (inFlight) {
       await inFlight;
-      return { reconciledCount: 0 };
+      return { reconciledCount: 0, cleanedCount: 0 };
     }
     inFlight = (async () => {
       const database = await (options.getDbFn ?? getDb)();
-      return reconcilePendingLedgerDeletions(database, { maxBatch });
+      return runDeletionReconcilePass(database, maxBatch, options.cleanupDeps);
     })();
     try {
       return await inFlight;

@@ -1,8 +1,10 @@
 ui = false
-disable_mlock = false
+api_addr     = "https://127.0.0.1:8200"
+cluster_addr = "https://127.0.0.1:8201"
 
-storage "file" {
-  path = "/openbao/file"
+storage "raft" {
+  path    = "/openbao/file"
+  node_id = "swyra-node-1"
 }
 
 listener "tcp" {

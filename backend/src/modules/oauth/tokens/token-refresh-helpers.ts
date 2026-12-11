@@ -2,7 +2,10 @@ import { hashToken } from "../../../security/validation/security";
 import { mapProtectedTokenError, type TokenGrantDeps } from "../discovery/jwt";
 import { AccountKeyAccessError } from "../../identity/accounts/account-key-provider";
 import { resolveRuntimeProtectedDeps } from "../../identity/accounts/key-provider-factory";
-import { resolveAuthorizedProtectedUserInfoClaims } from "../../identity/profile/protected-profile-store";
+import {
+    assertNoProtectedProfileWithoutProvider,
+    resolveAuthorizedProtectedUserInfoClaims,
+} from "../../identity/profile/protected-profile-store";
 import { purgeTokensOnMintFailure } from "./token-linearize";
 
 import { isSupportedSigningAlgorithm, type SupportedSigningAlgorithm } from "../../../security/crypto/signing-key-envelope";
@@ -89,10 +92,14 @@ export async function preResolveRefreshProtectedClaims(params: {
 }): Promise<{ ok: true; requestDeps: TokenGrantDeps } | { ok: false; response: Response }> {
     const { deps, preRefreshUserId, preCheckUserDoc } = params;
     const runtimeProtected = resolveRuntimeProtectedDeps(params.database, deps);
-    if (!runtimeProtected.protectedProfileStore || !runtimeProtected.accountKeyProvider || !preRefreshUserId || !preCheckUserDoc) {
+    if (!preRefreshUserId || !preCheckUserDoc) {
         return { ok: true, requestDeps: deps };
     }
     try {
+        if (!runtimeProtected.accountKeyProvider) {
+            await assertNoProtectedProfileWithoutProvider(runtimeProtected.protectedProfileStore, preRefreshUserId);
+            return { ok: true, requestDeps: deps };
+        }
         const preResolvedProtectedClaims = await resolveAuthorizedProtectedUserInfoClaims({
             store: runtimeProtected.protectedProfileStore,
             provider: runtimeProtected.accountKeyProvider,
