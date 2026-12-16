@@ -166,4 +166,59 @@ describe("P8 DDoS & Abuse Protection + Consumer JWT Optimization", () => {
     assert.equal(legit.allowed, true);
     assert.equal(legit.count, 1);
   });
+
+  it("enforces independent route budgets without duplicate counting across /api/auth/oauth2/token and /api/auth/*", async () => {
+    const { Hono } = await import("hono");
+    const { setRedisClientForTesting } = await import("../../src/infrastructure/redis/redis");
+    const { oauthTokenRateLimit, authRateLimit } = await import("../../src/middleware/rate-limit");
+
+    const buckets = new Map<string, number>();
+    setRedisClientForTesting({
+      async eval(_script, keys, args) {
+        const key = keys[0];
+        const limit = Number(args[1]);
+        const current = buckets.get(key) ?? 0;
+        if (current >= limit) {
+          return [0, 0];
+        }
+        buckets.set(key, current + 1);
+        return [1, limit - current - 1];
+      },
+      async get() { return null; },
+      async set() {},
+      async del() { return 0; },
+      async ping() { return "PONG"; },
+    });
+
+    try {
+      const testApp = new Hono();
+      testApp.use("/api/auth/oauth2/token", oauthTokenRateLimit);
+      testApp.use("/api/auth/*", async (c, next) => {
+        if (c.req.path === "/api/auth/oauth2/token") return next();
+        return authRateLimit(c, next);
+      });
+      testApp.post("/api/auth/oauth2/token", (c) => c.json({ ok: true }));
+      testApp.post("/api/auth/sign-in/email", (c) => c.json({ ok: true }));
+
+      // Concurrent requests to /api/auth/oauth2/token (limit 60, not double-counted against signIn limit 20)
+      const tokenResponses = await Promise.all(
+        Array.from({ length: 61 }, () => testApp.request("/api/auth/oauth2/token", { method: "POST" }))
+      );
+      const tokenOk = tokenResponses.filter((r) => r.status === 200).length;
+      const tokenLimited = tokenResponses.filter((r) => r.status === 429).length;
+      assert.equal(tokenOk, 60);
+      assert.equal(tokenLimited, 1);
+
+      // /api/auth/sign-in/email still has its own independent budget of 20
+      const signInResponses = await Promise.all(
+        Array.from({ length: 21 }, () => testApp.request("/api/auth/sign-in/email", { method: "POST" }))
+      );
+      const signInOk = signInResponses.filter((r) => r.status === 200).length;
+      const signInLimited = signInResponses.filter((r) => r.status === 429).length;
+      assert.equal(signInOk, 20);
+      assert.equal(signInLimited, 1);
+    } finally {
+      setRedisClientForTesting(null);
+    }
+  });
 });

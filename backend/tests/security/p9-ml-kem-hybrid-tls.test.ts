@@ -10,6 +10,7 @@ import tls from "node:tls";
 import {
   createHybridTlsServerOptions,
   getNegotiatedTlsInfo,
+  loadHybridTlsConfigFromEnv,
 } from "../../src/security/crypto/hybrid-tls";
 
 function generateSelfSignedCert(dir: string): { cert: Buffer; key: Buffer } {
@@ -213,6 +214,99 @@ describe("P9 ML-KEM Hybrid TLS Qualification", () => {
     } finally {
       benchServer.close();
       await fsp.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects incomplete TLS config, invalid modes, and conflicting downgrade flags fail-closed", async () => {
+    const saved = {
+      TLS_ENABLED: process.env.TLS_ENABLED,
+      TLS_CERT_PATH: process.env.TLS_CERT_PATH,
+      TLS_KEY_PATH: process.env.TLS_KEY_PATH,
+      TLS_PQ_MODE: process.env.TLS_PQ_MODE,
+      TLS_ALLOW_TLS12_FALLBACK: process.env.TLS_ALLOW_TLS12_FALLBACK,
+    };
+    const resetEnv = () => {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    };
+
+    try {
+      // 1. Incomplete TLS config (cert without key) throws
+      delete process.env.TLS_ENABLED;
+      process.env.TLS_CERT_PATH = "/tmp/fake-cert.pem";
+      delete process.env.TLS_KEY_PATH;
+      assert.throws(() => loadHybridTlsConfigFromEnv(), /Incomplete TLS configuration/);
+
+      // 2. TLS_ENABLED=true without cert/key throws
+      delete process.env.TLS_CERT_PATH;
+      process.env.TLS_ENABLED = "true";
+      assert.throws(() => loadHybridTlsConfigFromEnv(), /Incomplete TLS configuration/);
+
+      // 3. Invalid TLS_PQ_MODE throws instead of silently falling back
+      const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "swyra-p9-cfg-"));
+      const { cert, key } = generateSelfSignedCert(tmpDir);
+      const certPath = path.join(tmpDir, "c.pem");
+      const keyPath = path.join(tmpDir, "k.pem");
+      await fsp.writeFile(certPath, cert);
+      await fsp.writeFile(keyPath, key);
+
+      delete process.env.TLS_ENABLED;
+      process.env.TLS_CERT_PATH = certPath;
+      process.env.TLS_KEY_PATH = keyPath;
+      process.env.TLS_PQ_MODE = "invalid_mode";
+      assert.throws(() => loadHybridTlsConfigFromEnv(), /Invalid TLS_PQ_MODE/);
+
+      // 4. hybrid_strict with TLS_ALLOW_TLS12_FALLBACK=true throws
+      process.env.TLS_PQ_MODE = "hybrid_strict";
+      process.env.TLS_ALLOW_TLS12_FALLBACK = "true";
+      assert.throws(() => loadHybridTlsConfigFromEnv(), /TLS_ALLOW_TLS12_FALLBACK cannot be enabled/);
+
+      // 5. Real Hono SWYRA app over negotiated ML-KEM Hybrid TLS
+      process.env.TLS_PQ_MODE = "hybrid_preferred";
+      delete process.env.TLS_ALLOW_TLS12_FALLBACK;
+      const cfg = loadHybridTlsConfigFromEnv();
+      assert.ok(cfg);
+
+      const { default: app } = await import("../../src/app");
+      const { serve } = await import("@hono/node-server");
+      const server = serve({
+        fetch: app.fetch,
+        port: 0,
+        hostname: "127.0.0.1",
+        createServer: https.createServer,
+        serverOptions: createHybridTlsServerOptions(cfg),
+      });
+      await new Promise<void>((resolve) => server.once("listening", resolve));
+      const port = (server.address() as any).port;
+
+      try {
+        const probe = await tlsHandshakeProbe({ port, ca: cert, ecdhCurve: "X25519MLKEM768" });
+        assert.equal(probe.info.protocol, "TLSv1.3");
+        assert.equal(probe.info.isHybridPq, true);
+
+        const capBody = await new Promise<string>((resolve, reject) => {
+          const req = https.get(
+            { host: "127.0.0.1", port, path: "/.well-known/openid-configuration", ca: cert, minVersion: "TLSv1.3", ecdhCurve: "X25519MLKEM768" },
+            (res) => {
+              let data = "";
+              res.on("data", (c) => (data += c));
+              res.on("end", () => resolve(data));
+            }
+          );
+          req.on("error", reject);
+        });
+        const oidc = JSON.parse(capBody);
+        assert.ok(typeof oidc.issuer === "string" && oidc.issuer.length > 0);
+        assert.ok(typeof oidc.jwks_uri === "string" && oidc.jwks_uri.includes("jwks"));
+        assert.ok(typeof oidc.authorization_endpoint === "string" && oidc.authorization_endpoint.includes("authorize"));
+      } finally {
+        server.close();
+        await fsp.rm(tmpDir, { recursive: true, force: true });
+      }
+    } finally {
+      resetEnv();
     }
   });
 });

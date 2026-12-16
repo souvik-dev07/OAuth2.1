@@ -62,3 +62,8 @@
   - `TLS_PQ_MODE=hybrid_strict`: requires `X25519MLKEM768` and rejects classical-only clients at handshake.
 - **AWS Boundary**: Default API Gateway HTTP API (`execute-api`) and Lambda Function URL endpoints terminate TLS at AWS edge; CloudFront/ACM custom domain policies control edge TLS negotiation.
 - **Local Qualification vs. Deployed Endpoint**: Locally verified against Node `v26.15.0` / OpenSSL `3.5.10` (`TLS_AES_256_GCM_SHA384`, `X25519MLKEM768`, `N=50` handshakes: classical `p50=1.16ms` / `p95=2.36ms` vs. hybrid `p50=1.31ms` / `p95=1.82ms`, RSS delta `3.18MB`). Deployed AWS endpoint PQ TLS qualification requires live CloudFront/ACM configuration.
+
+### Production Qualification Boundaries (P7–P9)
+- **AWS Edge TLS**: Self-hosted Node.js (`X25519MLKEM768` via OpenSSL 3.5.10) is locally verified. Deployed AWS edge TLS (CloudFront / API Gateway / ACM custom domain policies) requires live AWS edge qualification and is not covered by local tests.
+- **Infrastructure-Level DDoS Protection**: Application-level rate limiting (`createRateLimiter`, `BoundedEmergencyLimiter`) and trusted proxy CIDR enforcement do not replace L3/L4/L7 infrastructure DDoS mitigation (WAF, Shield, CDN).
+- **Cryptographic Erasure & Backup Retention**: Account key destruction prevents future decryption of new or unbacked-up ciphertext, but does not erase plaintext or key material retained in historical database/KMS snapshots or backups until backup retention expires.

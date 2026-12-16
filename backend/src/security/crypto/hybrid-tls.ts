@@ -29,6 +29,10 @@ const CLASSICAL_GROUPS = "X25519:P-256";
  * X25519MLKEM768 hybrid post-quantum key exchange without custom crypto primitives.
  */
 export function createHybridTlsServerOptions(cfg: HybridTlsConfig): tls.TlsOptions {
+  if (cfg.mode === "hybrid_strict" && cfg.allowTls12Fallback) {
+    throw new Error("TLS_ALLOW_TLS12_FALLBACK cannot be enabled when TLS_PQ_MODE=hybrid_strict");
+  }
+
   const ecdhCurve =
     cfg.mode === "hybrid_strict"
       ? HYBRID_GROUPS_STRICT
@@ -87,21 +91,45 @@ export function getNegotiatedTlsInfo(socket: tls.TLSSocket): NegotiatedTlsInfo {
  * when TLS_CERT_PATH and TLS_KEY_PATH are provided.
  */
 export function loadHybridTlsConfigFromEnv(): HybridTlsConfig | null {
+  const tlsEnabledRaw = process.env.TLS_ENABLED?.trim().toLowerCase();
   const certPath = process.env.TLS_CERT_PATH?.trim();
   const keyPath = process.env.TLS_KEY_PATH?.trim();
-  if (!certPath || !keyPath) {
+  const caPath = process.env.TLS_CA_PATH?.trim();
+  const rawModeEnv = process.env.TLS_PQ_MODE?.trim();
+  const allowTls12 = process.env.TLS_ALLOW_TLS12_FALLBACK === "true";
+
+  const anyTlsConfigured =
+    tlsEnabledRaw === "true" ||
+    Boolean(certPath) ||
+    Boolean(keyPath) ||
+    Boolean(caPath) ||
+    Boolean(rawModeEnv) ||
+    allowTls12;
+
+  if (!anyTlsConfigured || tlsEnabledRaw === "false") {
+    if (tlsEnabledRaw === "false" && (certPath || keyPath)) {
+      throw new Error("Conflicting TLS configuration: TLS_ENABLED=false with TLS_CERT_PATH/TLS_KEY_PATH set");
+    }
     return null;
   }
-  const caPath = process.env.TLS_CA_PATH?.trim();
-  const rawMode = (process.env.TLS_PQ_MODE || "hybrid_preferred").trim();
-  const mode: HybridTlsMode =
-    rawMode === "hybrid_strict" || rawMode === "classical" ? rawMode : "hybrid_preferred";
+
+  if (!certPath || !keyPath) {
+    throw new Error("Incomplete TLS configuration: both TLS_CERT_PATH and TLS_KEY_PATH are required when TLS is enabled");
+  }
+
+  const rawMode = rawModeEnv || "hybrid_preferred";
+  if (rawMode !== "hybrid_preferred" && rawMode !== "hybrid_strict" && rawMode !== "classical") {
+    throw new Error(`Invalid TLS_PQ_MODE "${rawMode}": expected hybrid_preferred, hybrid_strict, or classical`);
+  }
+  if (rawMode === "hybrid_strict" && allowTls12) {
+    throw new Error("TLS_ALLOW_TLS12_FALLBACK cannot be enabled when TLS_PQ_MODE=hybrid_strict");
+  }
 
   return {
-    mode,
+    mode: rawMode,
     cert: fs.readFileSync(certPath),
     key: fs.readFileSync(keyPath),
     ca: caPath ? fs.readFileSync(caPath) : undefined,
-    allowTls12Fallback: process.env.TLS_ALLOW_TLS12_FALLBACK === "true",
+    allowTls12Fallback: allowTls12,
   };
 }

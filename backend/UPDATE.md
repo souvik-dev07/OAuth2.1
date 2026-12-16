@@ -276,3 +276,7 @@ Remote source inspection covered selected backend files, not every frontend, dep
   - Next.js `REQUIRED_SCOPES` & `assertAccessToken` enforcement in `test/next-app/src/app/api/secure-data/route.ts`.
   - Registered `test:ddos-consumer-jwt` and `test:ml-kem-hybrid-tls` in `backend/package.json`, `run-all-security.ts`, `security-suite-manifest.json`, and `.github/workflows/ci.yml`.
 - **Verified**: `test:ml-kem-hybrid-tls` passed (`TLSv1.3`, `X25519MLKEM768`, classical fallback + strict downgrade rejection; `N=50` handshake benchmark: classical `p50=1.16ms`/`p95=2.36ms`, hybrid `p50=1.31ms`/`p95=1.82ms`).
+
+### Final P7–P9 Security Acceptance & Qualification Boundaries
+- **Fail-Closed TLS Config**: `loadHybridTlsConfigFromEnv` and `createHybridTlsServerOptions` reject incomplete TLS configuration, invalid `TLS_PQ_MODE` values, and `TLS_ALLOW_TLS12_FALLBACK=true` under `hybrid_strict`, never silently downgrading to plaintext or classical TLS.
+- **Boundaries**: Deployed AWS edge TLS, infrastructure-level DDoS mitigation (WAF/CDN/L3-L4), and historical backup-retention limitations for cryptographic erasure remain outside local test qualification.
