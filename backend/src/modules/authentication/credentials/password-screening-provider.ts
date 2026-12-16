@@ -71,8 +71,10 @@ async function readVerifiedResponseText(
   res: Response
 ): Promise<{ ok: true; text: string } | { ok: false; reason: string }> {
   const buf = Buffer.from(await res.arrayBuffer());
+  const contentEncoding = (res.headers.get("content-encoding") || "").trim().toLowerCase();
+  const isCompressed = contentEncoding !== "" && contentEncoding !== "identity";
   const contentLengthHeader = res.headers.get("content-length");
-  if (contentLengthHeader !== null) {
+  if (!isCompressed && contentLengthHeader !== null) {
     const expectedLength = Number(contentLengthHeader.trim());
     if (!Number.isSafeInteger(expectedLength) || expectedLength < 0 || buf.length !== expectedLength) {
       return { ok: false, reason: "incomplete_range_response" };

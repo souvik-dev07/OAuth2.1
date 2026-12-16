@@ -108,6 +108,45 @@ export async function coordinateTokenRefresh(
   return refreshPromise;
 }
 
+export interface VerifyAccessTokenOptions {
+  requiredScopes?: string[];
+  requireOnlineIntrospection?: boolean;
+}
+
+const ALLOWED_JWT_ALGORITHMS = ['RS256', 'ES256', 'EdDSA'];
+
+function isThreePartJwt(token: string): boolean {
+  const parts = token.split('.');
+  return parts.length === 3 && parts.every((p) => p.length > 0);
+}
+
+function assertAccessTokenClaims(
+  payload: Record<string, unknown>,
+  header: { typ?: string },
+  requiredScopes?: string[]
+): void {
+  const typ = typeof header.typ === 'string' ? header.typ.toLowerCase() : '';
+  if (typ === 'id+jwt' || payload.token_use === 'id' || (payload.nonce && !payload.scope)) {
+    const err = new Error('ID tokens cannot be used as access tokens');
+    (err as any).code = 'ERR_ID_TOKEN_REJECTED';
+    throw err;
+  }
+  if (payload.token_use && payload.token_use !== 'access') {
+    const err = new Error('Invalid token_use for access token');
+    (err as any).code = 'ERR_INVALID_TOKEN_PURPOSE';
+    throw err;
+  }
+  if (requiredScopes && requiredScopes.length > 0) {
+    const granted = typeof payload.scope === 'string' ? payload.scope.split(/\s+/).filter(Boolean) : [];
+    const missing = requiredScopes.filter((s) => !granted.includes(s));
+    if (missing.length > 0) {
+      const err = new Error(`Missing required scopes: ${missing.join(', ')}`);
+      (err as any).code = 'ERR_INSUFFICIENT_SCOPE';
+      throw err;
+    }
+  }
+}
+
 export async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
   const cookieSession = req.cookies?.app_session;
@@ -182,40 +221,61 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
   const publicKey = process.env.PUBLIC_KEY ? process.env.PUBLIC_KEY.replace(/\\n/g, '\n') : '';
   const jwksUrl = process.env.JWKS_URL || `${issuer}/.well-known/jwks.json`;
 
+  const requireOnlineIntrospection = process.env.REQUIRE_ONLINE_INTROSPECTION === 'true';
+  const requiredScopes = process.env.REQUIRED_SCOPES
+    ? process.env.REQUIRED_SCOPES.split(/\s+/).filter(Boolean)
+    : undefined;
+
   try {
     // Approach 1: Fast Offline JWT Verification (via Public Key or JWKS)
-    try {
-      let key;
-      if (publicKey && publicKey.startsWith('-----BEGIN')) {
-        key = await importSPKI(publicKey, 'RS256');
-      } else {
-        key = getJWKS(jwksUrl);
-      }
-      
-      const { payload } = await jwtVerify(token, key, {
-        issuer,
-        audience: clientId,
-      });
+    if (isThreePartJwt(token)) {
+      try {
+        let key;
+        if (publicKey && publicKey.startsWith('-----BEGIN')) {
+          key = await importSPKI(publicKey, 'RS256');
+        } else {
+          key = getJWKS(jwksUrl);
+        }
 
-      req.user = (sessionUser && Object.keys(sessionUser).length > 0)
-        ? (sessionUser as AuthenticatedRequest['user'])
-        : (payload as AuthenticatedRequest['user']);
-      req.accessToken = token;
-      return next();
-    } catch (jwtErr: any) {
-      if (jwtErr?.code === 'ERR_JWT_EXPIRED') {
+        const { payload, protectedHeader } = await jwtVerify(token, key, {
+          issuer,
+          audience: clientId,
+          algorithms: ALLOWED_JWT_ALGORITHMS,
+        });
+
+        assertAccessTokenClaims(payload as Record<string, unknown>, protectedHeader, requiredScopes);
+
+        if (!requireOnlineIntrospection) {
+          req.user = (sessionUser && Object.keys(sessionUser).length > 0)
+            ? (sessionUser as AuthenticatedRequest['user'])
+            : (payload as AuthenticatedRequest['user']);
+          req.accessToken = token;
+          return next();
+        }
+      } catch (jwtErr: any) {
+        if (jwtErr?.code === 'ERR_JWT_EXPIRED') {
+          return res.status(401).json({
+            error: 'token_expired',
+            message: 'Access token has expired',
+          });
+        }
+        if (
+          jwtErr?.code === 'ERR_JWT_CLAIM_VALIDATION_FAILED' ||
+          jwtErr?.code === 'ERR_ID_TOKEN_REJECTED' ||
+          jwtErr?.code === 'ERR_INVALID_TOKEN_PURPOSE' ||
+          jwtErr?.code === 'ERR_INSUFFICIENT_SCOPE'
+        ) {
+          return res.status(403).json({
+            error: 'forbidden',
+            message: jwtErr.message || 'Access token claim/purpose validation failed',
+          });
+        }
+        // Invalid JWT signature/format: fail closed without hitting online introspection
         return res.status(401).json({
-          error: 'token_expired',
-          message: 'Access token has expired',
+          error: 'invalid_token',
+          message: 'Access token JWT verification failed',
         });
       }
-      if (jwtErr?.code === 'ERR_JWT_CLAIM_VALIDATION_FAILED') {
-        return res.status(403).json({
-          error: 'forbidden',
-          message: 'Access token was not issued for this application (claim mismatch)',
-        });
-      }
-      // If token is an opaque token or key retrieval failed, try Token Introspection
     }
 
     // Approach 2: Token Introspection Endpoint (RFC 7662)

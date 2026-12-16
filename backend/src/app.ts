@@ -9,7 +9,12 @@ import identity from "./modules/identity/routes";
 import appAdminAuth from "./modules/authentication/credentials/app-admin-auth";
 import { dynamicCors } from "./middleware/cors";
 import { requireAdmin } from "./middleware/admin-auth";
-import { authRateLimit } from "./middleware/rate-limit";
+import {
+	authRateLimit,
+	registrationIpRateLimit,
+	oauthTokenRateLimit,
+	oauthAuthorizeRateLimit,
+} from "./middleware/rate-limit";
 import { csrfProtection } from "./middleware/csrf";
 import { config } from "./config";
 
@@ -115,6 +120,9 @@ app.use("/api/auth/*", async (c, next) => {
 	return next();
 });
 
+app.use("/api/auth/oauth2/token", oauthTokenRateLimit);
+app.use("/api/auth/oauth2/authorize", oauthAuthorizeRateLimit);
+app.use("/api/identity/registration/*", registrationIpRateLimit);
 app.use("/api/auth/*", authRateLimit);
 app.use("/api/admin/*", requireAdmin);
 

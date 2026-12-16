@@ -211,6 +211,11 @@ export class OfflineDatasetPasswordScreeningProvider implements PasswordScreenin
     let dataPath = this.datasetPath;
     let expectedSha256: string | undefined;
 
+    if (!this.datasetPath.endsWith(".json")) {
+      this.cachedMeta = null;
+      return { ok: false, reason: "manifest_required_for_checksum_verification" };
+    }
+
     if (this.datasetPath.endsWith(".json")) {
       try {
         const raw = await fsp.readFile(this.datasetPath, "utf8");

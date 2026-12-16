@@ -2,6 +2,29 @@ import { NextRequest, NextResponse } from 'next/server';
 import { refreshAccessToken, requireEnv } from '@/lib/oauth';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
+const ALLOWED_JWT_ALGORITHMS = ['RS256', 'ES256', 'EdDSA'];
+const inFlightRefreshes = new Map<string, Promise<any>>();
+
+async function coordinatedRefresh(refreshToken: string) {
+  const existing = inFlightRefreshes.get(refreshToken);
+  if (existing) return existing;
+  const p = refreshAccessToken(refreshToken).finally(() => {
+    inFlightRefreshes.delete(refreshToken);
+  });
+  inFlightRefreshes.set(refreshToken, p);
+  return p;
+}
+
+function assertAccessToken(payload: Record<string, unknown>, header: { typ?: string }) {
+  const typ = typeof header.typ === 'string' ? header.typ.toLowerCase() : '';
+  if (typ === 'id+jwt' || payload.token_use === 'id' || (payload.nonce && !payload.scope)) {
+    throw new Error('ID tokens cannot be used as access tokens');
+  }
+  if (payload.token_use && payload.token_use !== 'access') {
+    throw new Error('Invalid token_use for access token');
+  }
+}
+
 let jwks: ReturnType<typeof createRemoteJWKSet> | null = null;
 function getJWKS(issuer: string) {
   if (!jwks) {
@@ -27,7 +50,7 @@ export async function GET(request: NextRequest) {
 
       if (isExpired && session.tokens?.refresh_token) {
         try {
-          const newTokens = await refreshAccessToken(session.tokens.refresh_token);
+          const newTokens = await coordinatedRefresh(session.tokens.refresh_token);
           session.tokens = newTokens;
           session.createdAt = Date.now();
           updatedSession = session;
@@ -39,10 +62,12 @@ export async function GET(request: NextRequest) {
       if (session?.tokens?.access_token) {
         const issuer = requireEnv('AUTH_ISSUER');
         const clientId = requireEnv('CLIENT_ID');
-        const { payload } = await jwtVerify(session.tokens.access_token, getJWKS(issuer), {
+        const { payload, protectedHeader } = await jwtVerify(session.tokens.access_token, getJWKS(issuer), {
           issuer,
           audience: clientId,
+          algorithms: ALLOWED_JWT_ALGORITHMS,
         });
+        assertAccessToken(payload as Record<string, unknown>, protectedHeader);
         isAuthenticated = true;
         userEmail = session.user?.email || (payload.email as string) || session.user?.sub || (payload.sub as string) || 'Authenticated User';
         tokenPreview = `${session.tokens.access_token.slice(0, 10)}...${session.tokens.access_token.slice(-6)}`;
@@ -56,10 +81,12 @@ export async function GET(request: NextRequest) {
     try {
       const issuer = requireEnv('AUTH_ISSUER');
       const clientId = requireEnv('CLIENT_ID');
-      const { payload } = await jwtVerify(token, getJWKS(issuer), {
+      const { payload, protectedHeader } = await jwtVerify(token, getJWKS(issuer), {
         issuer,
         audience: clientId,
+        algorithms: ALLOWED_JWT_ALGORITHMS,
       });
+      assertAccessToken(payload as Record<string, unknown>, protectedHeader);
       isAuthenticated = true;
       userEmail = (payload.email as string) || (payload.sub as string) || 'Bearer Token Client';
       tokenPreview = `${token.slice(0, 10)}...${token.slice(-6)}`;

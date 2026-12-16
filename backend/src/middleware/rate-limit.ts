@@ -1,5 +1,6 @@
 import { createMiddleware } from "hono/factory";
 import { getTrustedClientIp } from "../security/validation/security";
+import { config } from "../config";
 import { rateLimiters, checkRateLimit, RateLimiterName } from "../infrastructure/redis/redis";
 import { incrementRateLimit } from "../infrastructure/database/state";
 
@@ -101,7 +102,7 @@ export function createRateLimiter(options: {
       return next();
     }
 
-    const ip = getTrustedClientIp(c);
+    const ip = getTrustedClientIp(c, config.trustedProxyCidrs);
     const customSubject = keyFn ? await keyFn(c) : undefined;
     if (keyFn && customSubject === null) {
       return next();
@@ -216,6 +217,30 @@ export const authRateLimit = createRateLimiter({
   windowMs: 60 * 1000,
   limit: 20,
   prefix: "auth",
+  limiterName: "signIn",
+  sensitivity: "auth",
+});
+
+export const registrationIpRateLimit = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  prefix: "registration_ip",
+  limiterName: "signIn",
+  sensitivity: "auth",
+});
+
+export const oauthTokenRateLimit = createRateLimiter({
+  windowMs: 60 * 1000,
+  limit: 60,
+  prefix: "oauth_token",
+  limiterName: "signIn",
+  sensitivity: "auth",
+});
+
+export const oauthAuthorizeRateLimit = createRateLimiter({
+  windowMs: 60 * 1000,
+  limit: 60,
+  prefix: "oauth_authorize",
   limiterName: "signIn",
   sensitivity: "auth",
 });

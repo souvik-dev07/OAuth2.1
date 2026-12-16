@@ -275,6 +275,18 @@ describe("P7 Optional Google OAuth & Provider-Independent Password Screening", (
     assert.equal(incompleteRes.ok, false);
     assert.equal(incompleteRes.reason, "incomplete_range_response");
 
+    // 2b. Compressed HIBP response (Content-Encoding: gzip) where wire Content-Length != decompressed length succeeds
+    const hibpGzip = new HibpPasswordScreeningProvider({
+      fetchFn: async () =>
+        new Response("1E4C9B93F3F0682250B6CF8331B7EE68FD8:100\n", {
+          status: 200,
+          headers: { "content-encoding": "gzip", "content-length": "12" },
+        }),
+    });
+    const gzipRes = await hibpGzip.lookupSha1Prefix("5BAA6");
+    assert.equal(gzipRes.ok, true);
+    assert.equal(gzipRes.entries.get("1E4C9B93F3F0682250B6CF8331B7EE68FD8"), 100);
+
     // 3. Offline dataset: missing checksum in manifest is rejected
     const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "swyra-pwd-integrity-"));
     const v1Path = path.join(tmpDir, "dataset-v1.bin");
