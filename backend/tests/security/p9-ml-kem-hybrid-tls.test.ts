@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -12,6 +12,8 @@ import {
   getNegotiatedTlsInfo,
   loadHybridTlsConfigFromEnv,
 } from "../../src/security/crypto/hybrid-tls";
+import { closeDb } from "../../src/infrastructure/database/mongo";
+import { closeRedis } from "../../src/infrastructure/redis/redis";
 
 function generateSelfSignedCert(dir: string): { cert: Buffer; key: Buffer } {
   const keyPath = path.join(dir, "server.key");
@@ -76,6 +78,10 @@ function tlsHandshakeProbe(opts: {
 }
 
 describe("P9 ML-KEM Hybrid TLS Qualification", () => {
+  after(async () => {
+    await closeRedis().catch(() => {});
+    await closeDb().catch(() => {});
+  });
   it("negotiates TLS 1.3 X25519MLKEM768 hybrid key exchange, supports classical fallback, and rejects downgrade in strict mode", async () => {
     const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "swyra-p9-tls-"));
     const { cert, key } = generateSelfSignedCert(tmpDir);
@@ -302,6 +308,7 @@ describe("P9 ML-KEM Hybrid TLS Qualification", () => {
         assert.ok(typeof oidc.jwks_uri === "string" && oidc.jwks_uri.includes("jwks"));
         assert.ok(typeof oidc.authorization_endpoint === "string" && oidc.authorization_endpoint.includes("authorize"));
       } finally {
+        server.closeAllConnections?.();
         server.close();
         await fsp.rm(tmpDir, { recursive: true, force: true });
       }

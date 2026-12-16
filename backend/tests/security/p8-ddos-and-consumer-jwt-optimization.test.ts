@@ -1,12 +1,18 @@
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { generateKeyPair, exportJWK, SignJWT } from "jose";
 import { requireAuth } from "../../../test/react-express-app/backend/src/middleware/auth";
 import { BoundedEmergencyLimiter } from "../../src/middleware/rate-limit";
 import { getTrustedClientIp } from "../../src/security/validation/security";
+import { closeDb } from "../../src/infrastructure/database/mongo";
+import { closeRedis } from "../../src/infrastructure/redis/redis";
 
 describe("P8 DDoS & Abuse Protection + Consumer JWT Optimization", () => {
+  after(async () => {
+    await closeRedis().catch(() => {});
+    await closeDb().catch(() => {});
+  });
   it("verifies 1,000 valid consumer API requests with 0 SWYRA API calls after JWKS warmup and measures p50/p95", async () => {
     const { publicKey, privateKey } = await generateKeyPair("RS256");
     const jwk = await exportJWK(publicKey);
@@ -140,6 +146,7 @@ describe("P8 DDoS & Abuse Protection + Consumer JWT Optimization", () => {
       assert.equal(introspectCalls, 1);
       delete process.env.REQUIRE_ONLINE_INTROSPECTION;
     } finally {
+      mockSwyra.closeAllConnections?.();
       mockSwyra.close();
     }
   });
