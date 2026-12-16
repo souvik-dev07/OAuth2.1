@@ -14,11 +14,12 @@ const PREFIX_COUNT = 0x100000; // 16^5 = 1,048,576 prefixes
 const SLOT_SIZE = 8; // 4-byte recordOffset + 4-byte recordCount
 const TABLE_BYTES = PREFIX_COUNT * SLOT_SIZE; // 8 MiB on disk, never loaded into RAM
 const RECORD_SIZE = 22; // 18-byte padded suffix ("0" + 35 hex chars) + 4-byte uint32 count
+const MAX_BUCKET_RECORDS = 1_000_000; // Hard cap to prevent OOM on corrupted slot headers
 
 export interface OfflineDatasetManifest {
   version: string;
   dataFile: string;
-  sha256?: string;
+  sha256: string;
 }
 
 export interface OfflineDatasetEntry {
@@ -88,6 +89,9 @@ export async function buildOfflinePasswordDataset(params: {
   const totalBytes = HEADER_SIZE + TABLE_BYTES + totalEntries * RECORD_SIZE;
   const dir = path.dirname(params.outPath);
   await fsp.mkdir(dir, { recursive: true });
+  if (fs.existsSync(params.outPath)) {
+    throw new Error(`Immutable dataset file already exists: ${params.outPath}`);
+  }
   const tmpPath = `${params.outPath}.tmp-${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
   const fh = await fsp.open(tmpPath, "w");
   try {
@@ -157,10 +161,12 @@ export class OfflineDatasetPasswordScreeningProvider implements PasswordScreenin
   private cachedMeta: {
     watchMtimeMs: number;
     watchSize: number;
+    watchIno: number;
     dataPath: string;
     dataSize: number;
+    dataMtimeMs: number;
+    dataIno: number;
     entryCount: number;
-    valid: boolean;
   } | null = null;
 
   constructor(opts: { datasetPath: string }) {
@@ -184,11 +190,22 @@ export class OfflineDatasetPasswordScreeningProvider implements PasswordScreenin
     if (
       this.cachedMeta &&
       this.cachedMeta.watchMtimeMs === watchStat.mtimeMs &&
-      this.cachedMeta.watchSize === watchStat.size
+      this.cachedMeta.watchSize === watchStat.size &&
+      this.cachedMeta.watchIno === watchStat.ino
     ) {
-      return this.cachedMeta.valid
-        ? { ok: true, dataPath: this.cachedMeta.dataPath, dataSize: this.cachedMeta.dataSize }
-        : { ok: false, reason: "dataset_corrupt" };
+      try {
+        const cachedDataStat = await fsp.stat(this.cachedMeta.dataPath);
+        if (
+          cachedDataStat.mtimeMs === this.cachedMeta.dataMtimeMs &&
+          cachedDataStat.size === this.cachedMeta.dataSize &&
+          cachedDataStat.ino === this.cachedMeta.dataIno
+        ) {
+          return { ok: true, dataPath: this.cachedMeta.dataPath, dataSize: this.cachedMeta.dataSize };
+        }
+      } catch {
+        // Fall through to full re-validation
+      }
+      this.cachedMeta = null;
     }
 
     let dataPath = this.datasetPath;
@@ -198,14 +215,30 @@ export class OfflineDatasetPasswordScreeningProvider implements PasswordScreenin
       try {
         const raw = await fsp.readFile(this.datasetPath, "utf8");
         const parsed = JSON.parse(raw) as Partial<OfflineDatasetManifest>;
-        if (!parsed || typeof parsed.version !== "string" || typeof parsed.dataFile !== "string" || !parsed.dataFile) {
-          this.cachedMeta = { watchMtimeMs: watchStat.mtimeMs, watchSize: watchStat.size, dataPath: "", dataSize: 0, entryCount: 0, valid: false };
+        if (
+          !parsed ||
+          typeof parsed.version !== "string" ||
+          !parsed.version.trim() ||
+          typeof parsed.dataFile !== "string" ||
+          !parsed.dataFile.trim()
+        ) {
+          this.cachedMeta = null;
           return { ok: false, reason: "malformed_manifest" };
         }
-        dataPath = path.resolve(path.dirname(this.datasetPath), parsed.dataFile);
-        expectedSha256 = typeof parsed.sha256 === "string" ? parsed.sha256.toLowerCase() : undefined;
+        if (typeof parsed.sha256 !== "string" || !/^[0-9a-f]{64}$/i.test(parsed.sha256)) {
+          this.cachedMeta = null;
+          return { ok: false, reason: "missing_or_invalid_manifest_checksum" };
+        }
+        const manifestDir = path.dirname(path.resolve(this.datasetPath));
+        const resolvedDataPath = path.resolve(manifestDir, parsed.dataFile);
+        if (resolvedDataPath !== manifestDir && !resolvedDataPath.startsWith(`${manifestDir}${path.sep}`)) {
+          this.cachedMeta = null;
+          return { ok: false, reason: "invalid_manifest_data_path" };
+        }
+        dataPath = resolvedDataPath;
+        expectedSha256 = parsed.sha256.toLowerCase();
       } catch {
-        this.cachedMeta = { watchMtimeMs: watchStat.mtimeMs, watchSize: watchStat.size, dataPath: "", dataSize: 0, entryCount: 0, valid: false };
+        this.cachedMeta = null;
         return { ok: false, reason: "malformed_manifest" };
       }
     }
@@ -219,14 +252,14 @@ export class OfflineDatasetPasswordScreeningProvider implements PasswordScreenin
     }
 
     if (dataStat.size < HEADER_SIZE + TABLE_BYTES) {
-      this.cachedMeta = { watchMtimeMs: watchStat.mtimeMs, watchSize: watchStat.size, dataPath, dataSize: dataStat.size, entryCount: 0, valid: false };
+      this.cachedMeta = null;
       return { ok: false, reason: "dataset_truncated" };
     }
 
     if (expectedSha256) {
       const actualSha = await computeFileSha256(dataPath).catch(() => "");
       if (!actualSha || actualSha.toLowerCase() !== expectedSha256) {
-        this.cachedMeta = { watchMtimeMs: watchStat.mtimeMs, watchSize: watchStat.size, dataPath, dataSize: dataStat.size, entryCount: 0, valid: false };
+        this.cachedMeta = null;
         return { ok: false, reason: "dataset_checksum_mismatch" };
       }
     }
@@ -247,10 +280,12 @@ export class OfflineDatasetPasswordScreeningProvider implements PasswordScreenin
       this.cachedMeta = {
         watchMtimeMs: watchStat.mtimeMs,
         watchSize: watchStat.size,
+        watchIno: watchStat.ino,
         dataPath,
         dataSize: dataStat.size,
+        dataMtimeMs: dataStat.mtimeMs,
+        dataIno: dataStat.ino,
         entryCount,
-        valid: true,
       };
       return { ok: true, dataPath, dataSize: dataStat.size };
     } finally {
@@ -282,6 +317,9 @@ export class OfflineDatasetPasswordScreeningProvider implements PasswordScreenin
       const recordCount = slot.readUInt32BE(4);
       if (recordCount === 0) {
         return { ok: true, entries: new Map() };
+      }
+      if (recordCount > MAX_BUCKET_RECORDS) {
+        return { ok: false, entries: new Map(), reason: "corrupt_bucket_too_large" };
       }
 
       const bucketByteOffset = HEADER_SIZE + TABLE_BYTES + recordOffset * RECORD_SIZE;

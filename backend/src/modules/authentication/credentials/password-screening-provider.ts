@@ -28,7 +28,7 @@ export function parsePrefixRangeText(text: string): PasswordScreeningPrefixRange
   }
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length === 0) {
-    return { ok: true, entries: new Map() };
+    return { ok: false, entries: new Map(), reason: "empty_range_response" };
   }
   const entries = new Map<string, number>();
   for (const line of lines) {
@@ -67,6 +67,23 @@ export function parsePrefixRangeJson(payload: unknown): PasswordScreeningPrefixR
   return { ok: true, entries };
 }
 
+async function readVerifiedResponseText(
+  res: Response
+): Promise<{ ok: true; text: string } | { ok: false; reason: string }> {
+  const buf = Buffer.from(await res.arrayBuffer());
+  const contentLengthHeader = res.headers.get("content-length");
+  if (contentLengthHeader !== null) {
+    const expectedLength = Number(contentLengthHeader.trim());
+    if (!Number.isSafeInteger(expectedLength) || expectedLength < 0 || buf.length !== expectedLength) {
+      return { ok: false, reason: "incomplete_range_response" };
+    }
+  }
+  if (buf.length === 0) {
+    return { ok: false, reason: "empty_range_response" };
+  }
+  return { ok: true, text: buf.toString("utf8") };
+}
+
 export class HibpPasswordScreeningProvider implements PasswordScreeningProvider {
   readonly id = "hibp";
   private readonly fetchFn: typeof fetch;
@@ -93,7 +110,11 @@ export class HibpPasswordScreeningProvider implements PasswordScreeningProvider 
       if (!res.ok) {
         return { ok: false, entries: new Map(), reason: `http_${res.status}` };
       }
-      return parsePrefixRangeText(await res.text());
+      const body = await readVerifiedResponseText(res);
+      if (!body.ok) {
+        return { ok: false, entries: new Map(), reason: body.reason };
+      }
+      return parsePrefixRangeText(body.text);
     } catch {
       return { ok: false, entries: new Map(), reason: "network_or_timeout" };
     }
@@ -139,12 +160,21 @@ export class SelfHostedPrefixPasswordScreeningProvider implements PasswordScreen
       if (!res.ok) {
         return { ok: false, entries: new Map(), reason: `http_${res.status}` };
       }
+      const body = await readVerifiedResponseText(res);
+      if (!body.ok) {
+        return { ok: false, entries: new Map(), reason: body.reason };
+      }
       const ct = (res.headers.get("content-type") || "").toLowerCase();
       if (ct.includes("application/json")) {
-        const json = await res.json().catch(() => null);
+        let json: unknown = null;
+        try {
+          json = JSON.parse(body.text);
+        } catch {
+          json = null;
+        }
         return parsePrefixRangeJson(json);
       }
-      return parsePrefixRangeText(await res.text());
+      return parsePrefixRangeText(body.text);
     } catch {
       return { ok: false, entries: new Map(), reason: "network_or_timeout" };
     }

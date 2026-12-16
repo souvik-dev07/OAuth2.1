@@ -245,4 +245,124 @@ describe("P7 Optional Google OAuth & Provider-Independent Password Screening", (
     assert.equal(corruptRes.screened, false);
     assert.equal(corruptRes.policyResult, "unscreened_fail_closed");
   });
+
+  it("enforces HIBP empty/incomplete rejection, manifest checksums, immutable files, cache invalidation, and bucket bounds", async () => {
+    const { HibpPasswordScreeningProvider, parsePrefixRangeText } = await import(
+      "../../src/modules/authentication/credentials/password-screening-provider"
+    );
+
+    // 1. Empty HIBP response is rejected
+    const emptyParsed = parsePrefixRangeText("   \r\n  ");
+    assert.equal(emptyParsed.ok, false);
+    assert.equal(emptyParsed.reason, "empty_range_response");
+
+    const hibpEmpty = new HibpPasswordScreeningProvider({
+      fetchFn: async () => new Response("", { status: 200 }),
+    });
+    const emptyRes = await hibpEmpty.lookupSha1Prefix("5BAA6");
+    assert.equal(emptyRes.ok, false);
+    assert.equal(emptyRes.reason, "empty_range_response");
+
+    // 2. Incomplete HIBP response (Content-Length mismatch) is rejected
+    const hibpIncomplete = new HibpPasswordScreeningProvider({
+      fetchFn: async () =>
+        new Response("1E4C9B93F3F0682250B6CF8331B7EE68FD8:100\n", {
+          status: 200,
+          headers: { "content-length": "999" },
+        }),
+    });
+    const incompleteRes = await hibpIncomplete.lookupSha1Prefix("5BAA6");
+    assert.equal(incompleteRes.ok, false);
+    assert.equal(incompleteRes.reason, "incomplete_range_response");
+
+    // 3. Offline dataset: missing checksum in manifest is rejected
+    const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "swyra-pwd-integrity-"));
+    const v1Path = path.join(tmpDir, "dataset-v1.bin");
+    const manifestPath = path.join(tmpDir, "manifest.json");
+    const sha1Clean = crypto.createHash("sha1").update("VeryCleanIntegrityTest!2026", "utf8").digest("hex").toUpperCase();
+    const sha1Compromised = crypto.createHash("sha1").update("CompromisedIntegrityTest!2026", "utf8").digest("hex").toUpperCase();
+
+    await buildOfflinePasswordDataset({
+      entries: [{ sha1Hex: sha1Compromised, count: 5 }],
+      outPath: v1Path,
+      manifestPath,
+      version: "v1",
+    });
+
+    // Immutable versioned files: rebuilding to the same outPath must fail
+    await assert.rejects(
+      () =>
+        buildOfflinePasswordDataset({
+          entries: [{ sha1Hex: sha1Compromised, count: 5 }],
+          outPath: v1Path,
+          version: "v1-dup",
+        }),
+      /Immutable dataset file already exists/
+    );
+
+    // Manifest without sha256 must fail closed
+    const badManifestPath = path.join(tmpDir, "bad-manifest.json");
+    await fsp.writeFile(badManifestPath, JSON.stringify({ version: "v1", dataFile: "dataset-v1.bin" }));
+    const badManifestProvider = new OfflineDatasetPasswordScreeningProvider({ datasetPath: badManifestPath });
+    const missingShaRes = await badManifestProvider.lookupSha1Prefix(sha1Clean.slice(0, 5));
+    assert.equal(missingShaRes.ok, false);
+    assert.equal(missingShaRes.reason, "missing_or_invalid_manifest_checksum");
+
+    // 4. Stale integrity-cache prevention: modifying data file without touching manifest is detected
+    const cachedProvider = new OfflineDatasetPasswordScreeningProvider({ datasetPath: manifestPath });
+    const firstLookup = await cachedProvider.lookupSha1Prefix(sha1Clean.slice(0, 5));
+    assert.equal(firstLookup.ok, true);
+
+    // Tamper with v1Path without modifying manifest.json
+    const fh = await fsp.open(v1Path, "r+");
+    try {
+      await fh.write(Buffer.from([0xff, 0xff, 0xff, 0xff]), 0, 4, 16 + 100);
+    } finally {
+      await fh.close();
+    }
+    const afterTamper = await cachedProvider.lookupSha1Prefix(sha1Clean.slice(0, 5));
+    assert.equal(afterTamper.ok, false);
+    assert.equal(afterTamper.reason, "dataset_checksum_mismatch");
+
+    // 5. Corrupted bucket allocation bound
+    const v2Path = path.join(tmpDir, "dataset-v2.bin");
+    const v2ManifestPath = path.join(tmpDir, "manifest-v2.json");
+    await buildOfflinePasswordDataset({
+      entries: [{ sha1Hex: sha1Compromised, count: 5 }],
+      outPath: v2Path,
+      manifestPath: v2ManifestPath,
+      version: "v2",
+    });
+    // Corrupt slot recordCount to 0xFFFFFFFF in v2Path and update manifest sha256 to match
+    const prefixIdx = parseInt(sha1Compromised.slice(0, 5), 16);
+    const slotPos = 16 + prefixIdx * 8;
+    const v2Fh = await fsp.open(v2Path, "r+");
+    try {
+      const badCount = Buffer.alloc(4);
+      badCount.writeUInt32BE(0xffffffff, 0);
+      await v2Fh.write(badCount, 0, 4, slotPos + 4);
+    } finally {
+      await v2Fh.close();
+    }
+    const v2Bytes = await fsp.readFile(v2Path);
+    const v2Sha = crypto.createHash("sha256").update(v2Bytes).digest("hex");
+    await fsp.writeFile(v2ManifestPath, JSON.stringify({ version: "v2", dataFile: "dataset-v2.bin", sha256: v2Sha }));
+
+    const boundedProvider = new OfflineDatasetPasswordScreeningProvider({ datasetPath: v2ManifestPath });
+    const boundedRes = await boundedProvider.lookupSha1Prefix(sha1Compromised.slice(0, 5));
+    assert.equal(boundedRes.ok, false);
+    assert.equal(boundedRes.reason, "corrupt_bucket_too_large");
+
+    // 6. Password reset & change & registration & login under fail_closed provider failure
+    const prevPolicy = process.env.PASSWORD_SCREENING_OUTAGE_POLICY;
+    process.env.PASSWORD_SCREENING_OUTAGE_POLICY = "fail_closed";
+    try {
+      const failRes = await checkCompromisedPassword("SomePassword!2026", { provider: hibpEmpty });
+      assert.equal(failRes.screened, false);
+      assert.equal(failRes.policyResult, "unscreened_fail_closed");
+    } finally {
+      if (prevPolicy === undefined) delete process.env.PASSWORD_SCREENING_OUTAGE_POLICY;
+      else process.env.PASSWORD_SCREENING_OUTAGE_POLICY = prevPolicy;
+    }
+  });
 });
