@@ -3,8 +3,8 @@
 **Status:** Single source of truth for V1 (`main`) vs V2 (`v2`) architecture, security, cryptography, infrastructure, and measured performance.  
 **Repository:** `souvik-dev07/OAuth2.1`  
 **V1 Baseline (`main`):** `941f807` (`fix(deploy): add retry loop for edge propagation and remove redundant secret length test`; Security PR #2 integrated at `828acc5`)  
-**V2 Candidate (`v2`):** `a0361f6` (`e2e report`, building on `c0558ce` and `1f63b4e`)  
-**Primary Evidence Sources:** [v2-architecture-refactor.md](reviews/v2-architecture-refactor.md), [v2-cloud-development-qualification.md](reviews/v2-cloud-development-qualification.md), [backend/UPDATE.md](../backend/UPDATE.md), [AGENTS.md](../AGENTS.md)
+**V2 Candidate (`v2`):** `1991bf8` (Final P7–P9 Architecture Qualification; remote CI `49780885992` green)  
+**Primary Evidence Sources:** [v2-final-architecture-qualification.md](reviews/v2-final-architecture-qualification.md), [v2-architecture-refactor.md](reviews/v2-architecture-refactor.md), [v2-cloud-development-qualification.md](reviews/v2-cloud-development-qualification.md), [backend/UPDATE.md](../backend/UPDATE.md), [AGENTS.md](../AGENTS.md)
 
 ---
 

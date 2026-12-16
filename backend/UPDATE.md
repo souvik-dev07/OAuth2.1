@@ -280,3 +280,10 @@ Remote source inspection covered selected backend files, not every frontend, dep
 ### Final P7–P9 Security Acceptance & Qualification Boundaries
 - **Fail-Closed TLS Config**: `loadHybridTlsConfigFromEnv` and `createHybridTlsServerOptions` reject incomplete TLS configuration, invalid `TLS_PQ_MODE` values, and `TLS_ALLOW_TLS12_FALLBACK=true` under `hybrid_strict`, never silently downgrading to plaintext or classical TLS.
 - **Boundaries**: Deployed AWS edge TLS, infrastructure-level DDoS mitigation (WAF/CDN/L3-L4), and historical backup-retention limitations for cryptographic erasure remain outside local test qualification.
+
+### Final V2 Architecture Qualification (`1991bf8`)
+- **Report:** [docs/reviews/v2-final-architecture-qualification.md](../docs/reviews/v2-final-architecture-qualification.md)
+- **Measured Benchmarks (`perf:measure` + `v2-soak-benchmark.ts`):**
+  - Login `p50=77.33ms`/`p95=98.54ms`; Session `p50=8.23ms`/`p95=13.42ms`; RS256 JWKS verify `p50=0.09ms`/`p95=0.20ms`; Soak (500 reqs, c=10): `290.2 req/s`, `0` errors.
+  - `ML-DSA-44` sign `p50=0.60ms` / verify `p50=0.38ms`; Hybrid TLS `X25519MLKEM768` handshake `p50=1.25ms` vs classical `X25519` `p50=1.17ms`.
+- **Release Recommendation:** **CONDITIONAL GO** (live mail provider, AWS edge TLS, and backup-retention boundaries documented).
