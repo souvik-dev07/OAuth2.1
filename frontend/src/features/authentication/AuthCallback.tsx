@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { BrandMark } from '@/components/BrandMark';
+import { Loader2 } from 'lucide-react';
 import { usePageTitle } from '@/hooks/usePageTitle';
 
 export const AuthCallback: React.FC = () => {
@@ -32,10 +33,8 @@ export const AuthCallback: React.FC = () => {
               <div className="mb-6">
                 <BrandMark size="lg" />
               </div>
-              <div className="flex items-center gap-1.5 py-3 mb-4">
-                <span className="size-2 rounded-full bg-[#0066B1] animate-pulse" />
-                <span className="size-2 rounded-full bg-[#1C69D4] animate-pulse [animation-delay:150ms]" />
-                <span className="size-2 rounded-full bg-[#E22718] animate-pulse [animation-delay:300ms]" />
+              <div className="flex items-center justify-center py-3 mb-4">
+                <Loader2 className="size-6 animate-spin text-primary" aria-hidden="true" />
               </div>
               <h2 className="font-heading text-xl font-semibold text-foreground">
                 Authorizing session

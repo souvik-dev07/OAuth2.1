@@ -12,21 +12,24 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
   const { isValid } = useOAuthParams();
 
   const isAuthPage = location.pathname === '/auth';
+  const isAccountPage = location.pathname.startsWith('/account');
 
   if (isAuthPage && !isValid) {
     return <InvalidRequest reason="missing_params" />;
   }
 
+  const showFloatingChrome = !isAuthPage && !isAccountPage;
+
   return (
     <TooltipProvider>
       <main className="min-h-dvh overflow-x-hidden w-full flex items-center justify-center relative bg-background text-foreground">
-        {!isAuthPage && (
+        {showFloatingChrome && (
           <div className="fixed top-4 right-4 z-50">
             <ThemeToggle />
           </div>
         )}
 
-        {!isAuthPage && (
+        {showFloatingChrome && (
           <div className="fixed top-4 left-4 z-50">
             <BrandMark />
           </div>

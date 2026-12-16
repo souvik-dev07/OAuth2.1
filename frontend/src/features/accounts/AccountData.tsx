@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AccountChooser, type BrowserAccountEntry } from "@/components/AccountChooser";
+import { AccountShell } from "@/components/AccountShell";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { csrfHeaders } from "@/lib/csrf";
 import {
   clearOwnerContextHandle,
@@ -229,96 +233,101 @@ export default function AccountData() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">Data Export & Account Deletion</h1>
-          <p className="text-sm text-muted-foreground">Account: {ownerLabel}</p>
-        </div>
-        <Link to="/account" className="text-sm underline text-muted-foreground hover:text-foreground">
-          Back to Account
-        </Link>
-      </div>
-
-      {error && (
-        <div role="alert" className="p-3 rounded bg-red-50 text-red-700 text-sm" data-testid="account-data-error">
-          {error}
-        </div>
-      )}
-
-      <section className="border rounded-lg p-5 space-y-3">
-        <h2 className="text-lg font-medium">Export Your Data</h2>
-        <p className="text-sm text-muted-foreground">
-          Prepare an encrypted export of your profile, privacy preferences, app grants, and security history. Artifacts expire after 24 hours; downloads are valid for 5 minutes once ready.
-        </p>
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            disabled={exportBusy}
-            onClick={() => void handleRequestExport()}
-            className="px-4 py-2 rounded bg-primary text-primary-foreground text-sm disabled:opacity-50"
-            data-testid="request-export-btn"
+    <AccountShell
+      activeSection="data"
+      title="Data Export & Account Deletion"
+      subtitle="Export your encrypted identity records or permanently delete this account"
+      accountLabel={ownerLabel}
+    >
+      <div className="max-w-2xl space-y-6">
+        {error && (
+          <div
+            role="alert"
+            className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+            data-testid="account-data-error"
           >
-            {exportBusy ? "Requesting..." : "Request Data Export"}
-          </button>
-          {exportJob && (
-            <button
-              type="button"
-              onClick={() => void refreshExportStatus(exportJob.jobId)}
-              className="px-3 py-2 rounded border text-sm"
-              data-testid="refresh-export-btn"
-            >
-              Refresh Status
-            </button>
-          )}
-        </div>
-        {exportJob && (
-          <div className="text-sm space-y-2 pt-2" data-testid="export-job-card">
-            <p>Job ID: <span className="font-mono">{exportJob.jobId}</span></p>
-            <p>Status: <span className="font-semibold" data-testid="export-job-status">{exportJob.status}</span></p>
-            {exportJob.downloadAvailable && (
-              <button
-                type="button"
-                onClick={() => void handleDownloadExport()}
-                className="px-4 py-2 rounded bg-green-600 text-white text-sm"
-                data-testid="download-export-btn"
-              >
-                Download Export JSON
-              </button>
-            )}
+            {error}
           </div>
         )}
-      </section>
 
-      <section className="border border-red-300 rounded-lg p-5 space-y-3">
-        <h2 className="text-lg font-medium text-red-700">Delete Account</h2>
-        <p className="text-sm text-muted-foreground">
-          Deleting this account immediately revokes its sessions and OAuth tokens, suppresses pending exports, and schedules irreversible key destruction. Other accounts in this browser stay active.
-        </p>
-        <div className="space-y-2">
-          <label className="block text-sm font-medium" htmlFor="delete-confirm-input">
-            Type DELETE to confirm
-          </label>
-          <input
-            id="delete-confirm-input"
-            type="text"
-            value={confirmText}
-            onChange={(e) => setConfirmText(e.target.value)}
-            placeholder="DELETE"
-            className="w-full px-3 py-2 border rounded text-sm"
-            data-testid="delete-confirm-input"
-          />
-        </div>
-        <button
-          type="button"
-          disabled={deleteBusy || confirmText.trim() !== "DELETE"}
-          onClick={() => void handleRequestDeletion()}
-          className="px-4 py-2 rounded bg-red-600 text-white text-sm disabled:opacity-50"
-          data-testid="confirm-delete-btn"
-        >
-          {deleteBusy ? "Deleting..." : "Delete Account Permanently"}
-        </button>
-      </section>
-    </div>
+        <section className="rounded-xl border border-border bg-card p-6 space-y-4">
+          <div className="space-y-1">
+            <h2 className="font-heading text-base font-semibold text-foreground">Export Your Data</h2>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Prepare an encrypted export of your profile, privacy preferences, app grants, and security history. Artifacts expire after 24 hours; downloads are valid for 5 minutes once ready.
+            </p>
+          </div>
+          <div className="flex items-center gap-3 flex-wrap">
+            <Button
+              type="button"
+              disabled={exportBusy}
+              onClick={() => void handleRequestExport()}
+              data-testid="request-export-btn"
+            >
+              {exportBusy ? "Requesting..." : "Request Data Export"}
+            </Button>
+            {exportJob && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void refreshExportStatus(exportJob.jobId)}
+                data-testid="refresh-export-btn"
+              >
+                Refresh Status
+              </Button>
+            )}
+          </div>
+          {exportJob && (
+            <div className="rounded-lg border border-border bg-muted/40 p-4 text-xs space-y-2" data-testid="export-job-card">
+              <p className="text-muted-foreground">
+                Job ID: <span className="font-mono text-foreground">{exportJob.jobId}</span>
+              </p>
+              <p className="text-muted-foreground">
+                Status: <span className="font-semibold text-foreground" data-testid="export-job-status">{exportJob.status}</span>
+              </p>
+              {exportJob.downloadAvailable && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void handleDownloadExport()}
+                  data-testid="download-export-btn"
+                >
+                  Download Export JSON
+                </Button>
+              )}
+            </div>
+          )}
+        </section>
+
+        <section className="rounded-xl border border-destructive/40 bg-card p-6 space-y-4">
+          <div className="space-y-1">
+            <h2 className="font-heading text-base font-semibold text-destructive">Delete Account</h2>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Deleting this account immediately revokes its sessions and OAuth tokens, suppresses pending exports, and schedules irreversible key destruction. Other accounts in this browser stay active.
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="delete-confirm-input">Type DELETE to confirm</Label>
+            <Input
+              id="delete-confirm-input"
+              type="text"
+              value={confirmText}
+              onChange={(e) => setConfirmText(e.target.value)}
+              placeholder="DELETE"
+              data-testid="delete-confirm-input"
+            />
+          </div>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={deleteBusy || confirmText.trim() !== "DELETE"}
+            onClick={() => void handleRequestDeletion()}
+            data-testid="confirm-delete-btn"
+          >
+            {deleteBusy ? "Deleting..." : "Delete Account Permanently"}
+          </Button>
+        </section>
+      </div>
+    </AccountShell>
   );
 }

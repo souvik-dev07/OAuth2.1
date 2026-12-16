@@ -68,11 +68,11 @@ export const AdminLayout: React.FC = () => {
           className="p-2 sm:p-3 min-h-screen flex-1 w-full"
         >
           <AppSidebar />
-          <SidebarInset className="bg-card md:rounded-[24px] border border-border shadow-xs min-h-[calc(100vh-24px)] flex flex-col overflow-hidden isolate">
+          <SidebarInset className="bg-card md:rounded-2xl border border-border min-h-[calc(100vh-24px)] flex flex-col overflow-hidden isolate">
             <header
               className={cn(
-                "sticky top-0 z-40 flex h-16 shrink-0 items-center justify-between gap-4 px-4 sm:px-8 border-b border-border/60 transition-colors duration-200 md:rounded-t-[23px] overflow-hidden",
-                scrolled ? "glass shadow-xs" : "bg-card/90 backdrop-blur-sm"
+                "sticky top-0 z-40 flex h-16 shrink-0 items-center justify-between gap-4 px-4 sm:px-8 border-b border-border transition-colors duration-200 md:rounded-t-2xl overflow-hidden bg-card",
+                scrolled && "shadow-xs"
               )}
             >
               <div className="flex items-center gap-3 min-w-0">
@@ -95,7 +95,7 @@ export const AdminLayout: React.FC = () => {
                       <p className="font-sans text-xs font-medium text-foreground leading-none">
                         {user?.name || 'Administrator'}
                       </p>
-                      <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-semibold tracking-wider uppercase bg-tomato/15 text-tomato border border-tomato/30">
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-medium tracking-wider uppercase bg-secondary text-foreground border border-border">
                         SUPER
                       </span>
                     </div>

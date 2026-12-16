@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { AccountShell } from "@/components/AccountShell";
 import { Button } from "@/components/ui/button";
 import { getOwnerContextHandle } from "@/lib/identityContext";
 import { csrfHeaders } from "@/lib/csrf";
@@ -90,31 +89,13 @@ export default function AccountPrivacy() {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-        <div className="flex items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="size-5 text-muted-foreground" />
-              <h1 className="font-heading text-2xl font-semibold text-foreground">
-                Privacy Settings
-              </h1>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              Control which identity claims connected OAuth apps receive
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Link
-              to="/account"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
-            >
-              <ArrowLeft className="size-3.5" />
-              Back to Account
-            </Link>
-          </div>
-        </div>
-
+    <AccountShell
+      activeSection="privacy"
+      title="Privacy Settings"
+      subtitle="Control which identity claims connected OAuth apps receive"
+      userId={privacy?.userId}
+    >
+      <div className="max-w-2xl space-y-5">
         {error && (
           <div
             role="alert"
@@ -189,6 +170,6 @@ export default function AccountPrivacy() {
           </div>
         )}
       </div>
-    </div>
+    </AccountShell>
   );
 }

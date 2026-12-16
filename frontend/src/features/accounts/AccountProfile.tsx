@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { AccountChooser, type BrowserAccountEntry } from "@/components/AccountChooser";
+import { AccountShell } from "@/components/AccountShell";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { getOwnerContextHandle, issueOwnerContext, clearOwnerContextHandle } from "@/lib/identityContext";
 import { getCsrfToken } from "@/lib/csrf";
 
@@ -126,49 +129,60 @@ export default function AccountProfile() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-background">
-      <div className="w-full max-w-md rounded-lg border bg-card p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h1 className="text-lg font-semibold">Edit Profile</h1>
-          <Link to="/account" className="text-xs underline text-muted-foreground hover:text-foreground">Back to Account</Link>
+    <AccountShell
+      activeSection="profile"
+      title="Edit Profile"
+      subtitle="Manage your display name and public handle"
+      accountLabel={profile.email}
+      userId={profile.userId}
+    >
+      <div className="max-w-xl rounded-xl border border-border bg-card p-6 space-y-5">
+        <div className="space-y-1 text-xs text-muted-foreground">
+          <p data-testid="profile-user-id" className="font-mono text-[11px]">
+            Subject: {profile.userId}
+          </p>
+          <p data-testid="profile-email">
+            Email: <span className="font-medium text-foreground">{profile.email}</span> (
+            {profile.emailVerified ? "verified" : "unverified"})
+          </p>
         </div>
-        <p className="text-xs text-muted-foreground" data-testid="profile-user-id">Subject: {profile.userId}</p>
-        <p className="text-xs text-muted-foreground" data-testid="profile-email">
-          Email: {profile.email} ({profile.emailVerified ? "verified" : "unverified"})
-        </p>
-        <form onSubmit={handleSave} className="space-y-3">
-          <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor="profile-name">Display Name</label>
-            <input
+
+        <form onSubmit={handleSave} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="profile-name">Display Name</Label>
+            <Input
               id="profile-name"
               data-testid="profile-name-input"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded border px-3 py-1.5 text-sm bg-background"
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor="profile-username">Username</label>
-            <input
+          <div className="space-y-1.5">
+            <Label htmlFor="profile-username">Username</Label>
+            <Input
               id="profile-username"
               data-testid="profile-username-input"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className="w-full rounded border px-3 py-1.5 text-sm bg-background"
             />
           </div>
-          {error && <p className="text-xs text-destructive" data-testid="profile-error">{error}</p>}
-          {saved && <p className="text-xs text-green-600" data-testid="profile-saved">Profile saved.</p>}
-          <button
-            type="submit"
-            disabled={saving}
-            data-testid="profile-save-btn"
-            className="rounded bg-primary px-3 py-1.5 text-xs text-primary-foreground"
-          >
-            {saving ? "Saving..." : "Save Profile"}
-          </button>
+          {error && (
+            <p className="text-xs text-destructive" data-testid="profile-error">
+              {error}
+            </p>
+          )}
+          {saved && (
+            <p className="text-xs text-success" data-testid="profile-saved">
+              Profile saved.
+            </p>
+          )}
+          <div className="pt-1">
+            <Button type="submit" disabled={saving} data-testid="profile-save-btn">
+              {saving ? "Saving..." : "Save Profile"}
+            </Button>
+          </div>
         </form>
       </div>
-    </div>
+    </AccountShell>
   );
 }
