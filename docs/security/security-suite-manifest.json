@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "generated_at": "2026-10-02T00:00:00Z",
   "master_command": "npm run test:all-security",
-  "total_blocking_suites": 33,
+  "total_blocking_suites": 35,
   "suites": [
     {
       "name": "test-client-mode-transition",
