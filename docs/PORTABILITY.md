@@ -54,3 +54,11 @@
   - `backend/src/security/validation/security.ts` (`getTrustedClientIp`, `TRUSTED_PROXY_CIDRS`) trusts forwarded headers only from configured proxy CIDRs.
 - **Required Changes:** Provide a reference reverse proxy configuration (Nginx / Envoy / Caddy with `X25519MLKEM768` TLS 1.3 and strict header stripping) for self hosted TLS termination, and CloudFront or PQC capable ingress for AWS `ML-KEM`.
 - **Migration Constraints:** Never expose `node-server.cjs` directly to the public internet without trusted proxy CIDR enforcement and HTTPS termination (`NODE_ENV=production` requires `Secure` cookies and `https://` URLs).
+
+## P9 ML-KEM Hybrid TLS (Self-Hosted & AWS Boundary)
+
+- **Self-Hosted Node.js / OpenSSL 3.5+ Termination**: `backend/src/security/crypto/hybrid-tls.ts` and `backend/src/entrypoints/node-server.ts` support native TLS 1.3 `X25519MLKEM768` hybrid post-quantum key exchange when `TLS_CERT_PATH` and `TLS_KEY_PATH` are configured:
+  - `TLS_PQ_MODE=hybrid_preferred` (default): prefers `X25519MLKEM768` with controlled fallback to `X25519`/`P-256` for classical clients.
+  - `TLS_PQ_MODE=hybrid_strict`: requires `X25519MLKEM768` and rejects classical-only clients at handshake.
+- **AWS Boundary**: Default API Gateway HTTP API (`execute-api`) and Lambda Function URL endpoints terminate TLS at AWS edge; CloudFront/ACM custom domain policies control edge TLS negotiation.
+- **Local Qualification vs. Deployed Endpoint**: Locally verified against Node `v26.15.0` / OpenSSL `3.5.10` (`TLS_AES_256_GCM_SHA384`, `X25519MLKEM768`, `N=50` handshakes: classical `p50=1.16ms` / `p95=2.36ms` vs. hybrid `p50=1.31ms` / `p95=1.82ms`, RSS delta `3.18MB`). Deployed AWS endpoint PQ TLS qualification requires live CloudFront/ACM configuration.

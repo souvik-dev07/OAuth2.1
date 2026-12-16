@@ -123,7 +123,12 @@ app.use("/api/auth/*", async (c, next) => {
 app.use("/api/auth/oauth2/token", oauthTokenRateLimit);
 app.use("/api/auth/oauth2/authorize", oauthAuthorizeRateLimit);
 app.use("/api/identity/registration/*", registrationIpRateLimit);
-app.use("/api/auth/*", authRateLimit);
+app.use("/api/auth/*", async (c, next) => {
+	if (c.req.path === "/api/auth/oauth2/token" || c.req.path === "/api/auth/oauth2/authorize") {
+		return next();
+	}
+	return authRateLimit(c, next);
+});
 app.use("/api/admin/*", requireAdmin);
 
 // P0-5: Global error handler — prevents unhandled exceptions from leaking stack

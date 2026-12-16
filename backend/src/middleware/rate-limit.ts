@@ -225,7 +225,7 @@ export const registrationIpRateLimit = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 30,
   prefix: "registration_ip",
-  limiterName: "signIn",
+  limiterName: "registrationIp",
   sensitivity: "auth",
 });
 
@@ -233,7 +233,7 @@ export const oauthTokenRateLimit = createRateLimiter({
   windowMs: 60 * 1000,
   limit: 60,
   prefix: "oauth_token",
-  limiterName: "signIn",
+  limiterName: "oauthToken",
   sensitivity: "auth",
 });
 
@@ -241,6 +241,6 @@ export const oauthAuthorizeRateLimit = createRateLimiter({
   windowMs: 60 * 1000,
   limit: 60,
   prefix: "oauth_authorize",
-  limiterName: "signIn",
+  limiterName: "oauthAuthorize",
   sensitivity: "auth",
 });

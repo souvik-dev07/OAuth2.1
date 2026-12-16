@@ -266,3 +266,13 @@ Remote source inspection covered selected backend files, not every frontend, dep
   - Mounted `oauthTokenRateLimit`, `oauthAuthorizeRateLimit`, and `registrationIpRateLimit` in `app.ts`, and enforced `config.trustedProxyCidrs` in `createRateLimiter` to ignore spoofed `X-Forwarded-For` / `X-Real-IP` headers.
   - Note: Application-level rate limiting and `BoundedEmergencyLimiter` complement—but do not replace—infrastructure-level DDoS mitigation (WAF, CDN, L3/L4 rate limiting).
 - **Verified**: `typecheck` passed, `test:google-password-portability` (4/4) passed, `p8-ddos-and-consumer-jwt-optimization.test.ts` (2/2, 1,000 local JWT verifications at `p50=0.10ms`, `p95=0.23ms`) passed.
+
+## P9 ML-KEM Hybrid TLS Qualification (v2)
+
+- **Hybrid TLS Implementation**: Added `backend/src/security/crypto/hybrid-tls.ts` and optional HTTPS/TLS 1.3 termination in `backend/src/entrypoints/node-server.ts` (`X25519MLKEM768` via OpenSSL 3.5.10, `hybrid_preferred` fallback, `hybrid_strict` downgrade rejection).
+- **P7/P8 Regression Closures**:
+  - Atomic no-overwrite dataset publishing via `fsp.link(tmpPath, outPath)` in `offline-password-dataset.ts`.
+  - Independent Redis route budgets (`oauthToken`, `oauthAuthorize`, `registrationIp`) in `redis.ts` and duplicate-counting prevention in `app.ts`.
+  - Next.js `REQUIRED_SCOPES` & `assertAccessToken` enforcement in `test/next-app/src/app/api/secure-data/route.ts`.
+  - Registered `test:ddos-consumer-jwt` and `test:ml-kem-hybrid-tls` in `backend/package.json`, `run-all-security.ts`, `security-suite-manifest.json`, and `.github/workflows/ci.yml`.
+- **Verified**: `test:ml-kem-hybrid-tls` passed (`TLSv1.3`, `X25519MLKEM768`, classical fallback + strict downgrade rejection; `N=50` handshake benchmark: classical `p50=1.16ms`/`p95=2.36ms`, hybrid `p50=1.31ms`/`p95=1.82ms`).

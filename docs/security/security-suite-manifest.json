@@ -324,6 +324,22 @@
       "purpose": "Verifies optional Google OAuth startup and capabilities, partial-credential rejection, and provider-independent password screening (HIBP, self-hosted prefix API, offline indexed dataset atomic updates, and fail-closed corruption handling).",
       "blocking": true,
       "classification": "security_gate"
+    },
+    {
+      "name": "p8-ddos-and-consumer-jwt-optimization",
+      "file": "tests/security/p8-ddos-and-consumer-jwt-optimization.test.ts",
+      "command": "npm run test:ddos-consumer-jwt",
+      "purpose": "Verifies 1,000 local consumer JWT verifications with 0 SWYRA API calls after JWKS warmup, ID token rejection, invalid JWT no-introspection, bounded emergency rate limiting, and spoofed forwarding header rejection.",
+      "blocking": true,
+      "classification": "security_gate"
+    },
+    {
+      "name": "p9-ml-kem-hybrid-tls",
+      "file": "tests/security/p9-ml-kem-hybrid-tls.test.ts",
+      "command": "npm run test:ml-kem-hybrid-tls",
+      "purpose": "Verifies TLS 1.3 X25519MLKEM768 hybrid key exchange negotiation, classical TLS fallback, strict-mode downgrade rejection, and classical vs hybrid handshake benchmarks.",
+      "blocking": true,
+      "classification": "security_gate"
     }
   ]
 }

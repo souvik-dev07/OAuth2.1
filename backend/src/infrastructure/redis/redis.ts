@@ -58,6 +58,9 @@ function buildRateLimiters(client: RedisEvalAdapter | null) {
     corsLookup: makeLimiter(client, 30, 60, `${kp}:rl:corslookup`),
     credentialStuffingTarget: makeLimiter(client, 15, 300, `${kp}:rl:target`),
     userInfo: makeLimiter(client, 60, 60, `${kp}:rl:userinfo`),
+    oauthToken: makeLimiter(client, 60, 60, `${kp}:rl:oauthtoken`),
+    oauthAuthorize: makeLimiter(client, 60, 60, `${kp}:rl:oauthauthz`),
+    registrationIp: makeLimiter(client, 30, 900, `${kp}:rl:regip`),
   };
 }
 

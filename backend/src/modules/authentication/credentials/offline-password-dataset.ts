@@ -89,11 +89,8 @@ export async function buildOfflinePasswordDataset(params: {
   const totalBytes = HEADER_SIZE + TABLE_BYTES + totalEntries * RECORD_SIZE;
   const dir = path.dirname(params.outPath);
   await fsp.mkdir(dir, { recursive: true });
-  if (fs.existsSync(params.outPath)) {
-    throw new Error(`Immutable dataset file already exists: ${params.outPath}`);
-  }
   const tmpPath = `${params.outPath}.tmp-${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
-  const fh = await fsp.open(tmpPath, "w");
+  const fh = await fsp.open(tmpPath, "wx");
   try {
     const header = Buffer.alloc(HEADER_SIZE);
     MAGIC.copy(header, 0);
@@ -128,7 +125,16 @@ export async function buildOfflinePasswordDataset(params: {
     await fh.close();
   }
 
-  await fsp.rename(tmpPath, params.outPath);
+  try {
+    await fsp.link(tmpPath, params.outPath);
+  } catch (err: any) {
+    if (err?.code === "EEXIST") {
+      throw new Error(`Immutable dataset file already exists: ${params.outPath}`);
+    }
+    throw err;
+  } finally {
+    await fsp.unlink(tmpPath).catch(() => {});
+  }
   const sha256 = await computeFileSha256(params.outPath);
 
   if (params.manifestPath) {

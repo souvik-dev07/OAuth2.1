@@ -40,6 +40,8 @@
     "test:provider-portability": "node --import tsx tests/security/p2-provider-portability.test.ts",
     "test:openbao-key-provider": "node --import tsx tests/security/p6b-openbao-account-key-provider.test.ts",
     "test:google-password-portability": "node --import tsx tests/security/p7-google-and-password-screening.test.ts",
+    "test:ddos-consumer-jwt": "NODE_PATH=./node_modules NODE_ENV=test MONGO_URI=${MONGO_URI:-mongodb://127.0.0.1:27017/test} BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:-test-secret-012345678901234567890123} BETTER_AUTH_URL=${BETTER_AUTH_URL:-http://127.0.0.1:3000} FRONTEND_URL=${FRONTEND_URL:-http://127.0.0.1:5173} node --import tsx tests/security/p8-ddos-and-consumer-jwt-optimization.test.ts",
+    "test:ml-kem-hybrid-tls": "NODE_ENV=test MONGO_URI=${MONGO_URI:-mongodb://127.0.0.1:27017/test} BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:-test-secret-012345678901234567890123} BETTER_AUTH_URL=${BETTER_AUTH_URL:-http://127.0.0.1:3000} FRONTEND_URL=${FRONTEND_URL:-http://127.0.0.1:5173} node --import tsx tests/security/p9-ml-kem-hybrid-tls.test.ts",
     "test:client-policy-classification": "tsx tests/unit/client-policy-classification.test.ts",
     "test:client-policy-auth-methods": "tsx tests/unit/client-policy-auth-methods.test.ts",
     "test:client-policy-audit-cli": "tsx tests/unit/client-policy-audit-cli.test.ts",

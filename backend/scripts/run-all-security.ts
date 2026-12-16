@@ -74,6 +74,8 @@ const securityTestFiles = [
   "tests/security/p2-provider-portability.test.ts",
   "tests/security/p6b-openbao-account-key-provider.test.ts",
   "tests/security/p7-google-and-password-screening.test.ts",
+  "tests/security/p8-ddos-and-consumer-jwt-optimization.test.ts",
+  "tests/security/p9-ml-kem-hybrid-tls.test.ts",
   "tests/security/test-client-mode-transition.ts",
   "tests/security/cross-client-refresh-matrix.ts",
   "tests/security/full-production-adversarial-suite.ts",

@@ -300,6 +300,14 @@ jobs:
         working-directory: backend
         run: npm run test:google-password-portability
 
+      - name: Run P8 DDoS & Consumer JWT Optimization Tests
+        working-directory: backend
+        run: npm run test:ddos-consumer-jwt
+
+      - name: Run P9 ML-KEM Hybrid TLS Qualification Tests
+        working-directory: backend
+        run: npm run test:ml-kem-hybrid-tls
+
       - name: Stop Shared Test MongoDB Service (Docker)
         if: always()
         run: npm run test:mongo:stop

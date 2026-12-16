@@ -23,6 +23,15 @@ function assertAccessToken(payload: Record<string, unknown>, header: { typ?: str
   if (payload.token_use && payload.token_use !== 'access') {
     throw new Error('Invalid token_use for access token');
   }
+  const requiredScopes = process.env.REQUIRED_SCOPES
+    ? process.env.REQUIRED_SCOPES.split(/\s+/).filter(Boolean)
+    : [];
+  if (requiredScopes.length > 0) {
+    const granted = typeof payload.scope === 'string' ? payload.scope.split(/\s+/).filter(Boolean) : [];
+    if (requiredScopes.some((s) => !granted.includes(s))) {
+      throw new Error('Insufficient scope for access token');
+    }
+  }
 }
 
 let jwks: ReturnType<typeof createRemoteJWKSet> | null = null;
