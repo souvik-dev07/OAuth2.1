@@ -287,3 +287,19 @@ Remote source inspection covered selected backend files, not every frontend, dep
   - Login `p50=77.33ms`/`p95=98.54ms`; Session `p50=8.23ms`/`p95=13.42ms`; RS256 JWKS verify `p50=0.09ms`/`p95=0.20ms`; Soak (500 reqs, c=10): `290.2 req/s`, `0` errors.
   - `ML-DSA-44` sign `p50=0.60ms` / verify `p50=0.38ms`; Hybrid TLS `X25519MLKEM768` handshake `p50=1.25ms` vs classical `X25519` `p50=1.17ms`.
 - **Release Recommendation:** **CONDITIONAL GO** (live mail provider, AWS edge TLS, and backup-retention boundaries documented).
+
+### Independent Adversarial Security Audit (`a320648`)
+- **Report:** [docs/reviews/v2-security-audit.md](../docs/reviews/v2-security-audit.md)
+- **Findings:** `0` Critical, `0` High, `3` Medium (`SA-001` recovery/TOTP rate limiters bypassing Redis, `SA-002` webhook transport SSRF IP check, `SA-003` SAM FunctionUrl `AuthType: NONE` fallback / plaintext env secrets), `2` Low (`SA-004` `csrf.ts` `x-forwarded-proto`, `SA-005` backup code `indexOf`), `2` Informational (`SA-006`, `SA-007`).
+- **Blocked / Not Tested:** `npm audit` (network command denied by policy), live AWS edge TLS & live production mail delivery.
+- **Recommendation:** **CONDITIONAL GO** (audit complete; no application code modified pending remediation approval).
+
+### Security Audit Remediation (`SA-001`–`SA-005`, `TLS_ENABLED`, Consumer Claim Trust)
+- **Remediated:**
+  - `SA-001`: Dedicated Redis limiters (`recoveryIp`, `recoveryAccount`, `totpIp`, `totpSubject`, `contextIssueIp`) wired in `redis.ts`, `recovery.ts`, and `totp.ts`.
+  - `SA-002`: `validateOutboundWebhookUrl` SSRF/DNS-rebinding guard + `redirect: "error"` in `webhook-transport.ts`.
+  - `SA-003`: `EnableHttpApi` defaulted to `"true"` (`AWS_IAM` Function URL guard) in `backend/template.yaml`.
+  - `SA-004`: `csrfProtection` derives `secure`/`sameSite` from verified `config.env === "production"` / direct HTTPS, never raw `x-forwarded-proto`.
+  - `SA-005`: Constant-time `timingSafeEqualStr` backup-code comparison in `recovery.ts`.
+  - `TLS_ENABLED` & Consumer Claims: Rejected invalid/conflicting `TLS_ENABLED` in `hybrid-tls.ts`; prevented `sessionUser` override of verified JWT claims in `test/react-express-app/backend/src/middleware/auth.ts`.
+- **Verified:** `typecheck`, `build`, `build:node`, `security:docs-check`, `test:ddos-consumer-jwt` (4/4), `test:ml-kem-hybrid-tls` (2/2), `p4-backup-code-recovery.test.ts` (5/5).

@@ -64,12 +64,13 @@ export async function csrfProtection(c: Context, next: Next) {
   let token = getCookie(c, CSRF_COOKIE);
   if (!token) {
     token = generateToken();
-    const proto = c.req.header("x-forwarded-proto") || (c.req.url.startsWith("https://") ? "https" : "http");
-    const isHttps = proto === "https";
+    const isProd = config.env === "production";
+    const isDirectHttps = c.req.url.startsWith("https://");
+    const isHttps = isProd || isDirectHttps;
     setCookie(c, CSRF_COOKIE, token, {
       httpOnly: false,
-      sameSite: isHttps && config.env === "production" ? "none" : "lax",
-      secure: isHttps && config.env === "production",
+      sameSite: isHttps && isProd ? "none" : "lax",
+      secure: isHttps,
       path: "/",
     });
   }

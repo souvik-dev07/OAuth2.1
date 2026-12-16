@@ -246,9 +246,8 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
         assertAccessTokenClaims(payload as Record<string, unknown>, protectedHeader, requiredScopes);
 
         if (!requireOnlineIntrospection) {
-          req.user = (sessionUser && Object.keys(sessionUser).length > 0)
-            ? (sessionUser as AuthenticatedRequest['user'])
-            : (payload as AuthenticatedRequest['user']);
+          // Never allow client-controlled sessionUser fields to populate or override verified JWT claims
+          req.user = payload as AuthenticatedRequest['user'];
           req.accessToken = token;
           return next();
         }

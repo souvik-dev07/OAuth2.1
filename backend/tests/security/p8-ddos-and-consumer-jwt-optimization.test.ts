@@ -145,6 +145,27 @@ describe("P8 DDoS & Abuse Protection + Consumer JWT Optimization", () => {
       assert.equal(onlineRes.status, 200);
       assert.equal(introspectCalls, 1);
       delete process.env.REQUIRE_ONLINE_INTROSPECTION;
+
+      // Client-controlled session cookie user claims cannot override verified JWT payload
+      const tamperedCookie = JSON.stringify({
+        access_token: validAccessToken,
+        expires_at: Date.now() + 600_000,
+        user: { sub: "forged-admin", role: "super-admin" },
+      });
+      const reqWithCookie: any = { headers: {}, cookies: { app_session: tamperedCookie } };
+      const verifiedUser: any = await new Promise((resolve) => {
+        const res: any = {
+          statusCode: 200,
+          status(code: number) { this.statusCode = code; return this; },
+          json(b: any) { resolve({ status: this.statusCode, body: b }); },
+          cookie() {},
+          clearCookie() {},
+        };
+        requireAuth(reqWithCookie, res, () => resolve({ status: 200, user: reqWithCookie.user }));
+      });
+      assert.equal(verifiedUser.status, 200);
+      assert.equal(verifiedUser.user.sub, "user-1");
+      assert.notEqual(verifiedUser.user.role, "super-admin");
     } finally {
       mockSwyra.closeAllConnections?.();
       mockSwyra.close();
@@ -226,6 +247,63 @@ describe("P8 DDoS & Abuse Protection + Consumer JWT Optimization", () => {
       assert.equal(signInLimited, 1);
     } finally {
       setRedisClientForTesting(null);
+    }
+  });
+
+  it("enforces Redis recovery/TOTP limiters (SA-001), webhook SSRF blocking (SA-002), and CSRF cookie Secure flag (SA-004)", async () => {
+    const { Hono } = await import("hono");
+    const { setRedisClientForTesting } = await import("../../src/infrastructure/redis/redis");
+    const { recoveryIpRateLimit } = await import("../../src/modules/authentication/recovery/recovery");
+    const { totpIpRateLimit } = await import("../../src/modules/authentication/mfa/totp");
+    const { validateOutboundWebhookUrl } = await import("../../src/infrastructure/mail/webhook-transport");
+    const { csrfProtection } = await import("../../src/middleware/csrf");
+    const { config } = await import("../../src/config");
+
+    // SA-001: Recovery & TOTP limiters hit Redis instead of falling back to MongoDB
+    const hitKeys: string[] = [];
+    setRedisClientForTesting({
+      async eval(_script, keys, args) {
+        hitKeys.push(keys[0]);
+        const limit = Number(args[1]);
+        return [1, limit - 1];
+      },
+      async get() { return null; },
+      async set() {},
+      async del() { return 0; },
+      async ping() { return "PONG"; },
+    });
+    try {
+      const app = new Hono();
+      app.post("/rec", recoveryIpRateLimit, (c) => c.json({ ok: true }));
+      app.post("/totp", totpIpRateLimit, (c) => c.json({ ok: true }));
+      assert.equal((await app.request("/rec", { method: "POST" })).status, 200);
+      assert.equal((await app.request("/totp", { method: "POST" })).status, 200);
+      assert.ok(hitKeys.some((k) => k.includes(":rl:recovery:ip:")));
+      assert.ok(hitKeys.some((k) => k.includes(":rl:totp:ip:")));
+    } finally {
+      setRedisClientForTesting(null);
+    }
+
+    // SA-002: Outbound mail webhook blocks metadata & RFC1918 SSRF targets
+    await assert.rejects(() => validateOutboundWebhookUrl("http://169.254.169.254/latest/meta-data/"), /Disallowed|Blocked/);
+    await assert.rejects(() => validateOutboundWebhookUrl("https://10.0.0.5/webhook"), /Blocked restricted/);
+    await assert.rejects(() => validateOutboundWebhookUrl("https://192.168.1.10/webhook"), /Blocked restricted/);
+
+    // SA-004: CSRF cookie ignores spoofed x-forwarded-proto=http in production
+    const prevNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      const csrfApp = new Hono();
+      csrfApp.use("*", csrfProtection);
+      csrfApp.get("/probe", (c) => c.json({ ok: true }));
+      const res = await csrfApp.request("/probe", {
+        headers: { "x-forwarded-proto": "http" },
+      });
+      const setCookie = res.headers.get("set-cookie") || "";
+      assert.match(setCookie, /Secure/i);
+      assert.match(setCookie, /SameSite=None/i);
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
     }
   });
 });

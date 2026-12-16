@@ -17,6 +17,7 @@ export const totpIpRateLimit = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 20,
   prefix: "rl:totp:ip",
+  limiterName: "totpIp",
   sensitivity: "auth",
 });
 
@@ -24,6 +25,7 @@ export const totpSubjectRateLimit = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 20,
   prefix: "rl:totp:subj",
+  limiterName: "totpSubject",
   sensitivity: "auth",
   keyFn: async (c: Context) => {
     const h = c.req.header("x-identity-context");
@@ -35,6 +37,7 @@ export const contextIssueIpRateLimit = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 30,
   prefix: "rl:ctx:ip",
+  limiterName: "contextIssueIp",
   sensitivity: "auth",
 });
 

@@ -4,7 +4,7 @@ import { ObjectId } from "mongodb";
 import { makeSignature, symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { getDb } from "../../../infrastructure/database/mongo";
 import { authProvider } from "../../../infrastructure/better-auth/auth";
-import { hasDangerousMongoKeys } from "../../../security/validation/security";
+import { hasDangerousMongoKeys, timingSafeEqualStr } from "../../../security/validation/security";
 import { config } from "../../../config";
 import { createRateLimiter } from "../../../middleware/rate-limit";
 import { digestToken } from "../registration/registration-crypto";
@@ -13,6 +13,7 @@ export const recoveryIpRateLimit = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 10,
   prefix: "rl:recovery:ip:",
+  limiterName: "recoveryIp",
   sensitivity: "auth",
 });
 
@@ -20,6 +21,7 @@ export const recoveryAccountRateLimit = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 5,
   prefix: "rl:recovery:acct:",
+  limiterName: "recoveryAccount",
   sensitivity: "auth",
   keyFn: async (c: Context) => {
     const body = await c.req.raw.clone().json().catch(() => null);
@@ -98,7 +100,12 @@ export async function handleBackupCodeRecovery(c: Context): Promise<Response> {
       }
       const decrypted = await symmetricDecrypt({ key: ctx.secret, data: twoFactorDoc.backupCodes });
       const codes: string[] = JSON.parse(decrypted);
-      const idx = codes.indexOf(submittedCode);
+      let idx = -1;
+      for (let i = 0; i < codes.length; i++) {
+        if (typeof codes[i] === "string" && timingSafeEqualStr(codes[i], submittedCode)) {
+          idx = i;
+        }
+      }
       if (idx < 0) {
         throw new Error("ERR_INVALID_BACKUP_CODE");
       }

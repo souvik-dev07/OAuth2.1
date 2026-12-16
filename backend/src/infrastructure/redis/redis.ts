@@ -61,6 +61,11 @@ function buildRateLimiters(client: RedisEvalAdapter | null) {
     oauthToken: makeLimiter(client, 60, 60, `${kp}:rl:oauthtoken`),
     oauthAuthorize: makeLimiter(client, 60, 60, `${kp}:rl:oauthauthz`),
     registrationIp: makeLimiter(client, 30, 900, `${kp}:rl:regip`),
+    recoveryIp: makeLimiter(client, 10, 900, `${kp}:rl:recovery:ip`),
+    recoveryAccount: makeLimiter(client, 5, 900, `${kp}:rl:recovery:acct`),
+    totpIp: makeLimiter(client, 20, 900, `${kp}:rl:totp:ip`),
+    totpSubject: makeLimiter(client, 20, 900, `${kp}:rl:totp:subj`),
+    contextIssueIp: makeLimiter(client, 30, 900, `${kp}:rl:ctx:ip`),
   };
 }
 

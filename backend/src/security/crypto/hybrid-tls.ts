@@ -92,6 +92,9 @@ export function getNegotiatedTlsInfo(socket: tls.TLSSocket): NegotiatedTlsInfo {
  */
 export function loadHybridTlsConfigFromEnv(): HybridTlsConfig | null {
   const tlsEnabledRaw = process.env.TLS_ENABLED?.trim().toLowerCase();
+  if (tlsEnabledRaw !== undefined && tlsEnabledRaw !== "" && tlsEnabledRaw !== "true" && tlsEnabledRaw !== "false") {
+    throw new Error(`Invalid TLS_ENABLED "${process.env.TLS_ENABLED}": expected "true" or "false"`);
+  }
   const certPath = process.env.TLS_CERT_PATH?.trim();
   const keyPath = process.env.TLS_KEY_PATH?.trim();
   const caPath = process.env.TLS_CA_PATH?.trim();
@@ -107,8 +110,8 @@ export function loadHybridTlsConfigFromEnv(): HybridTlsConfig | null {
     allowTls12;
 
   if (!anyTlsConfigured || tlsEnabledRaw === "false") {
-    if (tlsEnabledRaw === "false" && (certPath || keyPath)) {
-      throw new Error("Conflicting TLS configuration: TLS_ENABLED=false with TLS_CERT_PATH/TLS_KEY_PATH set");
+    if (tlsEnabledRaw === "false" && (certPath || keyPath || rawModeEnv === "hybrid_strict")) {
+      throw new Error("Conflicting TLS configuration: TLS_ENABLED=false with TLS_CERT_PATH/TLS_KEY_PATH or hybrid_strict set");
     }
     return null;
   }

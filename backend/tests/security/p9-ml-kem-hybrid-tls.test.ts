@@ -269,6 +269,14 @@ describe("P9 ML-KEM Hybrid TLS Qualification", () => {
       process.env.TLS_ALLOW_TLS12_FALLBACK = "true";
       assert.throws(() => loadHybridTlsConfigFromEnv(), /TLS_ALLOW_TLS12_FALLBACK cannot be enabled/);
 
+      // 4b. Invalid TLS_ENABLED and conflicting TLS_ENABLED=false + hybrid_strict throw
+      process.env.TLS_ENABLED = "maybe";
+      assert.throws(() => loadHybridTlsConfigFromEnv(), /Invalid TLS_ENABLED/);
+      process.env.TLS_ENABLED = "false";
+      delete process.env.TLS_ALLOW_TLS12_FALLBACK;
+      assert.throws(() => loadHybridTlsConfigFromEnv(), /Conflicting TLS configuration/);
+      delete process.env.TLS_ENABLED;
+
       // 5. Real Hono SWYRA app over negotiated ML-KEM Hybrid TLS
       process.env.TLS_PQ_MODE = "hybrid_preferred";
       delete process.env.TLS_ALLOW_TLS12_FALLBACK;
