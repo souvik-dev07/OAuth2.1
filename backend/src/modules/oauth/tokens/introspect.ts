@@ -153,12 +153,14 @@ export async function handleOAuthIntrospect(c: any): Promise<Response> {
 
             let kid: string | undefined;
             let headerAlg: string | undefined;
+            let headerTyp: string | undefined;
             try {
                 const header = decodeProtectedHeader(token);
                 kid = header.kid;
                 headerAlg = header.alg;
+                headerTyp = typeof header.typ === "string" ? header.typ.toLowerCase() : undefined;
             } catch {}
-            if (!kid) {
+            if (!kid || headerTyp === "id+jwt") {
                 return c.json({ active: false }, 200);
             }
             const resolvedKey = await getIdpPublicKeyWithAlg(kid);
@@ -170,10 +172,26 @@ export async function handleOAuthIntrospect(c: any): Promise<Response> {
                 const { payload } = await jwtVerify(token, resolvedKey.key, {
                     algorithms: [resolvedKey.alg],
                     issuer: config.auth.baseURL,
+                    requiredClaims: ["exp", "iat", "sub"],
+                    clockTolerance: 30,
                 });
 
                 const nowSec = Math.floor(Date.now() / 1000);
-                if (payload.exp && payload.exp <= nowSec) {
+                if (
+                    typeof payload.exp !== "number" ||
+                    !Number.isFinite(payload.exp) ||
+                    payload.exp <= nowSec - 30 ||
+                    typeof payload.iat !== "number" ||
+                    !Number.isFinite(payload.iat) ||
+                    payload.iat > nowSec + 30
+                ) {
+                    return c.json({ active: false }, 200);
+                }
+                if (
+                    payload.token_use === "id" ||
+                    (payload.token_use && payload.token_use !== "access") ||
+                    (payload.nonce && !payload.scope)
+                ) {
                     return c.json({ active: false }, 200);
                 }
 

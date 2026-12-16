@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "generated_at": "2026-10-02T00:00:00Z",
   "master_command": "npm run test:all-security",
-  "total_blocking_suites": 35,
+  "total_blocking_suites": 36,
   "suites": [
     {
       "name": "test-client-mode-transition",
@@ -338,6 +338,14 @@
       "file": "tests/security/p9-ml-kem-hybrid-tls.test.ts",
       "command": "npm run test:ml-kem-hybrid-tls",
       "purpose": "Verifies TLS 1.3 X25519MLKEM768 hybrid key exchange negotiation, classical TLS fallback, strict-mode downgrade rejection, and classical vs hybrid handshake benchmarks.",
+      "blocking": true,
+      "classification": "security_gate"
+    },
+    {
+      "name": "p10-token-lifecycle-and-token-bucket",
+      "file": "tests/security/p10-token-lifecycle-and-token-bucket.test.ts",
+      "command": "npm run test:token-lifecycle-bucket",
+      "purpose": "Verifies RFC 9068 access token claims, ID-token/missing-exp/future-iat rejection on userinfo, and hierarchical Redis Token Bucket per-user/per-app quota isolation with Retry-After.",
       "blocking": true,
       "classification": "security_gate"
     }

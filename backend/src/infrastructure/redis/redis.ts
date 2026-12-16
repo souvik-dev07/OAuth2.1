@@ -2,6 +2,7 @@ import { Redis as UpstashRedis } from "@upstash/redis";
 import { Ratelimit } from "@upstash/ratelimit";
 import { config } from "../../config";
 import { TcpRedisClient, TcpSlidingWindowLimiter } from "./tcp-client";
+import { RedisTokenBucketLimiter } from "./token-bucket";
 import type { RateLimiterAdapter, RedisEvalAdapter } from "./types";
 
 export const redisProvider = config.redis.activeProvider;
@@ -46,9 +47,23 @@ function makeLimiter(
   return new TcpSlidingWindowLimiter(client, maxRequests, windowSeconds * 1000, prefix);
 }
 
+function envPositiveNumber(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
 function buildRateLimiters(client: RedisEvalAdapter | null) {
   if (!client) return undefined;
   const kp = config.redis.keyPrefix;
+  const userCap = envPositiveNumber("RATE_LIMIT_USER_CAPACITY", 60);
+  const userRefill = envPositiveNumber("RATE_LIMIT_USER_REFILL_PER_SEC", 2);
+  const appCap = envPositiveNumber("RATE_LIMIT_APP_CAPACITY", 600);
+  const appRefill = envPositiveNumber("RATE_LIMIT_APP_REFILL_PER_SEC", 20);
+  const globalCap = envPositiveNumber("RATE_LIMIT_GLOBAL_CAPACITY", 5000);
+  const globalRefill = envPositiveNumber("RATE_LIMIT_GLOBAL_REFILL_PER_SEC", 200);
+
   return {
     signIn: makeLimiter(client, 20, 60, `${kp}:rl:signin`),
     twoFactor: makeLimiter(client, 10, 60, `${kp}:rl:2fa`),
@@ -66,6 +81,21 @@ function buildRateLimiters(client: RedisEvalAdapter | null) {
     totpIp: makeLimiter(client, 20, 900, `${kp}:rl:totp:ip`),
     totpSubject: makeLimiter(client, 20, 900, `${kp}:rl:totp:subj`),
     contextIssueIp: makeLimiter(client, 30, 900, `${kp}:rl:ctx:ip`),
+    userApiBucket: new RedisTokenBucketLimiter(client, {
+      capacity: userCap,
+      refillPerSecond: userRefill,
+      prefix: `${kp}:tb:user`,
+    }),
+    appApiBucket: new RedisTokenBucketLimiter(client, {
+      capacity: appCap,
+      refillPerSecond: appRefill,
+      prefix: `${kp}:tb:app`,
+    }),
+    globalServiceBucket: new RedisTokenBucketLimiter(client, {
+      capacity: globalCap,
+      refillPerSecond: globalRefill,
+      prefix: `${kp}:tb:global`,
+    }),
   };
 }
 
@@ -95,10 +125,14 @@ export type RateLimiterName = keyof NonNullable<typeof rateLimiters>;
 export async function checkRateLimit(
   limiter: RateLimiterAdapter,
   key: string,
-): Promise<{ allowed: boolean; remaining: number }> {
+): Promise<{ allowed: boolean; remaining: number; retryAfterSeconds?: number }> {
   try {
     const result = await limiter.limit(key);
-    return { allowed: result.success, remaining: result.remaining };
+    return {
+      allowed: result.success,
+      remaining: result.remaining,
+      ...(result.retryAfterSeconds ? { retryAfterSeconds: result.retryAfterSeconds } : {}),
+    };
   } catch (error) {
     console.error({ event: "redis_ratelimit_failed", key, error: String(error) });
     return { allowed: true, remaining: -1 };

@@ -8,5 +8,5 @@ export interface RedisEvalAdapter {
 }
 
 export interface RateLimiterAdapter {
-  limit(identifier: string): Promise<{ success: boolean; remaining: number }>;
+  limit(identifier: string): Promise<{ success: boolean; remaining: number; retryAfterSeconds?: number }>;
 }

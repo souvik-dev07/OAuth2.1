@@ -123,7 +123,7 @@ export function createRateLimiter(options: {
         c.header("X-RateLimit-Remaining", String(Math.max(0, redisResult.remaining)));
 
         if (!redisResult.allowed) {
-          c.header("Retry-After", String(Math.ceil(windowMs / 1000)));
+          c.header("Retry-After", String(redisResult.retryAfterSeconds ?? Math.ceil(windowMs / 1000)));
           return c.json(
             {
               error: "too_many_requests",
@@ -244,3 +244,49 @@ export const oauthAuthorizeRateLimit = createRateLimiter({
   limiterName: "oauthAuthorize",
   sensitivity: "auth",
 });
+
+/**
+ * Enforces hierarchical Redis Token Bucket quotas using verified, stable identities:
+ * 1. Verified per-user quota (userId)
+ * 2. Verified per-application quota (clientId)
+ * 3. Global service protection bucket
+ * Unverified/missing identities never select or reset another subject's bucket.
+ */
+export async function enforceHierarchicalTokenBuckets(
+  c: any,
+  identity: { userId?: string | null; clientId?: string | null }
+): Promise<Response | null> {
+  if (!rateLimiters) {
+    return null;
+  }
+
+  const checks: Array<{ scope: string; limiter: typeof rateLimiters.userApiBucket; key: string }> = [];
+  if (identity.userId && typeof identity.userId === "string" && identity.userId.trim()) {
+    checks.push({ scope: "user", limiter: rateLimiters.userApiBucket, key: identity.userId.trim() });
+  }
+  if (identity.clientId && typeof identity.clientId === "string" && identity.clientId.trim()) {
+    checks.push({ scope: "client", limiter: rateLimiters.appApiBucket, key: identity.clientId.trim() });
+  }
+  checks.push({ scope: "global", limiter: rateLimiters.globalServiceBucket, key: "service" });
+
+  for (const chk of checks) {
+    const res = await checkRateLimit(chk.limiter, chk.key);
+    if (res.remaining === -1) {
+      continue;
+    }
+    if (!res.allowed) {
+      const retryAfter = res.retryAfterSeconds ?? 1;
+      c.header("Retry-After", String(retryAfter));
+      c.header("X-RateLimit-Remaining", "0");
+      return c.json(
+        {
+          error: "too_many_requests",
+          scope: chk.scope,
+          message: `Rate limit exceeded (${chk.scope} quota). Retry after ${retryAfter}s.`,
+        },
+        429
+      );
+    }
+  }
+  return null;
+}

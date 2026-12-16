@@ -308,6 +308,10 @@ jobs:
         working-directory: backend
         run: npm run test:ml-kem-hybrid-tls
 
+      - name: Run P10 Token Lifecycle & Token Bucket Tests
+        working-directory: backend
+        run: npm run test:token-lifecycle-bucket
+
       - name: Stop Shared Test MongoDB Service (Docker)
         if: always()
         run: npm run test:mongo:stop

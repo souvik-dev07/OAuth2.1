@@ -159,6 +159,7 @@ export async function mintJwtAccessToken(params: {
             scoped_client_id: scopedClientId,
             client_id: params.clientId,
             azp: params.clientId,
+            token_use: "access",
             scope: params.scope || "openid profile email",
             iat_ms: tokenIssuedAtMs,
             token_version: tokenVersion,
@@ -193,7 +194,7 @@ export async function mintJwtAccessToken(params: {
 
         const signingAlg = signingKey.alg ?? targetAlg ?? "RS256";
         const jwt = await new SignJWT(finalClaims)
-            .setProtectedHeader({ alg: signingAlg, kid: signingKey.kid })
+            .setProtectedHeader({ alg: signingAlg, kid: signingKey.kid, typ: "at+jwt" })
             .setIssuedAt()
             .setIssuer(config.auth.baseURL)
             .setAudience(params.clientId)

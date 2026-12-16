@@ -133,3 +133,8 @@ A signed optional deletion-event contract is proposed in [DATA_LIFECYCLE.md](DAT
 - **Local JWKS Verification**: Consumer backends (`test/react-express-app` and `test/next-app`) verify signed access tokens locally using cached JWKS public keys with pinned asymmetric algorithms (`RS256`, `ES256`, `EdDSA`), strict `iss`/`aud`/`exp` validation, and ID token rejection (`typ: id+jwt` / `token_use: id`).
 - **Revocation Window**: Offline JWT verification does not query `/api/auth/oauth2/introspect` on every request; therefore, a revoked access token remains accepted by offline consumers until its `exp` claim expires (typically short-lived, e.g., 5–15 minutes). For endpoints requiring immediate revocation, set `REQUIRE_ONLINE_INTROSPECTION=true` to enforce online RFC 7662 introspection.
 - **Zero-Call Benchmark**: Verified 1,000 consecutive valid consumer API requests generated **0** SWYRA API calls after JWKS warmup (`p50=0.10ms`, `p95=0.23ms`).
+
+## Hierarchical Rate Limiting & Token Claims (P10)
+
+- **Access Token Claims:** SWYRA Auth V2 mints access tokens with `typ: "at+jwt"` and `token_use: "access"`. Consumers must reject tokens with `typ: "id+jwt"` or `token_use: "id"`.
+- **Rate-Limit Headers:** Endpoints enforce `X-RateLimit-Remaining` and return HTTP `429` with `Retry-After` (seconds) on both Sliding Window and hierarchical Token Bucket limits.

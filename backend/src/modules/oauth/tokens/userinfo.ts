@@ -6,7 +6,7 @@ import { config } from "../../../config";
 import { getIdpPublicKeyWithAlg } from "../../../middleware/admin-keys";
 import { isSupportedSigningAlgorithm } from "../../../security/crypto/signing-key-envelope";
 import { checkAccountEligibilityWithLedger } from "../../../security/policies/account-eligibility";
-import { createRateLimiter } from "../../../middleware/rate-limit";
+import { createRateLimiter, enforceHierarchicalTokenBuckets } from "../../../middleware/rate-limit";
 import { hashToken, resolveOAuthClient, checkPrivateAppTokenAccess } from "../../../security/validation/security";
 import { resolveUserRoleForClient } from "../discovery/keys";
 import { filterConsumerClaims } from "../../identity/privacy/claim-policy";
@@ -112,11 +112,40 @@ async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Respon
                 }
                 const resolvedKey = await getIdpPublicKeyWithAlg(kid);
                 if (resolvedKey && (!headerAlg || headerAlg === resolvedKey.alg)) {
-                    const { payload } = await jwtVerify(bearerToken, resolvedKey.key, {
+                    const { payload, protectedHeader } = await jwtVerify(bearerToken, resolvedKey.key, {
                         algorithms: [resolvedKey.alg],
                         issuer: config.auth.baseURL,
+                        requiredClaims: ["exp", "iat", "sub"],
+                        clockTolerance: 30,
                     });
+                    const nowSec = Math.floor(Date.now() / 1000);
+                    const typ = typeof protectedHeader.typ === "string" ? protectedHeader.typ.toLowerCase() : "";
+                    const isInvalidPurpose =
+                        typ === "id+jwt" ||
+                        payload.token_use === "id" ||
+                        (payload.token_use && payload.token_use !== "access") ||
+                        (payload.nonce && !payload.scope);
+                    const isInvalidTime =
+                        typeof payload.exp !== "number" ||
+                        !Number.isFinite(payload.exp) ||
+                        typeof payload.iat !== "number" ||
+                        !Number.isFinite(payload.iat) ||
+                        payload.iat > nowSec + 30;
+                    if (isInvalidPurpose || isInvalidTime) {
+                        return c.json(
+                            { error: "invalid_token", error_description: "Token purpose or time claims are invalid for userinfo" },
+                            401,
+                            { "WWW-Authenticate": 'Bearer error="invalid_token"' }
+                        );
+                    }
                     if (payload && payload.sub) {
+                        const tbDenied = await enforceHierarchicalTokenBuckets(c, {
+                            userId: String(payload.sub),
+                            clientId: (payload.client_id as string) || (payload.azp as string) || null,
+                        });
+                        if (tbDenied) {
+                            return tbDenied;
+                        }
                         const database = await (deps.getDb ?? getDb)();
                         const userId = String(payload.sub);
                         const userDoc = await database.collection("user").findOne({

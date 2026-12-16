@@ -145,3 +145,8 @@ All 5 confirmed findings (`SA-001`–`SA-005`) plus TLS configuration (`TLS_ENAB
 | `SA-005` | `codes.indexOf(submittedCode)` non-constant-time | Replaced with `timingSafeEqualStr` loop over decrypted backup codes | **PASS** (`p4-backup-code-recovery.test.ts` 5/5) |
 | `TLS_ENABLED` | Invalid `TLS_ENABLED` ignored; `false` + `hybrid_strict` allowed | `loadHybridTlsConfigFromEnv` rejects invalid `TLS_ENABLED` and conflicting `false` + `hybrid_strict` | **PASS** (`test:ml-kem-hybrid-tls` 2/2) |
 | `Consumer Claims` | `req.user` spread `sessionUser` fields in `requireAuth` | `req.user` strictly derived from verified JWT `payload` | **PASS** (`test:ddos-consumer-jwt` 4/4) |
+
+### Token Lifecycle & Hierarchical Token Bucket Hardening (P10)
+- **Token Lifecycle (`jwt.ts`, `userinfo.ts`, `introspect.ts`):** Added `typ: "at+jwt"` and `token_use: "access"` to minted access tokens; enforced mandatory `requiredClaims: ["exp", "iat", "sub"]`, `clockTolerance: 30`, future-dated `iat` rejection, and strict ID-token rejection on `userinfo` and `introspect`.
+- **Hierarchical Rate Limiting (`token-bucket.ts`, `redis.ts`, `rate-limit.ts`):** Implemented atomic Lua `RedisTokenBucketLimiter` for verified `userApiBucket`, `appApiBucket`, and `globalServiceBucket` with `429` + `Retry-After`.
+- **Evidence:** [docs/reviews/v2-token-lifecycle-qualification.md](v2-token-lifecycle-qualification.md) (`test:token-lifecycle-bucket` 2/2 passed).

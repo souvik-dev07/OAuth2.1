@@ -303,3 +303,8 @@ Remote source inspection covered selected backend files, not every frontend, dep
   - `SA-005`: Constant-time `timingSafeEqualStr` backup-code comparison in `recovery.ts`.
   - `TLS_ENABLED` & Consumer Claims: Rejected invalid/conflicting `TLS_ENABLED` in `hybrid-tls.ts`; prevented `sessionUser` override of verified JWT claims in `test/react-express-app/backend/src/middleware/auth.ts`.
 - **Verified:** `typecheck`, `build`, `build:node`, `security:docs-check`, `test:ddos-consumer-jwt` (4/4), `test:ml-kem-hybrid-tls` (2/2), `p4-backup-code-recovery.test.ts` (5/5).
+
+### P10 Token Lifecycle Hardening & Hierarchical Redis Token Bucket
+- **Token Lifecycle (`jwt.ts`, `userinfo.ts`, `introspect.ts`):** Minted access tokens with `typ: "at+jwt"` and `token_use: "access"`; enforced `requiredClaims: ["exp", "iat", "sub"]`, `clockTolerance: 30`, future-dated `iat` rejection, and ID-token rejection.
+- **Hierarchical Token Bucket (`token-bucket.ts`, `redis.ts`, `rate-limit.ts`):** Added atomic Lua `RedisTokenBucketLimiter` (`userApiBucket`, `appApiBucket`, `globalServiceBucket`) with `Retry-After` and verified-identity keying.
+- **Qualification:** [docs/reviews/v2-token-lifecycle-qualification.md](../docs/reviews/v2-token-lifecycle-qualification.md) (`test:token-lifecycle-bucket` 2/2 passed).
