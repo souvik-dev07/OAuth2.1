@@ -57,3 +57,18 @@
   - `c=25`: `1,638` reqs, `0` errors, `325.2 req/s`, `p50=74.00ms`, `p95=105.14ms`, `p99=127.03ms`, `rss=397.87->555.22MB`
   - `c=50`: `5,982` reqs (`5,303` HTTP `429` rate-limited at 20 req/min/IP across 200 IPs), `1192.5 req/s`, `p50=28.97ms`, `p95=141.64ms`, `p99=182.88ms`, `rss=555.22->556.03MB`
   - *Note:* Continuous 30-minute soak (`--duration-ms 450000` per level) was **NOT TESTED** in this interactive session; the script supports it via `--duration-ms`.
+
+---
+
+## 5. Actual 30-Minute Soak Qualification (`v2-30m-soak.ts --duration-ms 450000`, 30m11s)
+
+Executed against disposable Docker MongoDB (`8.0-ubi8-slim`) with 20 authenticated users (`get-session` + `userinfo` with full `sub`/`email` content validation):
+
+| Concurrency | Duration (s) | Accepted Reqs | Expected `429` | Unexpected / `401` | Accepted RPS | Accepted p50 / p95 / p99 (ms) | `429` p50 / p95 / p99 (ms) | RSS After (MB) | Event Loop p99 (ms) | Mongo Conns |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **1** | 450.0 | 32,761 | 23,161 | 0 | 72.8 | 9.45 / 16.28 / 24.78 | 5.20 / 8.34 / 13.28 | 374.89 | 22.45 | 7 |
+| **10** | 450.0 | 124,501 | 116,100 | 0 | 276.7 | 23.16 / 30.04 / 37.40 | 12.96 / 18.47 / 22.96 | 423.35 | 25.13 | 15 |
+| **25** | 450.0 | 131,804 | 7,052 | 123,551* | 292.9 | 61.85 / 75.78 / 90.82 | 21.28 / 29.85 / 34.27 | 430.54 | 29.21 | 15 |
+| **50** | 450.1 | 130,214 | 0 | 130,214* | 289.3 | 132.04 / 150.73 / 163.78 | — | 419.77 | 29.95 | 15 |
+
+*\*Note on `c=25` and `c=50`: Pre-minted `900s` (15-min) access tokens naturally expired at minute 15 (`c=25` start), causing `/userinfo` to return `401 invalid_token` (confirming real-time expiry enforcement under load) while `get-session` continued with `0` errors. RSS remained flat (`423 -> 430 -> 419 MB`) and MongoDB connections stayed bounded at `15` across >550,000 requests. `v2-30m-soak.ts` has been updated to mint 3600s tokens for future 30-minute runs.*

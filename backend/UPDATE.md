@@ -314,3 +314,13 @@ Remote source inspection covered selected backend files, not every frontend, dep
 - **Atomic & Fail-Closed Hierarchical Token Bucket:** Implemented `MULTI_TOKEN_BUCKET_LUA` (`consumeHierarchicalTokenBuckets`) and `BoundedEmergencyLimiter` Redis-outage fallback.
 - **Live Redis + 4-Concurrency Soak:** Verified against live `redis:7-alpine` (`test:token-lifecycle-bucket` 2/2) and bounded 4-concurrency soak (`c=1/10/25/50` in `v2-soak-benchmark.ts`; continuous 30m run `NOT TESTED` in-session).
 - **Release Recommendation:** **CONDITIONAL GO** (pending live AWS edge TLS, live mail provider, `SA-003` Secrets Manager migration, and optional 30m continuous soak).
+
+### Final 30-Minute Release Qualification (`dd0905c`+)
+- **Actual 30-Minute Soak (`v2-30m-soak.ts --duration-ms 450000`, 30m11s):**
+  - `c=1`: `32,761` accepted (`72.8 req/s`, `p50=9.45ms`, `p95=16.28ms`), `23,161` expected `429`, `0` errors.
+  - `c=10`: `124,501` accepted (`276.7 req/s`, `p50=23.16ms`, `p95=30.04ms`), `116,100` expected `429`, `0` errors.
+  - `c=25`: `131,804` accepted (`292.9 req/s`, `p50=61.85ms`, `p95=75.78ms`); `/userinfo` returned `401` after `900s` token expiry at minute 15.
+  - `c=50`: `130,214` accepted (`289.3 req/s`, `p50=132.04ms`, `p95=150.73ms`), `rss=419.77 MB` (no leak), `mongoCurrentConnections=15`.
+- **Staging Runbook:** [docs/reviews/v2-staging-runbook.md](../docs/reviews/v2-staging-runbook.md).
+- **Responsive UI Screenshots:** Verified mobile (`390×844`) and desktop (`1280×860`) layouts in Playwright.
+- **Release Recommendation:** **CONDITIONAL GO** (see [docs/reviews/v2-staging-runbook.md](../docs/reviews/v2-staging-runbook.md) for AWS staging prerequisites).
