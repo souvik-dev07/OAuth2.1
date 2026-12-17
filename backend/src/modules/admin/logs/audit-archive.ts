@@ -5,6 +5,13 @@ import zlib from "node:zlib";
 import { toApprovedDisplayLabel } from "../../../security/validation/security";
 import type { AggregatedLogsParams, NormalizedLogEntry } from "./logs-types";
 
+export class ArchiveIntegrityError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ArchiveIntegrityError";
+  }
+}
+
 export interface AuditRetentionPolicy {
   hotRetentionDays: number;
   coldRetentionDays: number;
@@ -131,19 +138,44 @@ export async function archiveHotAuditBatch(
   if (docs.length === 0) return null;
 
   const batchId = crypto.randomUUID();
-  const minTs = new Date(docs[0].timestamp);
-  const maxTs = new Date(docs[docs.length - 1].timestamp);
+  // Prevent deleted-account PII from entering cold archive if deletion_ledger was committed before archival
+  const candidateUids = Array.from(new Set(docs.map((d: any) => d.userId).filter((u: any) => typeof u === "string" && u)));
+  const deletedSet = new Set<string>();
+  if (candidateUids.length > 0) {
+    const ledgerDocs = await database
+      .collection("deletion_ledger")
+      .find({ userId: { $in: candidateUids } }, { projection: { userId: 1 } })
+      .toArray();
+    for (const l of ledgerDocs) deletedSet.add(String(l.userId));
+  }
+  const safeDocs = docs.map((d: any) => {
+    if (!d.userId || !deletedSet.has(String(d.userId))) return d;
+    const { details: _omit, ...rest } = d;
+    return {
+      ...rest,
+      userId: null,
+      targetIdentifier: null,
+      ipAddress: null,
+      userAgent: null,
+      sessionId: null,
+      redactedAt: new Date().toISOString(),
+      redactedReason: "account_deleted",
+    };
+  });
+
+  const minTs = new Date(safeDocs[0].timestamp);
+  const maxTs = new Date(safeDocs[safeDocs.length - 1].timestamp);
   const pad = (n: number) => String(n).padStart(2, "0");
   const objectKey = `audit-archive/${minTs.getUTCFullYear()}/${pad(minTs.getUTCMonth() + 1)}/${pad(minTs.getUTCDate())}/${pad(minTs.getUTCHours())}/batch-${minTs.getTime()}-${maxTs.getTime()}-${batchId}.jsonl.gz`;
 
-  const jsonl = docs.map((d: any) => JSON.stringify(d)).join("\n") + "\n";
+  const jsonl = safeDocs.map((d: any) => JSON.stringify(d)).join("\n") + "\n";
   const gz = zlib.gzipSync(Buffer.from(jsonl, "utf8"));
   const sha256 = crypto.createHash("sha256").update(gz).digest("hex");
 
   await store.putObject(objectKey, gz);
 
-  const clientIds = Array.from(new Set(docs.map((d: any) => d.clientId).filter(Boolean)));
-  const eventTypes = Array.from(new Set(docs.map((d: any) => d.eventType).filter(Boolean)));
+  const clientIds = Array.from(new Set(safeDocs.map((d: any) => d.clientId).filter(Boolean)));
+  const eventTypes = Array.from(new Set(safeDocs.map((d: any) => d.eventType).filter(Boolean)));
   const now = new Date();
   const expiresAt = new Date(maxTs.getTime() + validated.coldRetentionDays * 24 * 3600 * 1000);
 
@@ -152,12 +184,12 @@ export async function archiveHotAuditBatch(
     objectKey,
     minTimestamp: minTs,
     maxTimestamp: maxTs,
-    eventCount: docs.length,
+    eventCount: safeDocs.length,
     clientIds,
     eventTypes,
     sha256,
     bytesCompressed: gz.length,
-    redactedUsers: [],
+    redactedUsers: Array.from(deletedSet),
     createdAt: now,
     expiresAt,
   });
@@ -168,7 +200,7 @@ export async function archiveHotAuditBatch(
     { $set: { archivedAt: now, archiveBatchId: batchId } }
   );
 
-  return { batchId, objectKey, archivedCount: docs.length };
+  return { batchId, objectKey, archivedCount: safeDocs.length };
 }
 
 export async function queryArchivedLogs(
@@ -194,6 +226,12 @@ export async function queryArchivedLogs(
 
   for (const m of manifests) {
     const gz = await store.getObject(m.objectKey);
+    if (m.sha256) {
+      const actualSha = crypto.createHash("sha256").update(gz).digest("hex");
+      if (actualSha !== m.sha256) {
+        throw new ArchiveIntegrityError(`Archive integrity check failed for ${m.objectKey}`);
+      }
+    }
     const lines = zlib.gunzipSync(gz).toString("utf8").split("\n").filter(Boolean);
     const redactedSet = new Set<string>((m.redactedUsers || []).map(String));
 
@@ -219,6 +257,7 @@ export async function queryArchivedLogs(
       }
 
       entries.push({
+        eventId: doc.eventId ? String(doc.eventId) : (doc._id ? String(doc._id) : null),
         userId,
         userEmail,
         action: doc.eventType || "auth_event",
@@ -275,16 +314,43 @@ export async function redactArchivedUserPii(
       });
       if (modified) {
         const newGz = zlib.gzipSync(Buffer.from(updatedLines.join("\n") + "\n", "utf8"));
+        const newSha = crypto.createHash("sha256").update(newGz).digest("hex");
         if (store instanceof LocalFsArchiveStore) {
           await store.overwriteRedactedObject(m.objectKey, newGz);
         } else {
           await store.putObject(m.objectKey, newGz);
         }
+        await database.collection("audit_archive_manifests").updateOne(
+          { _id: m._id },
+          { $set: { sha256: newSha, bytesCompressed: newGz.length, updatedAt: new Date() } }
+        );
         updatedBatches += 1;
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof ArchiveIntegrityError) throw err;
       // Manifest tombstone redactedUsers still enforces redaction on read
     }
   }
   return updatedBatches;
+}
+
+export async function enforceAuditRetention(
+  database: any,
+  policy: AuditRetentionPolicy
+): Promise<{ purgedHotCount: number; purgedExpiredManifests: number }> {
+  const validated = validateAuditRetentionPolicy(policy);
+  const now = new Date();
+  const hotCutoff = new Date(now.getTime() - validated.hotRetentionDays * 24 * 3600 * 1000);
+  // Only purge hot records that have already been archived
+  const hotRes = await database.collection("auth_events").deleteMany({
+    archivedAt: { $exists: true },
+    timestamp: { $lt: hotCutoff },
+  });
+  const coldRes = await database.collection("audit_archive_manifests").deleteMany({
+    expiresAt: { $lt: now },
+  });
+  return {
+    purgedHotCount: hotRes.deletedCount || 0,
+    purgedExpiredManifests: coldRes.deletedCount || 0,
+  };
 }

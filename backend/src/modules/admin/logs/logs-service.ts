@@ -93,6 +93,7 @@ export async function getAggregatedLogs(
     }
 
     return {
+      eventId: doc.eventId ? String(doc.eventId) : (doc._id ? String(doc._id) : null),
       userId: doc.userId ? String(doc.userId) : (doc.targetIdentifier || "unknown"),
       userEmail: doc.targetIdentifier || (doc.userId ? String(doc.userId) : null),
       action: doc.eventType || "auth_event",
@@ -202,20 +203,37 @@ export async function getAggregatedLogs(
 
   if (params.includeArchive && (deps.archiveStore || process.env.AUDIT_ARCHIVE_DIR)) {
     const store = deps.archiveStore ?? new LocalFsArchiveStore(process.env.AUDIT_ARCHIVE_DIR!);
+    // Fetch unpaginated top (page * limit) from hot storage when merging with archive so page 2+ is stable
+    const hotWindow =
+      page > 1
+        ? await getAggregatedLogs(database, { ...params, page: 1, limit: page * limit, includeArchive: false }, deps)
+        : { entries: paginated };
     const archived = await queryArchivedLogs(database, store, params);
-    if (archived.entries.length > 0) {
-      const merged = [...paginated, ...archived.entries].sort((a, b) =>
-        (b.createdAt || "").localeCompare(a.createdAt || "")
-      );
-      const start = (page - 1) * limit;
-      return {
-        entries: merged.slice(start, start + limit),
-        totalCount: totalCount + archived.entries.length,
-        page,
-        limit,
-        totalPages: Math.ceil((totalCount + archived.entries.length) / limit) || 1,
-      };
+
+    const seenKeys = new Set<string>();
+    const deduped: NormalizedLogEntry[] = [];
+    for (const item of [...hotWindow.entries, ...archived.entries]) {
+      const dedupKey = item.eventId
+        ? `id:${item.eventId}`
+        : `comp:${item.createdAt || ""}|${item.userId}|${item.action}|${item.clientId || ""}`;
+      if (seenKeys.has(dedupKey)) continue;
+      seenKeys.add(dedupKey);
+      deduped.push(item);
     }
+
+    deduped.sort((a, b) => {
+      const cmp = (b.createdAt || "").localeCompare(a.createdAt || "");
+      return cmp !== 0 ? cmp : (b.eventId || "").localeCompare(a.eventId || "");
+    });
+
+    const start = (page - 1) * limit;
+    return {
+      entries: deduped.slice(start, start + limit),
+      totalCount: deduped.length,
+      page,
+      limit,
+      totalPages: Math.ceil(deduped.length / limit) || 1,
+    };
   }
 
   return {

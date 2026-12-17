@@ -1,4 +1,5 @@
 export interface NormalizedLogEntry {
+  eventId?: string | null;
   userId: string;
   userEmail: string | null;
   action: string;

@@ -152,6 +152,7 @@ export function buildLogsPipeline(
     {
       $project: {
         _id: 1,
+        eventId: 1,
         userId: 1,
         targetIdentifier: 1,
         eventType: 1,
@@ -173,6 +174,7 @@ export function buildLogsPipeline(
           {
             $project: {
               _id: 1,
+              eventId: 1,
               userId: "$actorUserId",
               targetIdentifier: "$actorEmail",
               eventType: "$action",
@@ -197,7 +199,8 @@ export function buildLogsPipeline(
           {
             $project: {
               _id: 1,
-              userId: 1,
+              eventId: 1,
+        userId: 1,
               targetIdentifier: { $literal: null },
               eventType: { $literal: "user_sign_in" },
               outcome: { $literal: "unknown" },

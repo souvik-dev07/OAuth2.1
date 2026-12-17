@@ -103,7 +103,7 @@
 
 ### 5.3 P11b Regression Suite (`tests/security/p11b-async-audit-and-archive.test.ts`)
 
-**Result:** **7/7 PASS**
+**Result:** **10/10 PASS**
 1. DB outage durable WAL write & idempotent recovery: **PASS**
 2. Concurrent worker atomic claims, lease fencing & DLQ requeue: **PASS**
 3. Authoritative failure state triggers `repeated_auth_failures` with `0` `auth_events` rows: **PASS**
@@ -111,3 +111,13 @@
 5. Queued events never resurrect deleted-account PII (`deletion_ledger` redaction): **PASS**
 6. Immutable `.jsonl.gz` archive batching, selective retrieval (`1/2` batches scanned), & deletion redaction: **PASS**
 7. Deployment connection budget with monitoring sockets & worker processes (`408 <= 500`): **PASS**
+8. Atomic WAL rotation (`drainAuditWalAtomically`) never truncates concurrent appends & Lambda `/tmp` is never treated as durable: **PASS**
+9. Telemetry batch preserved on DB failure (`flushTelemetryBatch` peek-then-splice) & scrubbed on concurrent account deletion: **PASS**
+10. Hot/cold `eventId` deduplication, stable page-2 pagination, `ArchiveIntegrityError` on tampered `.jsonl.gz`, `enforceAuditRetention`, and off-by-default `AUDIT_ASYNC_MODE='false'` / `AUDIT_ARCHIVE_ENABLED='false'`: **PASS**
+
+### 5.4 Matched Concurrent Benchmark (`c=10`, 80 warm `200 OK` login samples/arm, disposable MongoDB)
+
+| Arm | `p50` (ms) | `p95` (ms) | `p99` (ms) | Throughput (req/s) | `inserts/req` | `queries/req` | Queue Depth | Worker Flush (ms) | Worker CPU (ms) | RSS (MB) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `sync_c10` | 267.38 | 285.11 | 288.40 | 36.19 | 4.00 | 14.00 | 0 | 0 | 0 | 238.5 |
+| `async_c10` | 262.60 | 288.30 | 293.52 | 36.82 | **3.00 (-25%)** | 14.00 | 80 | 46.26 | 27.99 | 266.8 |

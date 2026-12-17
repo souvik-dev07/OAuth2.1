@@ -34,14 +34,19 @@ const {
   resetAuditOutboxForTest,
   getAuditOutboxStats,
 } = await import("../../src/modules/admin/logs/audit-outbox.ts");
-const { readAuditWal } = await import("../../src/modules/admin/logs/audit-wal.ts");
 const {
   LocalFsArchiveStore,
+  ArchiveIntegrityError,
   validateAuditRetentionPolicy,
   archiveHotAuditBatch,
   queryArchivedLogs,
   redactArchivedUserPii,
+  enforceAuditRetention,
 } = await import("../../src/modules/admin/logs/audit-archive.ts");
+const { getAggregatedLogs } = await import("../../src/modules/admin/logs/logs-service.ts");
+const { drainAuditWalAtomically, appendAuditWal, readAuditWal } = await import("../../src/modules/admin/logs/audit-wal.ts");
+const { redactQueuedAuditForUser } = await import("../../src/modules/admin/logs/audit-outbox.ts");
+const { envSchema } = await import("../../src/config/schema.ts");
 
 const db = await getDb();
 await ensureTtlIndexes();
@@ -244,7 +249,114 @@ try {
     assert.equal(budget.withinBudget, true);
   });
 
-  console.log(`\nP11b Async Audit & Archive Tests Passed: ${passed}/7`);
+  await test("8. atomic WAL rotation never truncates concurrent appends, and Lambda /tmp is never treated as durable", async () => {
+    resetAuditOutboxForTest();
+    appendAuditWal({ eventId: "wal-race-1", targetCollection: "admin_audit", doc: { action: "r1" }, createdAt: new Date().toISOString() });
+    let appendedDuringDrain = false;
+    const drainRes = await drainAuditWalAtomically(async (rec) => {
+      if (!appendedDuringDrain) {
+        appendedDuringDrain = true;
+        // Concurrent append while drain is in progress
+        appendAuditWal({ eventId: "wal-race-2", targetCollection: "admin_audit", doc: { action: "r2" }, createdAt: new Date().toISOString() });
+      }
+      assert.equal(rec.eventId, "wal-race-1");
+    });
+    assert.equal(drainRes.delivered, 1);
+    const remaining = readAuditWal();
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].eventId, "wal-race-2");
+
+    // Lambda /tmp must NOT be treated as durable when AUDIT_FALLBACK_WAL_PATH is unset
+    const prevWal = process.env.AUDIT_FALLBACK_WAL_PATH;
+    const prevLambda = process.env.AWS_LAMBDA_FUNCTION_NAME;
+    delete process.env.AUDIT_FALLBACK_WAL_PATH;
+    process.env.AWS_LAMBDA_FUNCTION_NAME = "swyra-lambda-test";
+    const lambdaRes = await writeCriticalAuditEvent(
+      "admin_audit",
+      { action: "lambda_outage_test", timestamp: new Date() },
+      { simulateFailure: true }
+    );
+    assert.equal(lambdaRes.durableWal, false);
+    assert.ok(getAuditOutboxStats().unrecoverableCriticalDrops >= 1);
+    if (prevWal !== undefined) process.env.AUDIT_FALLBACK_WAL_PATH = prevWal;
+    if (prevLambda === undefined) delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+    else process.env.AWS_LAMBDA_FUNCTION_NAME = prevLambda;
+  });
+
+  await test("9. telemetry batch is preserved on DB failure and redacted on queued deletion", async () => {
+    resetAuditOutboxForTest();
+    enqueueTelemetryEvent({ eventId: "tel-fail-1", userId: "u-tel-del", eventType: "sign_in", outcome: "success", timestamp: new Date() });
+    enqueueTelemetryEvent({ eventId: "tel-fail-2", userId: "u-tel-keep", eventType: "sign_in", outcome: "success", timestamp: new Date() });
+
+    const failingDb = {
+      collection: (name: string) =>
+        name === "deletion_ledger"
+          ? { findOne: async () => null }
+          : { bulkWrite: async () => { throw new Error("Simulated DB outage"); } },
+    };
+    await assert.rejects(() => flushTelemetryBatch(failingDb, 10));
+    assert.equal(getAuditOutboxStats().telemetryBufferLength, 2);
+
+    // Concurrent account deletion scrubs pending telemetry before recovery flush
+    const scrubbed = redactQueuedAuditForUser("u-tel-del");
+    assert.equal(scrubbed, 1);
+    const flushed = await flushTelemetryBatch(db, 10);
+    assert.equal(flushed, 2);
+    const doc1 = await db.collection("auth_events").findOne({ eventId: "tel-fail-1" });
+    assert.equal(doc1.userId, null);
+    assert.equal(doc1.redactedReason, "account_deleted");
+  });
+
+  await test("10. hot/cold deduplication, stable page-2 pagination, archive sha256 integrity, retention, and off-by-default flags", async () => {
+    const parsedDefaults = envSchema.parse({
+      NODE_ENV: "test",
+      MONGO_URI: "mongodb://127.0.0.1:27017/test",
+      BETTER_AUTH_SECRET: "a".repeat(32),
+      BETTER_AUTH_URL: "http://127.0.0.1:3000",
+      FRONTEND_URL: "http://127.0.0.1:5173",
+      AUTH_ISSUER: "http://127.0.0.1:3000",
+    });
+    assert.equal(parsedDefaults.AUDIT_ASYNC_MODE, "false");
+    assert.equal(parsedDefaults.AUDIT_ARCHIVE_ENABLED, "false");
+
+    await db.collection("auth_events").deleteMany({});
+    await db.collection("admin_audit").deleteMany({});
+    await db.collection("session").deleteMany({});
+    await db.collection("audit_archive_manifests").deleteMany({});
+    const store = new LocalFsArchiveStore(path.join(tmpDir, "archive-dedup"));
+    const policy = validateAuditRetentionPolicy({ hotRetentionDays: 1, coldRetentionDays: 30 });
+
+    const baseMs = Date.now() - 5 * 24 * 3600 * 1000;
+    await db.collection("auth_events").insertMany(
+      Array.from({ length: 4 }, (_, i) => ({
+        eventId: `dedup-evt-${i}`,
+        userId: `u-dedup-${i}`,
+        eventType: "sign_in",
+        outcome: "success",
+        timestamp: new Date(baseMs + i * 1000),
+      }))
+    );
+
+    const archived = await archiveHotAuditBatch(db, store, policy, { olderThanDate: new Date() });
+    assert.ok(archived);
+    // All 4 docs exist in BOTH hot auth_events and cold archive; merged query must deduplicate to 4 total and paginate stably
+    const p1 = await getAggregatedLogs(db, { page: 1, limit: 2, includeArchive: true }, { archiveStore: store });
+    const p2 = await getAggregatedLogs(db, { page: 2, limit: 2, includeArchive: true }, { archiveStore: store });
+    assert.equal(p1.totalCount, 4);
+    assert.equal(p1.entries.length, 2);
+    assert.equal(p2.entries.length, 2);
+    assert.notEqual(p1.entries[0].eventId, p2.entries[0].eventId);
+
+    // Retention enforcement purges only archived hot records
+    const ret = await enforceAuditRetention(db, policy);
+    assert.equal(ret.purgedHotCount, 4);
+
+    // Tampered archive object triggers ArchiveIntegrityError
+    await store.overwriteRedactedObject(archived.objectKey, Buffer.from("corrupted-gzip-data"));
+    await assert.rejects(() => queryArchivedLogs(db, store, { page: 1, limit: 10 }), ArchiveIntegrityError);
+  });
+
+  console.log(`\nP11b Async Audit & Archive Tests Passed: ${passed}/10`);
 } finally {
   await closeDb();
   await suite.cleanup();

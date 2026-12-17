@@ -3,6 +3,7 @@ import { ObjectId } from "mongodb";
 import { AccountKeyAccessError, type AccountKeyProvider } from "../accounts/account-key-provider";
 import { createConfiguredAccountKeyProvider } from "../accounts/key-provider-factory";
 import { ensureIdentityCollectionIndexes } from "../../../infrastructure/database/indexes";
+import { redactQueuedAuditForUser } from "../../admin/logs/audit-outbox";
 
 const CLEANUP_LEASE_MS = 30_000;
 
@@ -144,7 +145,8 @@ export async function processNextDeletionCleanupJob(
         }
       }
 
-      // Phase 2: Purge residual credentials, lookups, consents, sessions, and profile envelopes
+      // Phase 2: Purge residual credentials, lookups, consents, sessions, profile envelopes, and queued/hot/archive audit PII
+      redactQueuedAuditForUser(userId);
       await Promise.all([
         database.collection("account").deleteMany({ $or: uFilters }),
         database.collection("twoFactor").deleteMany({ $or: uFilters }),
