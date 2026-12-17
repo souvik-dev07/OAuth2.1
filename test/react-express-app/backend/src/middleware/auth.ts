@@ -126,7 +126,7 @@ function assertAccessTokenClaims(
   requiredScopes?: string[]
 ): void {
   const typ = typeof header.typ === 'string' ? header.typ.toLowerCase() : '';
-  if (typ === 'id+jwt' || payload.token_use === 'id' || (payload.nonce && !payload.scope)) {
+  if (typ === 'id+jwt' || payload.token_use === 'id' || Boolean(payload.at_hash) || Boolean(payload.nonce)) {
     const err = new Error('ID tokens cannot be used as access tokens');
     (err as any).code = 'ERR_ID_TOKEN_REJECTED';
     throw err;
@@ -241,6 +241,8 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
           issuer,
           audience: clientId,
           algorithms: ALLOWED_JWT_ALGORITHMS,
+          requiredClaims: ['exp', 'iat', 'sub'],
+          clockTolerance: 30,
         });
 
         assertAccessTokenClaims(payload as Record<string, unknown>, protectedHeader, requiredScopes);

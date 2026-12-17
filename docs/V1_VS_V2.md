@@ -154,3 +154,7 @@ Per reporting rules, V1 AWS Lambda CloudWatch metrics were **not** independently
 ## 6. Token Lifecycle & Hierarchical Rate Limiting (P10)
 - **V1 vs V2:** V2 adds RFC 9068 `typ: "at+jwt"` + `token_use: "access"` enforcement, mandatory `exp`/`iat`/`sub` checks on `userinfo` and `introspect`, and atomic Lua `RedisTokenBucketLimiter` (`userApiBucket`, `appApiBucket`, `globalServiceBucket`) alongside per-route Sliding Window limiters (`recovery*`, `totp*`, `oauthToken`, `oauthAuthorize`).
 - **Evidence:** [v2-token-lifecycle-qualification.md](reviews/v2-token-lifecycle-qualification.md).
+
+### P10 Atomic Multi-Bucket & 4-Concurrency Soak Evidence
+- Verified atomic `MULTI_TOKEN_BUCKET_LUA` against live `redis:7-alpine` (`test:token-lifecycle-bucket` 2/2) and bounded `BoundedEmergencyLimiter` outage fallback.
+- Bounded 4-concurrency soak (`v2-soak-benchmark.ts --duration-ms 5000`): `c=1` (`52.5 req/s`, `p50=18.24ms`), `c=10` (`283.4 req/s`, `p50=34.33ms`), `c=25` (`325.2 req/s`, `p50=74.00ms`), `c=50` (`1192.5 req/s` with `429` rate-limiting engaged, `p50=28.97ms`). Continuous 30m soak: **NOT TESTED** in-session.

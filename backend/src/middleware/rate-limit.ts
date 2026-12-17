@@ -1,7 +1,8 @@
 import { createMiddleware } from "hono/factory";
 import { getTrustedClientIp } from "../security/validation/security";
 import { config } from "../config";
-import { rateLimiters, checkRateLimit, RateLimiterName } from "../infrastructure/redis/redis";
+import { rateLimiters, checkRateLimit, redis, RateLimiterName } from "../infrastructure/redis/redis";
+import { consumeHierarchicalTokenBuckets, type HierarchicalBucketSpec } from "../infrastructure/redis/token-bucket";
 import { incrementRateLimit } from "../infrastructure/database/state";
 
 export type LimiterSensitivity = "admin" | "auth" | "public";
@@ -256,33 +257,74 @@ export async function enforceHierarchicalTokenBuckets(
   c: any,
   identity: { userId?: string | null; clientId?: string | null }
 ): Promise<Response | null> {
-  if (!rateLimiters) {
-    return null;
-  }
+  const kp = config.redis.keyPrefix;
+  const userCap = Math.max(1, Number(process.env.RATE_LIMIT_USER_CAPACITY || 60));
+  const userRefill = Math.max(0.01, Number(process.env.RATE_LIMIT_USER_REFILL_PER_SEC || 2));
+  const appCap = Math.max(1, Number(process.env.RATE_LIMIT_APP_CAPACITY || 600));
+  const appRefill = Math.max(0.01, Number(process.env.RATE_LIMIT_APP_REFILL_PER_SEC || 20));
+  const globalCap = Math.max(1, Number(process.env.RATE_LIMIT_GLOBAL_CAPACITY || 5000));
+  const globalRefill = Math.max(0.01, Number(process.env.RATE_LIMIT_GLOBAL_REFILL_PER_SEC || 200));
 
-  const checks: Array<{ scope: string; limiter: typeof rateLimiters.userApiBucket; key: string }> = [];
+  const specs: HierarchicalBucketSpec[] = [];
   if (identity.userId && typeof identity.userId === "string" && identity.userId.trim()) {
-    checks.push({ scope: "user", limiter: rateLimiters.userApiBucket, key: identity.userId.trim() });
+    specs.push({
+      scope: "user",
+      key: `${kp}:tb:user:${identity.userId.trim()}`,
+      capacity: userCap,
+      refillPerSecond: userRefill,
+    });
   }
   if (identity.clientId && typeof identity.clientId === "string" && identity.clientId.trim()) {
-    checks.push({ scope: "client", limiter: rateLimiters.appApiBucket, key: identity.clientId.trim() });
+    specs.push({
+      scope: "client",
+      key: `${kp}:tb:app:${identity.clientId.trim()}`,
+      capacity: appCap,
+      refillPerSecond: appRefill,
+    });
   }
-  checks.push({ scope: "global", limiter: rateLimiters.globalServiceBucket, key: "service" });
+  specs.push({
+    scope: "global",
+    key: `${kp}:tb:global:service`,
+    capacity: globalCap,
+    refillPerSecond: globalRefill,
+  });
 
-  for (const chk of checks) {
-    const res = await checkRateLimit(chk.limiter, chk.key);
-    if (res.remaining === -1) {
-      continue;
+  if (redis) {
+    try {
+      const res = await consumeHierarchicalTokenBuckets(redis, specs);
+      if (!res.allowed) {
+        const retryAfter = res.retryAfterSeconds ?? 1;
+        c.header("Retry-After", String(retryAfter));
+        c.header("X-RateLimit-Remaining", "0");
+        return c.json(
+          {
+            error: "too_many_requests",
+            scope: res.failedScope || "unknown",
+            message: `Rate limit exceeded (${res.failedScope || "unknown"} quota). Retry after ${retryAfter}s.`,
+          },
+          429
+        );
+      }
+      c.header("X-RateLimit-Remaining", String(res.remaining));
+      return null;
+    } catch (err) {
+      console.error({ event: "hierarchical_token_bucket_redis_outage", error: String(err) });
     }
-    if (!res.allowed) {
-      const retryAfter = res.retryAfterSeconds ?? 1;
+  }
+
+  // Bounded in-process fallback on Redis outage: never fail open
+  const now = Date.now();
+  for (const s of specs) {
+    const emerg = emergencyRateLimiter.increment(`tb_fallback:${s.key}`, now, 60_000, s.capacity);
+    if (!emerg.allowed) {
+      const retryAfter = Math.max(1, Math.ceil((emerg.resetAt - now) / 1000));
       c.header("Retry-After", String(retryAfter));
       c.header("X-RateLimit-Remaining", "0");
       return c.json(
         {
           error: "too_many_requests",
-          scope: chk.scope,
-          message: `Rate limit exceeded (${chk.scope} quota). Retry after ${retryAfter}s.`,
+          scope: s.scope,
+          message: `Rate limit exceeded (${s.scope} outage fallback). Retry after ${retryAfter}s.`,
         },
         429
       );

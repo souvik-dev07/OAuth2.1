@@ -43,3 +43,17 @@
   - Verified per-user Token Bucket isolation (`user-A` `429` with `Retry-After >= 1` while `user-B` under `app-1` succeeds).
   - Token Bucket benchmark (500 ops): `p50=0.001ms`, `p95=0.001ms`, `p99=0.004ms` (in-memory eval mock; live Redis/Valkey TCP verified in `test:provider-portability`).
 - **Release Recommendation:** **CONDITIONAL GO** (all local/CI checks passing; production cutover conditioned on live AWS edge TLS, live transactional mail provider, and production Redis/Upstash sizing).
+
+---
+
+## 4. Final P10 Closure: Atomic Multi-Bucket, Live Redis & 4-Concurrency Soak
+
+- **Token Purpose & Expiry Hardening:** Enforced `requiredClaims: ["exp", "iat", "sub"]`, `clockTolerance: 30`, future-dated `iat` rejection, and strict ID-token rejection (`typ: id+jwt`, `token_use: id`, `at_hash`, `nonce`) across `admin-token.ts`, `jwt.ts` (`resignIdTokenWithNewAtHash`), `introspect.ts`, `userinfo.ts`, Express `auth.ts`, and Next.js `secure-data/route.ts`.
+- **Atomic Multi-Bucket & Fail-Closed Outage Fallback:** Added `consumeHierarchicalTokenBuckets` (`MULTI_TOKEN_BUCKET_LUA` in `token-bucket.ts`) checking `user`, `app`, and `global` buckets atomically in 1 Lua `EVAL` with zero partial consumption, plus `BoundedEmergencyLimiter` fallback in `rate-limit.ts` during Redis outages.
+- **Live Redis (`redis:7-alpine`) + MongoDB Qualification:** `REDIS_TCP_URL=redis://127.0.0.1:6389 npm --prefix backend run test:token-lifecycle-bucket` passed `2/2` (verified 7 concurrent requests against live Redis Lua -> 5 allowed, 2 `429`s).
+- **Bounded 4-Concurrency Soak (`v2-soak-benchmark.ts --duration-ms 5000`, `coldInit=871.77ms`, `coldFirstReq=38.83ms`):**
+  - `c=1`: `263` reqs, `0` errors, `52.5 req/s`, `p50=18.24ms`, `p95=25.60ms`, `p99=31.84ms`, `rss=218.39->256.04MB`
+  - `c=10`: `1,420` reqs, `0` errors, `283.4 req/s`, `p50=34.33ms`, `p95=48.68ms`, `p99=61.65ms`, `rss=256.04->397.87MB`
+  - `c=25`: `1,638` reqs, `0` errors, `325.2 req/s`, `p50=74.00ms`, `p95=105.14ms`, `p99=127.03ms`, `rss=397.87->555.22MB`
+  - `c=50`: `5,982` reqs (`5,303` HTTP `429` rate-limited at 20 req/min/IP across 200 IPs), `1192.5 req/s`, `p50=28.97ms`, `p95=141.64ms`, `p99=182.88ms`, `rss=555.22->556.03MB`
+  - *Note:* Continuous 30-minute soak (`--duration-ms 450000` per level) was **NOT TESTED** in this interactive session; the script supports it via `--duration-ms`.

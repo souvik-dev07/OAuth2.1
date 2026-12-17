@@ -138,3 +138,5 @@ A signed optional deletion-event contract is proposed in [DATA_LIFECYCLE.md](DAT
 
 - **Access Token Claims:** SWYRA Auth V2 mints access tokens with `typ: "at+jwt"` and `token_use: "access"`. Consumers must reject tokens with `typ: "id+jwt"` or `token_use: "id"`.
 - **Rate-Limit Headers:** Endpoints enforce `X-RateLimit-Remaining` and return HTTP `429` with `Retry-After` (seconds) on both Sliding Window and hierarchical Token Bucket limits.
+
+- **Strict ID-Token Rejection:** Both Express (`requireAuth`) and Next.js (`/api/secure-data`) consumers enforce `requiredClaims: ['exp', 'iat', 'sub']`, `clockTolerance: 30`, and reject tokens carrying `typ: 'id+jwt'`, `token_use: 'id'`, `at_hash`, or `nonce`.

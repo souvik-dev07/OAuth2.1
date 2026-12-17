@@ -23,10 +23,33 @@ export async function verifyAdminBearerToken(
 
     // STRICT ALGORITHM PINNING: strictly pin to the key's registered algorithm (RS256 or ML-DSA-*)
     // STRICT ISSUER VALIDATION: iss must match baseURL
-    const { payload } = await jwtVerify(token, resolved.key, {
+    const { payload, protectedHeader } = await jwtVerify(token, resolved.key, {
       algorithms: [resolved.alg],
       issuer: config.auth.baseURL,
+      requiredClaims: ["exp", "iat", "sub"],
+      clockTolerance: 30,
     });
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const typ = typeof protectedHeader.typ === "string" ? protectedHeader.typ.toLowerCase() : "";
+    if (
+      typ === "id+jwt" ||
+      payload.token_use === "id" ||
+      (payload.token_use && payload.token_use !== "access") ||
+      Boolean((payload as any).at_hash) ||
+      Boolean((payload as any).nonce)
+    ) {
+      return null;
+    }
+    if (
+      typeof payload.exp !== "number" ||
+      !Number.isFinite(payload.exp) ||
+      typeof payload.iat !== "number" ||
+      !Number.isFinite(payload.iat) ||
+      payload.iat > nowSec + 30
+    ) {
+      return null;
+    }
 
     // Mandatory Subject Claim
     const sub = payload.sub;

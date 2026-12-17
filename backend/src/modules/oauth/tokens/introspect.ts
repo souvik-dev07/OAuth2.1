@@ -190,7 +190,8 @@ export async function handleOAuthIntrospect(c: any): Promise<Response> {
                 if (
                     payload.token_use === "id" ||
                     (payload.token_use && payload.token_use !== "access") ||
-                    (payload.nonce && !payload.scope)
+                    Boolean((payload as any).at_hash) ||
+                    Boolean(payload.nonce)
                 ) {
                     return c.json({ active: false }, 200);
                 }

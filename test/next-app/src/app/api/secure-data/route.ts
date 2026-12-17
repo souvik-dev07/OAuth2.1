@@ -17,7 +17,7 @@ async function coordinatedRefresh(refreshToken: string) {
 
 function assertAccessToken(payload: Record<string, unknown>, header: { typ?: string }) {
   const typ = typeof header.typ === 'string' ? header.typ.toLowerCase() : '';
-  if (typ === 'id+jwt' || payload.token_use === 'id' || (payload.nonce && !payload.scope)) {
+  if (typ === 'id+jwt' || payload.token_use === 'id' || Boolean(payload.at_hash) || Boolean(payload.nonce)) {
     throw new Error('ID tokens cannot be used as access tokens');
   }
   if (payload.token_use && payload.token_use !== 'access') {
@@ -75,6 +75,8 @@ export async function GET(request: NextRequest) {
           issuer,
           audience: clientId,
           algorithms: ALLOWED_JWT_ALGORITHMS,
+          requiredClaims: ['exp', 'iat', 'sub'],
+          clockTolerance: 30,
         });
         assertAccessToken(payload as Record<string, unknown>, protectedHeader);
         isAuthenticated = true;
@@ -94,6 +96,8 @@ export async function GET(request: NextRequest) {
         issuer,
         audience: clientId,
         algorithms: ALLOWED_JWT_ALGORITHMS,
+        requiredClaims: ['exp', 'iat', 'sub'],
+        clockTolerance: 30,
       });
       assertAccessToken(payload as Record<string, unknown>, protectedHeader);
       isAuthenticated = true;

@@ -124,7 +124,8 @@ async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Respon
                         typ === "id+jwt" ||
                         payload.token_use === "id" ||
                         (payload.token_use && payload.token_use !== "access") ||
-                        (payload.nonce && !payload.scope);
+                        Boolean((payload as any).at_hash) ||
+                        Boolean(payload.nonce);
                     const isInvalidTime =
                         typeof payload.exp !== "number" ||
                         !Number.isFinite(payload.exp) ||

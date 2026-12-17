@@ -308,3 +308,9 @@ Remote source inspection covered selected backend files, not every frontend, dep
 - **Token Lifecycle (`jwt.ts`, `userinfo.ts`, `introspect.ts`):** Minted access tokens with `typ: "at+jwt"` and `token_use: "access"`; enforced `requiredClaims: ["exp", "iat", "sub"]`, `clockTolerance: 30`, future-dated `iat` rejection, and ID-token rejection.
 - **Hierarchical Token Bucket (`token-bucket.ts`, `redis.ts`, `rate-limit.ts`):** Added atomic Lua `RedisTokenBucketLimiter` (`userApiBucket`, `appApiBucket`, `globalServiceBucket`) with `Retry-After` and verified-identity keying.
 - **Qualification:** [docs/reviews/v2-token-lifecycle-qualification.md](../docs/reviews/v2-token-lifecycle-qualification.md) (`test:token-lifecycle-bucket` 2/2 passed).
+
+### Final P10 Security & Reliability Closure (`49063a0`+)
+- **JWT Expiry & Purpose Separation:** Enforced `requiredClaims: ["exp", "iat", "sub"]`, `clockTolerance: 30`, and `at_hash`/`nonce`/`id+jwt` rejection in `admin-token.ts`, `jwt.ts`, `introspect.ts`, `userinfo.ts`, Express `auth.ts`, and Next.js `secure-data/route.ts`.
+- **Atomic & Fail-Closed Hierarchical Token Bucket:** Implemented `MULTI_TOKEN_BUCKET_LUA` (`consumeHierarchicalTokenBuckets`) and `BoundedEmergencyLimiter` Redis-outage fallback.
+- **Live Redis + 4-Concurrency Soak:** Verified against live `redis:7-alpine` (`test:token-lifecycle-bucket` 2/2) and bounded 4-concurrency soak (`c=1/10/25/50` in `v2-soak-benchmark.ts`; continuous 30m run `NOT TESTED` in-session).
+- **Release Recommendation:** **CONDITIONAL GO** (pending live AWS edge TLS, live mail provider, `SA-003` Secrets Manager migration, and optional 30m continuous soak).

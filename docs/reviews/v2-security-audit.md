@@ -150,3 +150,9 @@ All 5 confirmed findings (`SA-001`–`SA-005`) plus TLS configuration (`TLS_ENAB
 - **Token Lifecycle (`jwt.ts`, `userinfo.ts`, `introspect.ts`):** Added `typ: "at+jwt"` and `token_use: "access"` to minted access tokens; enforced mandatory `requiredClaims: ["exp", "iat", "sub"]`, `clockTolerance: 30`, future-dated `iat` rejection, and strict ID-token rejection on `userinfo` and `introspect`.
 - **Hierarchical Rate Limiting (`token-bucket.ts`, `redis.ts`, `rate-limit.ts`):** Implemented atomic Lua `RedisTokenBucketLimiter` for verified `userApiBucket`, `appApiBucket`, and `globalServiceBucket` with `429` + `Retry-After`.
 - **Evidence:** [docs/reviews/v2-token-lifecycle-qualification.md](v2-token-lifecycle-qualification.md) (`test:token-lifecycle-bucket` 2/2 passed).
+
+### Final P10 Security & Reliability Closure
+- Closed `admin-token.ts` missing `requiredClaims: ["exp", "iat", "sub"]` and ID-token (`at_hash`/`nonce`/`id+jwt`) rejection; hardened `resignIdTokenWithNewAtHash` (`typ: "id+jwt"`, `token_use: "id"`).
+- Closed `enforceHierarchicalTokenBuckets` Redis outage fail-open behavior via `BoundedEmergencyLimiter` fallback and atomic multi-key `MULTI_TOKEN_BUCKET_LUA`.
+- Verified against live `redis:7-alpine` + Docker MongoDB (`test:token-lifecycle-bucket` 2/2).
+- `SA-003` Staging Status: `EnableHttpApi` defaults to `"true"` (`AWS_IAM` Function URL guard) and all secret parameters have `NoEcho: true`; migrating plaintext CloudFormation parameters to AWS Secrets Manager / SSM `SecureString` remains recommended before staging/production cutover.

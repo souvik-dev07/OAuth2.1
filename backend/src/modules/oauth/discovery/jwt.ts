@@ -247,7 +247,8 @@ export async function resignIdTokenWithNewAtHash(
     if (!signingKey || (signingKey.alg && signingKey.alg !== targetAlg)) {
         throw new Error(`Signing key unavailable for algorithm ${targetAlg}`);
     }
+    idPayload.token_use = "id";
     return await new SignJWT(idPayload)
-        .setProtectedHeader({ alg: targetAlg, kid: signingKey.kid })
+        .setProtectedHeader({ alg: targetAlg, kid: signingKey.kid, typ: "id+jwt" })
         .sign(signingKey.privateKey);
 }
