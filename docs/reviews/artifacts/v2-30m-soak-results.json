@@ -1,0 +1,155 @@
+{
+  "commit": "bbcc553",
+  "redisProvider": "tcp",
+  "redisActive": true,
+  "accessTokenTtlSeconds": 900,
+  "durationPerLevelMs": 450000,
+  "levels": [
+    {
+      "concurrency": 1,
+      "durationMs": 450001,
+      "acceptedCount": 58425,
+      "rejected429Count": 39244,
+      "expectedExpiry401Count": 0,
+      "refreshSuccessCount": 0,
+      "unexpectedErrors": 0,
+      "acceptedRps": 129.8,
+      "acceptedLatencyMs": {
+        "p50": 5.32,
+        "p95": 9.3,
+        "p99": 11.68
+      },
+      "rejected429LatencyMs": {
+        "p50": 2.92,
+        "p95": 4.71,
+        "p99": 5.85
+      },
+      "rssMb": {
+        "before": 199.35,
+        "after": 358.61
+      },
+      "heapUsedMb": {
+        "before": 84.66,
+        "after": 203.41
+      },
+      "cpuMs": {
+        "user": 321501,
+        "system": 19531
+      },
+      "eventLoopDelayP99Ms": 21.3,
+      "mongoCurrentConnections": 8,
+      "redisConnectedClients": 1
+    },
+    {
+      "concurrency": 10,
+      "durationMs": 450009,
+      "acceptedCount": 144608,
+      "rejected429Count": 126604,
+      "expectedExpiry401Count": 0,
+      "refreshSuccessCount": 0,
+      "unexpectedErrors": 0,
+      "acceptedRps": 321.3,
+      "acceptedLatencyMs": {
+        "p50": 19.57,
+        "p95": 28.17,
+        "p99": 34.68
+      },
+      "rejected429LatencyMs": {
+        "p50": 11.99,
+        "p95": 17.11,
+        "p99": 20.32
+      },
+      "rssMb": {
+        "before": 360.7,
+        "after": 392.65
+      },
+      "heapUsedMb": {
+        "before": 203.97,
+        "after": 282.05
+      },
+      "cpuMs": {
+        "user": 812846,
+        "system": 27584
+      },
+      "eventLoopDelayP99Ms": 24.95,
+      "mongoCurrentConnections": 15,
+      "redisConnectedClients": 1
+    },
+    {
+      "concurrency": 25,
+      "durationMs": 450021,
+      "acceptedCount": 155219,
+      "rejected429Count": 137119,
+      "expectedExpiry401Count": 84,
+      "refreshSuccessCount": 84,
+      "unexpectedErrors": 0,
+      "acceptedRps": 344.9,
+      "acceptedLatencyMs": {
+        "p50": 44.22,
+        "p95": 71.78,
+        "p99": 86.46
+      },
+      "rejected429LatencyMs": {
+        "p50": 28.83,
+        "p95": 37.36,
+        "p99": 47.8
+      },
+      "rssMb": {
+        "before": 408.53,
+        "after": 414.25
+      },
+      "heapUsedMb": {
+        "before": 306.56,
+        "after": 208.4
+      },
+      "cpuMs": {
+        "user": 880449,
+        "system": 27244
+      },
+      "eventLoopDelayP99Ms": 29.85,
+      "mongoCurrentConnections": 15,
+      "redisConnectedClients": 1
+    },
+    {
+      "concurrency": 50,
+      "durationMs": 450028,
+      "acceptedCount": 154292,
+      "rejected429Count": 136292,
+      "expectedExpiry401Count": 0,
+      "refreshSuccessCount": 0,
+      "unexpectedErrors": 0,
+      "acceptedRps": 342.8,
+      "acceptedLatencyMs": {
+        "p50": 97.08,
+        "p95": 166.29,
+        "p99": 189.56
+      },
+      "rejected429LatencyMs": {
+        "p50": 48.48,
+        "p95": 58.42,
+        "p99": 72.76
+      },
+      "rssMb": {
+        "before": 418.25,
+        "after": 442.87
+      },
+      "heapUsedMb": {
+        "before": 235.26,
+        "after": 321.66
+      },
+      "cpuMs": {
+        "user": 907235,
+        "system": 26703
+      },
+      "eventLoopDelayP99Ms": 31.01,
+      "mongoCurrentConnections": 15,
+      "redisConnectedClients": 1
+    }
+  ],
+  "postLoadRecoveryOk": true,
+  "postLoadRecoveryDetails": {
+    "refreshedOk": true,
+    "recoveryStatus": 200,
+    "revokeStatus": 200
+  }
+}

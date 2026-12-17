@@ -158,3 +158,7 @@ Per reporting rules, V1 AWS Lambda CloudWatch metrics were **not** independently
 ### P10 Atomic Multi-Bucket & 4-Concurrency Soak Evidence
 - Verified atomic `MULTI_TOKEN_BUCKET_LUA` against live `redis:7-alpine` (`test:token-lifecycle-bucket` 2/2) and bounded `BoundedEmergencyLimiter` outage fallback.
 - Bounded 4-concurrency soak (`v2-soak-benchmark.ts --duration-ms 5000`): `c=1` (`52.5 req/s`, `p50=18.24ms`), `c=10` (`283.4 req/s`, `p50=34.33ms`), `c=25` (`325.2 req/s`, `p50=74.00ms`), `c=50` (`1192.5 req/s` with `429` rate-limiting engaged, `p50=28.97ms`). Continuous 30m soak: **NOT TESTED** in-session.
+
+### Corrected 30-Minute Real-OAuth & Live-Redis Soak (`bbcc553`+)
+- **Raw Evidence:** [v2-30m-soak-results.json](reviews/artifacts/v2-30m-soak-results.json) (`951,803` total requests across `c=1/10/25/50` × `450s`, `900s` access-token TTL preserved, live `redis:7-alpine`, **`0` unexpected errors**, `84/84` token refreshes at 15m expiry, `postLoadRecoveryOk: true`).
+- **Peak Sustained Accepted Throughput:** `344.9 req/s` (`c=25`, `p50=44.22ms`, `p95=71.78ms`), `342.8 req/s` (`c=50`, `p50=97.08ms`, `p95=166.29ms`), `mongoCurrentConnections=15`, `redisConnectedClients=1`.

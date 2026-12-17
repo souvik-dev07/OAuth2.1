@@ -72,3 +72,20 @@ Executed against disposable Docker MongoDB (`8.0-ubi8-slim`) with 20 authenticat
 | **50** | 450.1 | 130,214 | 0 | 130,214* | 289.3 | 132.04 / 150.73 / 163.78 | — | 419.77 | 29.95 | 15 |
 
 *\*Note on `c=25` and `c=50`: Pre-minted `900s` (15-min) access tokens naturally expired at minute 15 (`c=25` start), causing `/userinfo` to return `401 invalid_token` (confirming real-time expiry enforcement under load) while `get-session` continued with `0` errors. RSS remained flat (`423 -> 430 -> 419 MB`) and MongoDB connections stayed bounded at `15` across >550,000 requests. `v2-30m-soak.ts` has been updated to mint 3600s tokens for future 30-minute runs.*
+
+---
+
+## 6. Corrected 30-Minute Real-OAuth & Live-Redis Soak (`v2-30m-soak-results.json`, 30m13s)
+
+Executed against live disposable `redis:7-alpine` (`redisProvider: "tcp"`) + Docker MongoDB (`8.0-ubi8-slim`) with the **production `900s` access-token TTL**, real OAuth PKCE authorization-code issuance, and real `/api/auth/oauth2/token` refresh rotation (`951,803` total requests, **`0` unexpected errors**):
+
+| Concurrency | Duration (s) | Accepted Reqs | Expected `429` | Expected Expiry `401` / Refreshed | Unexpected Errors | Accepted RPS | Accepted p50 / p95 / p99 (ms) | `429` p50 / p95 / p99 (ms) | RSS After (MB) | Event Loop p99 (ms) | Mongo / Redis Conns |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| **1** | 450.0 | 58,425 | 39,244 | 0 / 0 | 0 | 129.8 | 5.32 / 9.30 / 11.68 | 2.92 / 4.71 / 5.85 | 358.61 | 21.30 | 8 / 1 |
+| **10** | 450.0 | 144,608 | 126,604 | 0 / 0 | 0 | 321.3 | 19.57 / 28.17 / 34.68 | 11.99 / 17.11 / 20.32 | 392.65 | 24.95 | 15 / 1 |
+| **25** | 450.0 | 155,219 | 137,119 | 84 / 84 | 0 | 344.9 | 44.22 / 71.78 / 86.46 | 28.83 / 37.36 / 47.80 | 414.25 | 29.85 | 15 / 1 |
+| **50** | 450.0 | 154,292 | 136,292 | 0 / 0 | 0 | 342.8 | 97.08 / 166.29 / 189.56 | 48.48 / 58.42 / 72.76 | 442.87 | 31.01 | 15 / 1 |
+
+- **Post-Load Recovery (`postLoadRecoveryOk: true`):** Refresh (`refreshedOk: true`), UserInfo (`200`), and Revoke (`200`) all succeeded after 2.5s cooldown.
+- **Raw JSON Artifact:** [v2-30m-soak-results.json](artifacts/v2-30m-soak-results.json)
+- **Responsive UI Artifacts:** [pw-mobile-register.png](artifacts/pw-mobile-register.png), [pw-mobile-account.png](artifacts/pw-mobile-account.png), [pw-mobile-admin.png](artifacts/pw-mobile-admin.png), [pw-e2e-chooser.png](artifacts/pw-e2e-chooser.png), [pw-e2e-dashboard.png](artifacts/pw-e2e-dashboard.png), [pw-e2e-profile.png](artifacts/pw-e2e-profile.png), [pw-e2e-privacy.png](artifacts/pw-e2e-privacy.png), [pw-e2e-data.png](artifacts/pw-e2e-data.png)

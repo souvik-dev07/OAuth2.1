@@ -324,3 +324,12 @@ Remote source inspection covered selected backend files, not every frontend, dep
 - **Staging Runbook:** [docs/reviews/v2-staging-runbook.md](../docs/reviews/v2-staging-runbook.md).
 - **Responsive UI Screenshots:** Verified mobile (`390×844`) and desktop (`1280×860`) layouts in Playwright.
 - **Release Recommendation:** **CONDITIONAL GO** (see [docs/reviews/v2-staging-runbook.md](../docs/reviews/v2-staging-runbook.md) for AWS staging prerequisites).
+
+### Corrected 30-Minute Real-OAuth & Live-Redis Soak (`bbcc553`+)
+- **Artifact:** [docs/reviews/artifacts/v2-30m-soak-results.json](../docs/reviews/artifacts/v2-30m-soak-results.json) (plus responsive UI screenshots in `docs/reviews/artifacts/`).
+- **Measured (`4 × 450s` = `30m13s`, `redis:7-alpine` + MongoDB `8.0`, `900s` TTL):**
+  - `c=1`: `58,425` accepted (`129.8 req/s`, `p50=5.32ms`), `39,244` `429`s, `0` unexpected errors.
+  - `c=10`: `144,608` accepted (`321.3 req/s`, `p50=19.57ms`), `126,604` `429`s, `0` unexpected errors.
+  - `c=25`: `155,219` accepted (`344.9 req/s`, `p50=44.22ms`), `137,119` `429`s, `84/84` 15m-expiry refreshes, `0` unexpected errors.
+  - `c=50`: `154,292` accepted (`342.8 req/s`, `p50=97.08ms`), `136,292` `429`s, `0` unexpected errors, `postLoadRecoveryOk: true`.
+- **Release Recommendation:** **CONDITIONAL GO** (pending AWS staging prerequisites in [v2-staging-runbook.md](../docs/reviews/v2-staging-runbook.md)).
