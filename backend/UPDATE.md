@@ -20,6 +20,12 @@
 - Added atomic leased outbox claims (`claimAuditOutboxItem`), DLQ requeue (`requeueDeadLetterAuditEvents`), and immutable `.jsonl.gz` hot/cold archival (`audit-archive.ts`) with selective manifest retrieval and deletion redaction.
 - Verified via `npm run test:p11b-async-audit` (`10/10` PASS), `test:p11a-audit-scalability` (`7/7` PASS), `test:device-security` (`10/10` PASS), matched `c=10` concurrent benchmarks, and `security:docs-check`. Closed final P11 release-blocking defects: atomic WAL rotation (`drainAuditWalAtomically`), Lambda `/tmp` non-durability guard + `AUDIT_QUEUE_URL` SQS fallback, peek-then-splice `flushTelemetryBatch`, `redactQueuedAuditForUser` across WAL/memory, hot/cold `eventId` deduplication + stable pagination + `sha256` integrity validation + `enforceAuditRetention`, and off-by-default `AUDIT_ASYNC_MODE='false'` / `AUDIT_ARCHIVE_ENABLED='false'`. See [v2-logging-qualification.md](../docs/reviews/v2-logging-qualification.md).
 
+### P11c Final Audit Reliability Qualification (2026-12-17)
+- Closed total MongoDB/SQS/WAL outage silent-loss by throwing `CriticalAuditOutageError` fail-closed.
+- Added real SQS consumer recovery (`audit-sqs.ts` + `consumeAuditSqsBatch` in `workers/audit.ts`) with visibility-timeout retries, duplicate `eventId` idempotency, and `maxReceiveCount` DLQ redrive.
+- Fixed `enforceAuditRetention()` to delete actual `.jsonl.gz` objects (including S3 `versionId` support) before removing manifests, and fixed bounded pagination/totals across >20 archive manifests (`logs-service.ts` empty-hot-tier archive fix).
+- Verified via `npm run test:p11c-audit-reliability` (`4/4` PASS), repeated `3×60` `c=10` E2E load test with active worker (`0` dropped events, `167–185ms` drain lag), and `security:docs-check`.
+
 ## 1. Objectives and constraints
 
 - Preserve existing OAuth/OIDC behavior, multi-account isolation, account deletion ledger, protected claims, refresh rotation and retryable outage behavior.

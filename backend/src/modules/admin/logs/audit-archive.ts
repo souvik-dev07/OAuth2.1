@@ -32,6 +32,7 @@ export function validateAuditRetentionPolicy(policy: Partial<AuditRetentionPolic
 export interface ArchiveObjectStore {
   putObject(key: string, body: Buffer): Promise<void>;
   getObject(key: string): Promise<Buffer>;
+  deleteObject(key: string, versionId?: string): Promise<void>;
 }
 
 export class LocalFsArchiveStore implements ArchiveObjectStore {
@@ -63,6 +64,13 @@ export class LocalFsArchiveStore implements ArchiveObjectStore {
   async getObject(key: string): Promise<Buffer> {
     return fs.readFileSync(this.resolveSafePath(key));
   }
+
+  async deleteObject(key: string): Promise<void> {
+    const fullPath = this.resolveSafePath(key);
+    if (fs.existsSync(fullPath)) {
+      fs.unlinkSync(fullPath);
+    }
+  }
 }
 
 export class S3CompatibleArchiveStore implements ArchiveObjectStore {
@@ -77,9 +85,9 @@ export class S3CompatibleArchiveStore implements ArchiveObjectStore {
     }
   ) {}
 
-  private signRequest(method: "PUT" | "GET", key: string, payloadHash: string) {
+  private signRequest(method: "PUT" | "GET" | "DELETE", key: string, payloadHash: string, queryString = "") {
     const base = this.opts.endpoint.replace(/\/$/, "");
-    const url = new URL(`${base}/${this.opts.bucket}/${key.replace(/^\/+/, "")}`);
+    const url = new URL(`${base}/${this.opts.bucket}/${key.replace(/^\/+/, "")}${queryString ? `?${queryString}` : ""}`);
     const now = new Date();
     const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
     const dateStamp = amzDate.slice(0, 8);
@@ -92,7 +100,7 @@ export class S3CompatibleArchiveStore implements ArchiveObjectStore {
     const signedKeys = Object.keys(headers).sort();
     const canonicalHeaders = signedKeys.map((k) => `${k}:${headers[k]}\n`).join("");
     const signedHeaders = signedKeys.join(";");
-    const canonicalReq = `${method}\n${url.pathname}\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
+    const canonicalReq = `${method}\n${url.pathname}\n${queryString}\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
     const scope = `${dateStamp}/${this.opts.region}/s3/aws4_request`;
     const reqHash = crypto.createHash("sha256").update(canonicalReq, "utf8").digest("hex");
     const sts = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${reqHash}`;
@@ -116,6 +124,16 @@ export class S3CompatibleArchiveStore implements ArchiveObjectStore {
     const res = await fetch(url, { method: "GET", headers });
     if (!res.ok) throw new Error(`S3 GetObject failed: ${res.status}`);
     return Buffer.from(await res.arrayBuffer());
+  }
+
+  async deleteObject(key: string, versionId?: string): Promise<void> {
+    const emptyHash = crypto.createHash("sha256").update("").digest("hex");
+    const qs = versionId ? `versionId=${encodeURIComponent(versionId)}` : "";
+    const { url, headers } = this.signRequest("DELETE", key, emptyHash, qs);
+    const res = await fetch(url, { method: "DELETE", headers });
+    if (!res.ok && res.status !== 404) {
+      throw new Error(`S3 DeleteObject failed: ${res.status}`);
+    }
   }
 }
 
@@ -207,24 +225,41 @@ export async function queryArchivedLogs(
   database: any,
   store: ArchiveObjectStore,
   params: AggregatedLogsParams
-): Promise<{ entries: NormalizedLogEntry[]; scannedBatches: number }> {
+): Promise<{ entries: NormalizedLogEntry[]; scannedBatches: number; totalArchiveCount: number }> {
   const manifestFilter: any = {};
   if (params.from) manifestFilter.maxTimestamp = { $gte: params.from };
   if (params.to) manifestFilter.minTimestamp = { ...(manifestFilter.minTimestamp || {}), $lte: params.to };
   if (params.clientId) manifestFilter.clientIds = params.clientId;
   if (params.action) manifestFilter.eventTypes = params.action;
 
-  const manifests = await database
+  const hasPerLineFilter = Boolean(params.outcome || (params.search && params.search.trim()) || params.from || params.to);
+  const manifestAgg = await database
+    .collection("audit_archive_manifests")
+    .aggregate([{ $match: manifestFilter }, { $group: { _id: null, totalEvents: { $sum: "$eventCount" } } }])
+    .toArray();
+  const manifestTotalEvents = Number(manifestAgg?.[0]?.totalEvents || 0);
+
+  const cursor = database
     .collection("audit_archive_manifests")
     .find(manifestFilter)
-    .sort({ maxTimestamp: -1 })
-    .limit(20)
-    .toArray();
+    .sort({ maxTimestamp: -1 });
 
+  const needed = Math.max(1, params.page * params.limit);
   const entries: NormalizedLogEntry[] = [];
   const searchLower = params.search ? params.search.trim().toLowerCase() : null;
+  let scannedBatches = 0;
 
-  for (const m of manifests) {
+  for await (const m of cursor) {
+    // Bounded read: once we have enough sorted entries and the remaining manifests are strictly older, stop downloading
+    if (entries.length >= needed && m.maxTimestamp) {
+      entries.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+      const nthTs = entries[needed - 1]?.createdAt ? new Date(entries[needed - 1].createdAt!).getTime() : 0;
+      if (new Date(m.maxTimestamp).getTime() < nthTs) {
+        break;
+      }
+    }
+
+    scannedBatches += 1;
     const gz = await store.getObject(m.objectKey);
     if (m.sha256) {
       const actualSha = crypto.createHash("sha256").update(gz).digest("hex");
@@ -273,7 +308,11 @@ export async function queryArchivedLogs(
   }
 
   entries.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-  return { entries, scannedBatches: manifests.length };
+  return {
+    entries,
+    scannedBatches,
+    totalArchiveCount: hasPerLineFilter ? entries.length : manifestTotalEvents,
+  };
 }
 
 export async function redactArchivedUserPii(
@@ -336,8 +375,9 @@ export async function redactArchivedUserPii(
 
 export async function enforceAuditRetention(
   database: any,
+  store: ArchiveObjectStore,
   policy: AuditRetentionPolicy
-): Promise<{ purgedHotCount: number; purgedExpiredManifests: number }> {
+): Promise<{ purgedHotCount: number; purgedColdObjects: number; purgedExpiredManifests: number; failedColdDeletions: number }> {
   const validated = validateAuditRetentionPolicy(policy);
   const now = new Date();
   const hotCutoff = new Date(now.getTime() - validated.hotRetentionDays * 24 * 3600 * 1000);
@@ -346,11 +386,32 @@ export async function enforceAuditRetention(
     archivedAt: { $exists: true },
     timestamp: { $lt: hotCutoff },
   });
-  const coldRes = await database.collection("audit_archive_manifests").deleteMany({
-    expiresAt: { $lt: now },
-  });
+
+  // Delete expired cold objects BEFORE removing their manifest records
+  const expiredManifests = await database
+    .collection("audit_archive_manifests")
+    .find({ expiresAt: { $lt: now } })
+    .toArray();
+
+  let purgedColdObjects = 0;
+  let purgedExpiredManifests = 0;
+  let failedColdDeletions = 0;
+
+  for (const m of expiredManifests) {
+    try {
+      await store.deleteObject(m.objectKey, m.versionId);
+      purgedColdObjects += 1;
+      await database.collection("audit_archive_manifests").deleteOne({ _id: m._id });
+      purgedExpiredManifests += 1;
+    } catch {
+      failedColdDeletions += 1;
+    }
+  }
+
   return {
     purgedHotCount: hotRes.deletedCount || 0,
-    purgedExpiredManifests: coldRes.deletedCount || 0,
+    purgedColdObjects,
+    purgedExpiredManifests,
+    failedColdDeletions,
   };
 }

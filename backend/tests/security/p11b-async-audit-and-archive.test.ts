@@ -26,6 +26,7 @@ const { recordAuthoritativeLoginFailure, evaluatePreIssuanceLoginRisk } = await 
 );
 const {
   writeCriticalAuditEvent,
+  CriticalAuditOutageError,
   claimAuditOutboxItem,
   flushAuditOutbox,
   enqueueTelemetryEvent,
@@ -266,17 +267,20 @@ try {
     assert.equal(remaining.length, 1);
     assert.equal(remaining[0].eventId, "wal-race-2");
 
-    // Lambda /tmp must NOT be treated as durable when AUDIT_FALLBACK_WAL_PATH is unset
+    // Lambda /tmp must NOT be treated as durable when AUDIT_FALLBACK_WAL_PATH is unset -> fail closed
     const prevWal = process.env.AUDIT_FALLBACK_WAL_PATH;
     const prevLambda = process.env.AWS_LAMBDA_FUNCTION_NAME;
     delete process.env.AUDIT_FALLBACK_WAL_PATH;
     process.env.AWS_LAMBDA_FUNCTION_NAME = "swyra-lambda-test";
-    const lambdaRes = await writeCriticalAuditEvent(
-      "admin_audit",
-      { action: "lambda_outage_test", timestamp: new Date() },
-      { simulateFailure: true }
+    await assert.rejects(
+      () =>
+        writeCriticalAuditEvent(
+          "admin_audit",
+          { action: "lambda_outage_test", timestamp: new Date() },
+          { simulateFailure: true }
+        ),
+      CriticalAuditOutageError
     );
-    assert.equal(lambdaRes.durableWal, false);
     assert.ok(getAuditOutboxStats().unrecoverableCriticalDrops >= 1);
     if (prevWal !== undefined) process.env.AUDIT_FALLBACK_WAL_PATH = prevWal;
     if (prevLambda === undefined) delete process.env.AWS_LAMBDA_FUNCTION_NAME;
@@ -348,7 +352,7 @@ try {
     assert.notEqual(p1.entries[0].eventId, p2.entries[0].eventId);
 
     // Retention enforcement purges only archived hot records
-    const ret = await enforceAuditRetention(db, policy);
+    const ret = await enforceAuditRetention(db, store, policy);
     assert.equal(ret.purgedHotCount, 4);
 
     // Tampered archive object triggers ArchiveIntegrityError

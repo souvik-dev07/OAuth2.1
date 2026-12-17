@@ -45,6 +45,7 @@
     "test:token-lifecycle-bucket": "node --import tsx tests/security/p10-token-lifecycle-and-token-bucket.test.ts",
     "test:p11a-audit-scalability": "node --import tsx tests/unit/p11a-audit-scalability.test.ts",
     "test:p11b-async-audit": "node --import tsx tests/security/p11b-async-audit-and-archive.test.ts",
+    "test:p11c-audit-reliability": "node --import tsx tests/security/p11c-audit-reliability-qualification.test.ts",
     "test:client-policy-classification": "tsx tests/unit/client-policy-classification.test.ts",
     "test:client-policy-auth-methods": "tsx tests/unit/client-policy-auth-methods.test.ts",
     "test:client-policy-audit-cli": "tsx tests/unit/client-policy-audit-cli.test.ts",

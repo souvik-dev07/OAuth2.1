@@ -7,6 +7,14 @@ import {
   isEphemeralLambdaRuntime,
   redactUserInAuditWal,
 } from "./audit-wal";
+import { deleteAuditSqsMessage, publishAuditToSqs, receiveAuditSqsMessages } from "./audit-sqs";
+
+export class CriticalAuditOutageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CriticalAuditOutageError";
+  }
+}
 
 export const CRITICAL_AUTH_EVENT_TYPES = new Set([
   "account_lockout",
@@ -178,68 +186,6 @@ async function upsertIdempotentAudit(
   );
 }
 
-/**
- * Publishes a critical audit event to SQS (if AUDIT_QUEUE_URL is configured) using Node crypto SigV4
- * when MongoDB is unreachable (essential for stateless Lambda where /tmp is ephemeral).
- */
-async function publishAuditToSqsIfConfigured(
-  targetCollection: "auth_events" | "admin_audit",
-  eventId: string,
-  doc: Record<string, unknown>
-): Promise<boolean> {
-  const queueUrl = (process.env.AUDIT_QUEUE_URL || "").trim();
-  const accessKeyId = process.env.AWS_ACCESS_KEY_ID || "";
-  const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY || "";
-  const sessionToken = process.env.AWS_SESSION_TOKEN || "";
-  if (!queueUrl || !accessKeyId || !secretAccessKey) return false;
-
-  let parsed: URL;
-  try {
-    parsed = new URL(queueUrl);
-  } catch {
-    return false;
-  }
-
-  const region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || parsed.hostname.split(".")[1] || "ap-south-1";
-  const now = new Date();
-  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
-  const dateStamp = amzDate.slice(0, 8);
-  const body = new URLSearchParams({
-    Action: "SendMessage",
-    MessageBody: JSON.stringify({ eventId, targetCollection, doc }),
-    Version: "2012-11-05",
-  }).toString();
-
-  const hmac = (k: Buffer | string, d: string) => crypto.createHmac("sha256", k).update(d, "utf8").digest();
-  const sha256Hex = (d: string) => crypto.createHash("sha256").update(d, "utf8").digest("hex");
-  const canonicalHeaders =
-    `content-type:application/x-www-form-urlencoded\nhost:${parsed.host}\nx-amz-date:${amzDate}\n` +
-    (sessionToken ? `x-amz-security-token:${sessionToken}\n` : "");
-  const signedHeaders = sessionToken ? "content-type;host;x-amz-date;x-amz-security-token" : "content-type;host;x-amz-date";
-  const canonicalReq = `POST\n${parsed.pathname || "/"}\n\n${canonicalHeaders}\n${signedHeaders}\n${sha256Hex(body)}`;
-  const scope = `${dateStamp}/${region}/sqs/aws4_request`;
-  const sts = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${sha256Hex(canonicalReq)}`;
-  const sigKey = hmac(hmac(hmac(hmac(`AWS4${secretAccessKey}`, dateStamp), region), "sqs"), "aws4_request");
-  const sig = crypto.createHmac("sha256", sigKey).update(sts, "utf8").digest("hex");
-
-  try {
-    const res = await fetch(queueUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        "X-Amz-Date": amzDate,
-        ...(sessionToken ? { "X-Amz-Security-Token": sessionToken } : {}),
-        Authorization: `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${sig}`,
-      },
-      body,
-      signal: AbortSignal.timeout(1500),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-
 export async function flushTelemetryBatch(database?: any, maxBatch = 50): Promise<number> {
   if (telemetryBuffer.length === 0) return 0;
   const db = database ?? (await getDb());
@@ -270,10 +216,11 @@ export async function flushTelemetryBatch(database?: any, maxBatch = 50): Promis
 export async function writeCriticalAuditEvent(
   targetCollection: "auth_events" | "admin_audit",
   doc: Record<string, unknown>,
-  opts?: { simulateFailure?: boolean; database?: any }
+  opts?: { simulateFailure?: boolean; database?: any; failClosedOnOutage?: boolean }
 ): Promise<{ delivered: boolean; queued: boolean; durableWal?: boolean; durableQueue?: boolean; eventId: string }> {
   const eventId = typeof doc.eventId === "string" && doc.eventId ? doc.eventId : crypto.randomUUID();
   const payload = { ...doc, eventId };
+  const failClosed = opts?.failClosedOnOutage ?? true;
 
   try {
     if (opts?.simulateFailure) throw new Error("Simulated critical audit store failure");
@@ -301,7 +248,8 @@ export async function writeCriticalAuditEvent(
       outboxStats.queuedToDb += 1;
       return { delivered: false, queued: true, eventId };
     } catch {
-      if (await publishAuditToSqsIfConfigured(targetCollection, eventId, payload)) {
+      const queueUrl = (process.env.AUDIT_QUEUE_URL || "").trim();
+      if (queueUrl && (await publishAuditToSqs(queueUrl, { eventId, targetCollection, doc: payload }))) {
         outboxStats.queuedToSqs += 1;
         return { delivered: false, queued: true, durableQueue: true, eventId };
       }
@@ -313,16 +261,65 @@ export async function writeCriticalAuditEvent(
         }
       }
       outboxStats.unrecoverableCriticalDrops += 1;
-      if (memoryOutbox.length >= MAX_MEMORY_OUTBOX) {
-        memoryOutbox.shift();
-        outboxStats.droppedFromMemory += 1;
+      console.error(`[AUDIT_CRITICAL_OUTAGE_UNRECOVERABLE] Durable store, SQS & WAL unavailable for ${eventId}: ${errMsg}`);
+      if (failClosed) {
+        throw new CriticalAuditOutageError(`Critical audit durability outage for ${eventId}: ${errMsg}`);
       }
-      memoryOutbox.push(entry);
-      outboxStats.queuedToMemory += 1;
-      console.error(`[AUDIT_CRITICAL_OUTAGE_UNRECOVERABLE] Durable store & queue unavailable for ${eventId}: ${errMsg}`);
-      return { delivered: false, queued: true, durableWal: false, durableQueue: false, eventId };
+      return { delivered: false, queued: false, durableWal: false, durableQueue: false, eventId };
     }
   }
+}
+
+export async function consumeAuditSqsBatch(
+  database: any,
+  queueUrl: string,
+  opts?: { maxMessages?: number; maxReceiveCount?: number; visibilityTimeoutSec?: number }
+): Promise<{ processed: number; deadLettered: number; failed: number }> {
+  const maxReceiveCount = opts?.maxReceiveCount ?? 3;
+  const messages = await receiveAuditSqsMessages(queueUrl, opts?.maxMessages ?? 10, opts?.visibilityTimeoutSec ?? 30);
+  let processed = 0;
+  let deadLettered = 0;
+  let failed = 0;
+
+  for (const msg of messages) {
+    try {
+      await upsertIdempotentAudit(database, msg.body.targetCollection, msg.body.eventId, msg.body.doc);
+      await deleteAuditSqsMessage(queueUrl, msg.receiptHandle);
+      outboxStats.flushed += 1;
+      processed += 1;
+    } catch (err: any) {
+      if (msg.approximateReceiveCount >= maxReceiveCount) {
+        try {
+          await database.collection("audit_outbox").updateOne(
+            { eventId: msg.body.eventId },
+            {
+              $setOnInsert: {
+                eventId: msg.body.eventId,
+                targetCollection: msg.body.targetCollection,
+                doc: msg.body.doc,
+                status: "dead_letter",
+                attempts: msg.approximateReceiveCount,
+                fence: 0,
+                nextAttemptAt: new Date(),
+                createdAt: new Date(),
+                lastError: err?.message || String(err),
+              },
+            },
+            { upsert: true }
+          );
+          await deleteAuditSqsMessage(queueUrl, msg.receiptHandle);
+          outboxStats.deadLettered += 1;
+          deadLettered += 1;
+        } catch {
+          failed += 1;
+        }
+      } else {
+        failed += 1;
+      }
+    }
+  }
+
+  return { processed, deadLettered, failed };
 }
 
 export async function claimAuditOutboxItem(database: any, leaseOwner: string): Promise<AuditOutboxEntry | null> {

@@ -121,3 +121,34 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `sync_c10` | 267.38 | 285.11 | 288.40 | 36.19 | 4.00 | 14.00 | 0 | 0 | 0 | 238.5 |
 | `async_c10` | 262.60 | 288.30 | 293.52 | 36.82 | **3.00 (-25%)** | 14.00 | 80 | 46.26 | 27.99 | 266.8 |
+
+---
+
+## 6. P11c Final Audit Reliability Qualification (`5e1c37c`+)
+
+### 6.1 P11c Fixes
+1. **Fail-Closed Critical Audit Outage (`audit-outbox.ts`):** Total MongoDB/SQS/WAL outage throws `CriticalAuditOutageError` rather than reporting volatile-only events as `queued: true`.
+2. **Real SQS Consumer & DLQ (`audit-sqs.ts`, `audit-outbox.ts`, `workers/audit.ts`):** Added `receiveAuditSqsMessages`, `deleteAuditSqsMessage`, and `consumeAuditSqsBatch` wired into `startAuditWorker` when `AUDIT_QUEUE_URL` is configured, with visibility-timeout retries, `eventId` idempotency, and `maxReceiveCount` DLQ transition into `audit_outbox`.
+3. **Cold Archive Object Cleanup (`audit-archive.ts`):** `enforceAuditRetention(database, store, policy)` deletes actual `.jsonl.gz` objects (`LocalFsArchiveStore` / `S3CompatibleArchiveStore` with `versionId` support) before removing manifest records.
+4. **Bounded >20 Manifest Pagination (`audit-archive.ts`, `logs-service.ts`):** Removed the `.limit(20)` cap on `audit_archive_manifests`, implemented early-stop bounded cursor reads, computed `totalArchiveCount` from manifest metadata, and fixed `logs-service.ts` empty-hot-tier early return when `includeArchive=true`.
+
+### 6.2 P11c Regression Suite (`tests/security/p11c-audit-reliability-qualification.test.ts`)
+**Result:** **4/4 PASS**
+1. Total MongoDB/SQS/WAL outage fails closed (`CriticalAuditOutageError`): **PASS**
+2. Real HTTP SQS delivery, consumer crash/retry, duplicate `eventId` idempotency, and `maxReceiveCount` DLQ redrive: **PASS**
+3. Cold archive retention deletes actual `.jsonl.gz` objects and preserves manifests on object-delete failure: **PASS**
+4. Historical pagination & totals across 25 manifests (`50` events, page 6) with bounded reads (`<= 4` batches for page 1): **PASS**
+
+### 6.3 Repeated E2E Load Test with Active Worker (`3` rounds × `60` samples × `c=10`, disposable MongoDB)
+
+| Arm | Round | `p50` (ms) | `p95` (ms) | `p99` (ms) | Throughput (req/s) | Total Mongo Writes | Inserts | Drain Lag (ms) | Dropped | CPU (ms) | RSS (MB) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `sync_e2e_worker_off` | 1 | 267.71 | 302.30 | 307.37 | 35.98 | 300 | 240 | 0 | 0 | 5,745.94 | 231.5 |
+| `sync_e2e_worker_off` | 2 | 263.88 | 277.34 | 277.50 | 36.92 | 300 | 240 | 0 | 0 | 5,590.54 | 248.9 |
+| `sync_e2e_worker_off` | 3 | 260.19 | 280.63 | 290.88 | 36.01 | 300 | 240 | 0 | 0 | 5,642.79 | 264.0 |
+| `async_e2e_worker_active` | 1 | 273.61 | 361.45 | 417.22 | 30.64 | 300 | 180 | 184.76 | 0 | 6,462.32 | 283.0 |
+| `async_e2e_worker_active` | 2 | 260.99 | 279.07 | 280.87 | 38.25 | 300 | 180 | 168.73 | 0 | 5,494.07 | 299.9 |
+| `async_e2e_worker_active` | 3 | 246.95 | 261.47 | 293.44 | 38.28 | 300 | 180 | 167.51 | 0 | 5,433.72 | 313.4 |
+
+### 6.4 Release Default Status
+`AUDIT_ASYNC_MODE=false` and `AUDIT_ARCHIVE_ENABLED=false` remain the production defaults.

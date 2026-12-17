@@ -67,7 +67,7 @@ if (config.env !== "test") {
     archivePass = async () => {
       const db = await getDb();
       const batch = await archiveHotAuditBatch(db, store, policy);
-      await enforceAuditRetention(db, policy);
+      await enforceAuditRetention(db, store, policy);
       return batch ? batch.archivedCount : 0;
     };
   }

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "generated_at": "2026-10-02T00:00:00Z",
   "master_command": "npm run test:all-security",
-  "total_blocking_suites": 38,
+  "total_blocking_suites": 39,
   "suites": [
     {
       "name": "test-client-mode-transition",
@@ -362,6 +362,14 @@
       "file": "tests/security/p11b-async-audit-and-archive.test.ts",
       "command": "npm run test:p11b-async-audit",
       "purpose": "Verifies durable WAL outage recovery, atomic leased outbox claims, authoritative failure state separation, canonical legacy export merge before pagination, PII resurrection prevention, and immutable gzipped JSONL archive retrieval/redaction.",
+      "blocking": true,
+      "classification": "security_gate"
+    },
+    {
+      "name": "p11c-audit-reliability-qualification",
+      "file": "tests/security/p11c-audit-reliability-qualification.test.ts",
+      "command": "npm run test:p11c-audit-reliability",
+      "purpose": "Verifies fail-closed total outage behavior, real SQS consumer recovery/retries/DLQ, cold archive object deletion, and bounded >20 manifest historical pagination.",
       "blocking": true,
       "classification": "security_gate"
     }

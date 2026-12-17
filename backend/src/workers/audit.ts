@@ -1,4 +1,5 @@
-import { flushAuditOutbox, flushTelemetryBatch } from "../modules/admin/logs/audit-outbox";
+import { getDb } from "../infrastructure/database/mongo";
+import { consumeAuditSqsBatch, flushAuditOutbox, flushTelemetryBatch } from "../modules/admin/logs/audit-outbox";
 
 export interface AuditWorkerHandle {
   stop: () => Promise<void>;
@@ -22,10 +23,17 @@ export function startAuditWorker(opts?: {
   const runPass = async () => {
     const flushedOutbox = await flushAuditOutbox(undefined, batchSize);
     const flushedTelemetry = await flushTelemetryBatch(undefined, batchSize);
+    let sqsProcessed = 0;
+    const queueUrl = (process.env.AUDIT_QUEUE_URL || "").trim();
+    if (queueUrl) {
+      const db = await getDb();
+      const sqsRes = await consumeAuditSqsBatch(db, queueUrl, { maxMessages: Math.min(10, batchSize) });
+      sqsProcessed = sqsRes.processed;
+    }
     if (opts?.archivePass) {
       await opts.archivePass();
     }
-    return flushedOutbox + flushedTelemetry;
+    return flushedOutbox + flushedTelemetry + sqsProcessed;
   };
 
   const tick = async () => {

@@ -64,7 +64,7 @@ export async function getAggregatedLogs(
   const totalCount = authCount + auditCount + sessionCount;
   const totalPages = Math.ceil(totalCount / limit) || 1;
 
-  if (totalCount === 0) {
+  if (totalCount === 0 && !params.includeArchive) {
     return {
       entries: [],
       totalCount: 0,
@@ -74,8 +74,7 @@ export async function getAggregatedLogs(
     };
   }
 
-  const pipeline = buildLogsPipeline(filterContext, page, limit);
-  const docs = await database.collection("auth_events").aggregate(pipeline).toArray();
+  const docs = totalCount > 0 ? await database.collection("auth_events").aggregate(buildLogsPipeline(filterContext, page, limit)).toArray() : [];
 
   const paginated: NormalizedLogEntry[] = docs.map((doc: any) => {
     const rawIp = typeof doc.ipAddress === "string" ? doc.ipAddress.trim() : null;
@@ -227,12 +226,13 @@ export async function getAggregatedLogs(
     });
 
     const start = (page - 1) * limit;
+    const effectiveTotal = Math.max(deduped.length, archived.totalArchiveCount);
     return {
       entries: deduped.slice(start, start + limit),
-      totalCount: deduped.length,
+      totalCount: effectiveTotal,
       page,
       limit,
-      totalPages: Math.ceil(deduped.length / limit) || 1,
+      totalPages: Math.ceil(effectiveTotal / limit) || 1,
     };
   }
 
