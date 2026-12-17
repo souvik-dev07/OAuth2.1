@@ -158,6 +158,26 @@ export async function processNextDeletionCleanupJob(
         database.collection("webauthn_credentials").deleteMany({ userId }),
         database.collection("webauthn_challenges").deleteMany({ userId }),
         database.collection("device_step_up_challenges").deleteMany({ userId }),
+        database.collection("auth_failure_counters").deleteMany({ userId }),
+        database.collection("audit_outbox").updateMany(
+          { "doc.userId": userId },
+          {
+            $set: {
+              "doc.userId": null,
+              "doc.targetIdentifier": null,
+              "doc.ipAddress": null,
+              "doc.userAgent": null,
+              "doc.sessionId": null,
+              "doc.redactedAt": now,
+              "doc.redactedReason": "account_deleted",
+            },
+            $unset: { "doc.details": "" },
+          }
+        ),
+        database.collection("audit_archive_manifests").updateMany(
+          {},
+          { $addToSet: { redactedUsers: userId } }
+        ),
         database.collection("auth_events").updateMany(
           { $or: uFilters },
           {

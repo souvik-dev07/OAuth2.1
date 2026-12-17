@@ -71,3 +71,43 @@
 5. Lambda pool config defaults (`2/0`) + deployment budget validation: **PASS**
 6. Safe redundant `timestamp_-1` index removal (`dropRedundantAuthEventIndexes`): **PASS**
 7. Unauthorized `/api/admin/logs` access rejected fail-closed (`401`): **PASS**
+
+---
+
+## 5. P11b Durable Asynchronous Audit & Hot/Cold Storage Qualification
+
+### 5.1 P11b Implemented Changes
+1. **Durable Fallback WAL & Scheduled Audit Worker (`audit-wal.ts`, `workers/audit.ts`, `node-server.ts`):**
+   - Total DB outages persist critical audit events to an append-only local WAL (`AUDIT_FALLBACK_WAL_PATH`) rather than volatile-only RAM, replayed idempotently on recovery via `flushAuditOutbox()`.
+   - `startAuditWorker()` runs periodic outbox, telemetry batch, and optional archive passes on `node-server.ts`.
+2. **Authoritative Failure State Separation (`trusted-devices.ts`, `sign-in.ts`):**
+   - `recordAuthoritativeLoginFailure()` synchronously updates `auth_failure_counters` (TTL-indexed) on invalid credentials so `evaluatePreIssuanceLoginRisk()` enforces `repeated_auth_failures >= 5` immediately regardless of `AUDIT_ASYNC_MODE` delivery lag.
+3. **Canonical Legacy Export Ordering & Resurrection Prevention (`owner-export.ts`, `audit-outbox.ts`):**
+   - `prepareOwnerExport()` queries canonical `timestamp` and legacy `createdAt`-only records separately, merges and sorts descending **before** slicing `maxSecurityEvents`.
+   - `flushAuditOutbox()` and `flushTelemetryBatch()` check `deletion_ledger` before writing and redact deleted-user PII before delivery.
+4. **Atomic Leased Outbox & Dead-Letter Recovery (`audit-outbox.ts`):**
+   - `claimAuditOutboxItem()` uses atomic `findOneAndUpdate` with `leaseOwner`, `leaseExpiry`, and `$inc: { fence: 1 }`; `requeueDeadLetterAuditEvents()` recovers dead-lettered entries.
+5. **Immutable Hot/Cold Archive (`audit-archive.ts`, `logs-service.ts`):**
+   - `validateAuditRetentionPolicy()` requires explicit `hotRetentionDays` and `coldRetentionDays >= hotRetentionDays` before archival.
+   - `archiveHotAuditBatch()` writes immutable gzipped JSONL batch objects (`LocalFsArchiveStore` / `S3CompatibleArchiveStore` via Node SigV4) indexed in `audit_archive_manifests`; `queryArchivedLogs()` fetches only matching batch objects.
+   - `redactArchivedUserPii()` and `deletion-cleanup.ts` scrub queued `audit_outbox`, `auth_failure_counters`, hot `auth_events`/`admin_audit`, and archived `.jsonl.gz` batches + manifest tombstones.
+6. **Monitoring & Worker Connection Budget (`mongo.ts`):**
+   - `calculateMongoConnectionBudget()` accounts for `monitoringSocketsPerProcess` (default `2`) and `workerProcesses * (workerMaxPoolSize + monitoringSocketsPerProcess)`.
+
+### 5.2 Sync vs. Async Logging Benchmark (50 warm `200 OK` login samples/arm, disposable MongoDB)
+
+| Arm | `p50` (ms) | `p95` (ms) | `p99` (ms) | Throughput (req/s) | `inserts/req` | `queries/req` | `updates/req` | Queue Depth | Worker Flush (ms) | Worker CPU (ms) | RSS (MB) | Heap (MB) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `sync_logging` | 76.63 | 83.42 | 84.42 | 13.03 | 4.00 | 14.00 | 1.00 | 0 | 0 | 0 | 217.2 | 81.7 |
+| `async_batched_logging` | 77.00 | 139.95 | 147.18 | 11.41 | **3.00 (-25%)** | 14.06 | 1.24 | 50 | **13.54** | **11.22** | 226.5 | 89.8 |
+
+### 5.3 P11b Regression Suite (`tests/security/p11b-async-audit-and-archive.test.ts`)
+
+**Result:** **7/7 PASS**
+1. DB outage durable WAL write & idempotent recovery: **PASS**
+2. Concurrent worker atomic claims, lease fencing & DLQ requeue: **PASS**
+3. Authoritative failure state triggers `repeated_auth_failures` with `0` `auth_events` rows: **PASS**
+4. Canonical legacy export ordering merges before pagination (`securityEventsTruncated=true`): **PASS**
+5. Queued events never resurrect deleted-account PII (`deletion_ledger` redaction): **PASS**
+6. Immutable `.jsonl.gz` archive batching, selective retrieval (`1/2` batches scanned), & deletion redaction: **PASS**
+7. Deployment connection budget with monitoring sockets & worker processes (`408 <= 500`): **PASS**

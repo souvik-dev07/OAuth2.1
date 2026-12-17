@@ -8,6 +8,7 @@ import {
 } from "../security/crypto/hybrid-tls";
 import { startDeletionReconcileWorker } from "../workers/deletion";
 import { startExportWorker } from "../workers/export";
+import { startAuditWorker } from "../workers/audit";
 
 const initMs = Date.now() - appBootTime;
 console.log(`Node server init in ${initMs}ms`);
@@ -39,4 +40,5 @@ if (config.env !== "test" && config.identity.deletionReconcileEnabled) {
 }
 if (config.env !== "test") {
   startExportWorker({ intervalMs: 5000 });
+  startAuditWorker({ pollIntervalMs: 2000, batchSize: 50 });
 }

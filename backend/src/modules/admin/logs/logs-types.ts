@@ -21,6 +21,7 @@ export interface AggregatedLogsParams {
   from?: Date | null;
   to?: Date | null;
   search?: string | null;
+  includeArchive?: boolean;
 }
 
 export interface AggregatedLogsResult {

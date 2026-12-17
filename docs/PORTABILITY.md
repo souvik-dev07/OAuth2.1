@@ -67,3 +67,9 @@
 - **AWS Edge TLS**: Self-hosted Node.js (`X25519MLKEM768` via OpenSSL 3.5.10) is locally verified. Deployed AWS edge TLS (CloudFront / API Gateway / ACM custom domain policies) requires live AWS edge qualification and is not covered by local tests.
 - **Infrastructure-Level DDoS Protection**: Application-level rate limiting (`createRateLimiter`, `BoundedEmergencyLimiter`) and trusted proxy CIDR enforcement do not replace L3/L4/L7 infrastructure DDoS mitigation (WAF, Shield, CDN).
 - **Cryptographic Erasure & Backup Retention**: Account key destruction prevents future decryption of new or unbacked-up ciphertext, but does not erase plaintext or key material retained in historical database/KMS snapshots or backups until backup retention expires.
+
+## P11b Portable Durable Audit & Hot/Cold Archive Storage
+
+- **Durable Outbox & Local WAL**: `backend/src/modules/admin/logs/audit-outbox.ts` and `audit-wal.ts` persist critical audit events to MongoDB `audit_outbox` (with atomic `leaseOwner`/`fence` claims) and fall back to an append-only local WAL (`AUDIT_FALLBACK_WAL_PATH`) during full database outages without requiring AWS SQS.
+- **S3-Compatible Cold Archive (`audit-archive.ts`)**: `LocalFsArchiveStore` (self-hosted/CI) and `S3CompatibleArchiveStore` (AWS S3 / MinIO / R2 using Node `crypto` SigV4 without `@aws-sdk/client-s3`) store immutable `.jsonl.gz` batches indexed by `audit_archive_manifests` for selective time/client/action retrieval and post-deletion PII redaction.
+- **Connection Budget (`mongo.ts`)**: `calculateMongoConnectionBudget()` accounts for `maxPoolSize`, `monitoringSocketsPerProcess` (default `2`), and background worker processes (`startAuditWorker`, `startDeletionReconcileWorker`, `startExportWorker`).

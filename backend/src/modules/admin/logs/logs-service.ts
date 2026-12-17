@@ -7,11 +7,13 @@ import {
 } from "../../identity/profile/protected-profile-store";
 import { AggregatedLogsParams, AggregatedLogsResult, NormalizedLogEntry } from "./logs-types";
 import { buildLogsFilters, buildLogsPipeline } from "./logs-pipeline";
+import { LocalFsArchiveStore, queryArchivedLogs, type ArchiveObjectStore } from "./audit-archive";
 
 export interface AdminLogsDeps {
   protectedProfileStore?: ProtectedProfileCollection;
   accountKeyProvider?: AccountKeyProvider;
   migrationMode?: "compat" | "strict";
+  archiveStore?: ArchiveObjectStore;
 }
 
 function sanitizeAuditValue(value: unknown, keyHint = ""): unknown {
@@ -196,6 +198,24 @@ export async function getAggregatedLogs(
         entry.userEmail = toApprovedDisplayLabel(entry.userEmail);
       }
     });
+  }
+
+  if (params.includeArchive && (deps.archiveStore || process.env.AUDIT_ARCHIVE_DIR)) {
+    const store = deps.archiveStore ?? new LocalFsArchiveStore(process.env.AUDIT_ARCHIVE_DIR!);
+    const archived = await queryArchivedLogs(database, store, params);
+    if (archived.entries.length > 0) {
+      const merged = [...paginated, ...archived.entries].sort((a, b) =>
+        (b.createdAt || "").localeCompare(a.createdAt || "")
+      );
+      const start = (page - 1) * limit;
+      return {
+        entries: merged.slice(start, start + limit),
+        totalCount: totalCount + archived.entries.length,
+        page,
+        limit,
+        totalPages: Math.ceil((totalCount + archived.entries.length) / limit) || 1,
+      };
+    }
   }
 
   return {

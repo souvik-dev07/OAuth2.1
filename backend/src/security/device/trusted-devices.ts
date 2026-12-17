@@ -12,6 +12,28 @@ export interface PreIssuanceRiskResult {
   knownTrustedDevice: boolean;
 }
 
+export async function recordAuthoritativeLoginFailure(
+  database: Db,
+  userId: string,
+  now: Date = new Date()
+): Promise<void> {
+  if (!userId) return;
+  const expiresAt = new Date(now.getTime() + 15 * 60 * 1000);
+  await database.collection("auth_failure_counters").updateOne(
+    { userId },
+    {
+      $push: {
+        failureTimestamps: {
+          $each: [now],
+          $slice: -20,
+        },
+      } as any,
+      $set: { expiresAt, updatedAt: now },
+    },
+    { upsert: true }
+  );
+}
+
 export async function evaluatePreIssuanceLoginRisk(
   database: Db,
   params: {
@@ -68,22 +90,32 @@ export async function evaluatePreIssuanceLoginRisk(
     }
   }
 
-  // Check repeated recent auth failures (last 15 minutes) using compound index { userId: 1, outcome: 1, timestamp: -1 }
-  // Preserve compatibility with legacy createdAt-only records without an unindexed $or scan.
+  // Check repeated recent auth failures (last 15 minutes):
+  // Authoritative state in auth_failure_counters is updated synchronously on failed login,
+  // independent of async audit telemetry delivery lag. Fall back to auth_events for legacy/seeded records.
   const fifteenMinAgo = new Date(now.getTime() - 15 * 60 * 1000);
   const authEventsCol = database.collection("auth_events");
-  let recentFailures = await authEventsCol.countDocuments({
-    userId,
-    outcome: "failure",
-    timestamp: { $gte: fifteenMinAgo },
-  });
+  const counterDoc = await database.collection("auth_failure_counters").findOne({ userId });
+  const authoritativeFailures = Array.isArray(counterDoc?.failureTimestamps)
+    ? counterDoc.failureTimestamps.filter((ts: any) => new Date(ts).getTime() >= fifteenMinAgo.getTime()).length
+    : 0;
+
+  let recentFailures = authoritativeFailures;
   if (recentFailures < 5) {
-    recentFailures += await authEventsCol.countDocuments({
+    let auditFailures = await authEventsCol.countDocuments({
       userId,
       outcome: "failure",
-      timestamp: { $exists: false },
-      createdAt: { $gte: fifteenMinAgo },
+      timestamp: { $gte: fifteenMinAgo },
     });
+    if (auditFailures < 5) {
+      auditFailures += await authEventsCol.countDocuments({
+        userId,
+        outcome: "failure",
+        timestamp: { $exists: false },
+        createdAt: { $gte: fifteenMinAgo },
+      });
+    }
+    recentFailures = Math.max(authoritativeFailures, auditFailures);
   }
   if (recentFailures >= 5) {
     reasons.push("repeated_auth_failures");

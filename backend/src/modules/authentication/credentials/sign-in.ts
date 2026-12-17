@@ -2,7 +2,11 @@ import crypto from "node:crypto";
 import { getCookie } from "hono/cookie";
 import { ObjectId } from "mongodb";
 import { DEVICE_BINDING_COOKIE, extractCoarseDeviceSignals } from "../../../security/device/device-risk";
-import { evaluatePreIssuanceLoginRisk, recordObservedDevice } from "../../../security/device/trusted-devices";
+import {
+  evaluatePreIssuanceLoginRisk,
+  recordAuthoritativeLoginFailure,
+  recordObservedDevice,
+} from "../../../security/device/trusted-devices";
 import { authProvider } from "../../../infrastructure/better-auth/auth";
 import { getDb } from "../../../infrastructure/database/mongo";
 import {
@@ -199,6 +203,7 @@ export async function handleSignInEmail(c: any): Promise<Response> {
                 }
 
                 if (!passwordValid) {
+                    await recordAuthoritativeLoginFailure(database, preUserId);
                     await recordAuthEvent({
                         eventType: "sign_in",
                         outcome: "failure",
@@ -415,6 +420,9 @@ export async function handleSignInEmail(c: any): Promise<Response> {
             userAgent: safeUserAgent,
         });
     } else {
+        if (lookedUpUser) {
+            await recordAuthoritativeLoginFailure(database, String(lookedUpUser.id || lookedUpUser._id));
+        }
         await recordAuthEvent({
             eventType: "sign_in",
             outcome: "failure",

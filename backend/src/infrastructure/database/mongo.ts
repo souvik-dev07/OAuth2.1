@@ -10,6 +10,9 @@ export interface MongoConnectionBudget {
   concurrency: number;
   maxPoolSize: number;
   minPoolSize: number;
+  monitoringSocketsPerProcess: number;
+  workerProcesses: number;
+  workerMaxPoolSize: number;
   minTotalConnections: number;
   maxTotalConnections: number;
   budgetLimit?: number;
@@ -20,6 +23,9 @@ export function calculateMongoConnectionBudget(params: {
   concurrency: number;
   maxPoolSize: number;
   minPoolSize: number;
+  monitoringSocketsPerProcess?: number;
+  workerProcesses?: number;
+  workerMaxPoolSize?: number;
   budgetLimit?: number;
 }): MongoConnectionBudget {
   if (!Number.isInteger(params.concurrency) || params.concurrency < 1) {
@@ -31,13 +37,33 @@ export function calculateMongoConnectionBudget(params: {
   if (!Number.isInteger(params.minPoolSize) || params.minPoolSize < 0 || params.minPoolSize > params.maxPoolSize) {
     throw new Error(`Invalid minPoolSize: ${params.minPoolSize} (must be <= maxPoolSize ${params.maxPoolSize})`);
   }
-  const minTotalConnections = params.concurrency * params.minPoolSize;
-  const maxTotalConnections = params.concurrency * params.maxPoolSize;
+  const monitoringSocketsPerProcess = params.monitoringSocketsPerProcess ?? 2;
+  const workerProcesses = params.workerProcesses ?? 0;
+  const workerMaxPoolSize = params.workerMaxPoolSize ?? 2;
+  if (!Number.isInteger(monitoringSocketsPerProcess) || monitoringSocketsPerProcess < 0) {
+    throw new Error(`Invalid monitoringSocketsPerProcess: ${monitoringSocketsPerProcess}`);
+  }
+  if (!Number.isInteger(workerProcesses) || workerProcesses < 0) {
+    throw new Error(`Invalid workerProcesses: ${workerProcesses}`);
+  }
+  if (!Number.isInteger(workerMaxPoolSize) || workerMaxPoolSize < 1) {
+    throw new Error(`Invalid workerMaxPoolSize: ${workerMaxPoolSize}`);
+  }
+
+  const minTotalConnections =
+    params.concurrency * (params.minPoolSize + monitoringSocketsPerProcess) +
+    workerProcesses * (1 + monitoringSocketsPerProcess);
+  const maxTotalConnections =
+    params.concurrency * (params.maxPoolSize + monitoringSocketsPerProcess) +
+    workerProcesses * (workerMaxPoolSize + monitoringSocketsPerProcess);
   const withinBudget = params.budgetLimit === undefined ? true : maxTotalConnections <= params.budgetLimit;
   return {
     concurrency: params.concurrency,
     maxPoolSize: params.maxPoolSize,
     minPoolSize: params.minPoolSize,
+    monitoringSocketsPerProcess,
+    workerProcesses,
+    workerMaxPoolSize,
     minTotalConnections,
     maxTotalConnections,
     budgetLimit: params.budgetLimit,

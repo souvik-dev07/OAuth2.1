@@ -28,6 +28,7 @@ function parseLogsParams(c: any) {
     from: from && !isNaN(from.getTime()) ? from : null,
     to: to && !isNaN(to.getTime()) ? to : null,
     search: c.req.query("search") || null,
+    includeArchive: c.req.query("includeArchive") === "true",
   };
 }
 

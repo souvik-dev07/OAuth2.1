@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "generated_at": "2026-10-02T00:00:00Z",
   "master_command": "npm run test:all-security",
-  "total_blocking_suites": 37,
+  "total_blocking_suites": 38,
   "suites": [
     {
       "name": "test-client-mode-transition",
@@ -354,6 +354,14 @@
       "file": "tests/unit/p11a-audit-scalability.test.ts",
       "command": "npm run test:p11a-audit-scalability",
       "purpose": "Verifies owner-export timestamp ordering, compound IXSCAN risk queries, account-deletion audit PII redaction, critical audit outbox outage recovery, Lambda pool budget validation, and fail-closed admin log access.",
+      "blocking": true,
+      "classification": "security_gate"
+    },
+    {
+      "name": "p11b-async-audit-and-archive",
+      "file": "tests/security/p11b-async-audit-and-archive.test.ts",
+      "command": "npm run test:p11b-async-audit",
+      "purpose": "Verifies durable WAL outage recovery, atomic leased outbox claims, authoritative failure state separation, canonical legacy export merge before pagination, PII resurrection prevention, and immutable gzipped JSONL archive retrieval/redaction.",
       "blocking": true,
       "classification": "security_gate"
     }

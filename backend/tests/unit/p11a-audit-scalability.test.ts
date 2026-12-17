@@ -163,7 +163,7 @@ try {
     __simulateAuthEventStoreFailure(false);
 
     const statsDuringOutage = getAuditOutboxStats();
-    assert.equal(statsDuringOutage.memoryQueueLength, 2);
+    assert.equal(statsDuringOutage.queuedToWal + statsDuringOutage.memoryQueueLength, 2);
 
     const flushed = await flushAuditOutbox(db);
     assert.equal(flushed, 2);
@@ -187,12 +187,12 @@ try {
   });
 
   await test("5. MongoDB pool config defaults for Lambda and budget validation", async () => {
-    const budgetOk = calculateMongoConnectionBudget({ concurrency: 500, maxPoolSize: 2, minPoolSize: 0, budgetLimit: 1500 });
-    assert.equal(budgetOk.maxTotalConnections, 1000);
+    const budgetOk = calculateMongoConnectionBudget({ concurrency: 500, maxPoolSize: 2, minPoolSize: 0, monitoringSocketsPerProcess: 2, budgetLimit: 2500 });
+    assert.equal(budgetOk.maxTotalConnections, 2000);
     assert.equal(budgetOk.withinBudget, true);
 
     const budgetOver = calculateMongoConnectionBudget({ concurrency: 500, maxPoolSize: 10, minPoolSize: 1, budgetLimit: 1500 });
-    assert.equal(budgetOver.maxTotalConnections, 5000);
+    assert.equal(budgetOver.maxTotalConnections, 6000);
     assert.equal(budgetOver.withinBudget, false);
 
     assert.throws(() => calculateMongoConnectionBudget({ concurrency: 10, maxPoolSize: 2, minPoolSize: 5 }));

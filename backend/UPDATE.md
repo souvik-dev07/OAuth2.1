@@ -14,6 +14,12 @@
 - Added configurable MongoDB pool settings with Lambda defaults (`maxPoolSize: 2, minPoolSize: 0`) and `calculateMongoConnectionBudget()` boot validation, plus safe `timestamp_-1` index removal.
 - Verified via `npm run test:p11a-audit-scalability` (`7/7` PASS), warm A/B benchmarks, and `security:docs-check`. See [v2-logging-qualification.md](../docs/reviews/v2-logging-qualification.md).
 
+### P11b Durable Asynchronous Audit & Hot/Cold Storage Update (2026-12-17)
+- Closed P11a residual defects: added durable local WAL (`audit-wal.ts`), scheduled `startAuditWorker` (`workers/audit.ts`), pre-pagination canonical/legacy merge in `owner-export.ts`, `deletion_ledger` PII resurrection prevention in `audit-outbox.ts`, and monitoring/worker socket accounting in `calculateMongoConnectionBudget()`.
+- Separated authoritative login-failure state (`auth_failure_counters` in `trusted-devices.ts` + `sign-in.ts`) from async audit telemetry (`AUDIT_ASYNC_MODE=true`, cutting login DB inserts by 25%).
+- Added atomic leased outbox claims (`claimAuditOutboxItem`), DLQ requeue (`requeueDeadLetterAuditEvents`), and immutable `.jsonl.gz` hot/cold archival (`audit-archive.ts`) with selective manifest retrieval and deletion redaction.
+- Verified via `npm run test:p11b-async-audit` (`7/7` PASS), `test:p11a-audit-scalability` (`7/7` PASS), `test:device-security` (`10/10` PASS), sync vs async benchmarks, and `security:docs-check`. See [v2-logging-qualification.md](../docs/reviews/v2-logging-qualification.md).
+
 ## 1. Objectives and constraints
 
 - Preserve existing OAuth/OIDC behavior, multi-account isolation, account deletion ledger, protected claims, refresh rotation and retryable outage behavior.

@@ -98,20 +98,25 @@ export async function prepareOwnerExport(
     grantedAt: g.createdAt instanceof Date ? g.createdAt.toISOString() : null,
   }));
 
-  const rawEvents = await database
-    .collection("auth_events")
-    .find({ userId: ownerUserId })
-    .sort({ timestamp: -1, createdAt: -1 })
-    .limit(maxSecurityEvents + 1)
-    .toArray();
-  const securityEventsTruncated = rawEvents.length > maxSecurityEvents;
+  const authEventsCol = database.collection("auth_events");
+  const [canonicalEvents, legacyEvents] = await Promise.all([
+    authEventsCol
+      .find({ userId: ownerUserId, timestamp: { $exists: true } })
+      .sort({ timestamp: -1 })
+      .limit(maxSecurityEvents + 1)
+      .toArray(),
+    authEventsCol
+      .find({ userId: ownerUserId, timestamp: { $exists: false } })
+      .sort({ createdAt: -1 })
+      .limit(maxSecurityEvents + 1)
+      .toArray(),
+  ]);
   const resolveEventTimestamp = (e: any): Date | null => {
     if (e.timestamp instanceof Date) return e.timestamp;
     if (e.createdAt instanceof Date) return e.createdAt;
     return null;
   };
-  const securityHistory = rawEvents
-    .slice(0, maxSecurityEvents)
+  const mergedEvents = [...canonicalEvents, ...legacyEvents]
     .map((e: any) => {
       const ts = resolveEventTimestamp(e);
       return {
@@ -124,7 +129,10 @@ export async function prepareOwnerExport(
         },
       };
     })
-    .sort((a: { tsMs: number }, b: { tsMs: number }) => b.tsMs - a.tsMs)
+    .sort((a: { tsMs: number }, b: { tsMs: number }) => b.tsMs - a.tsMs);
+  const securityEventsTruncated = mergedEvents.length > maxSecurityEvents;
+  const securityHistory = mergedEvents
+    .slice(0, maxSecurityEvents)
     .map((item: { entry: { action: string; outcome: string | null; clientId: string | null; createdAt: string | null } }) => item.entry);
 
   return {
