@@ -162,3 +162,7 @@ Per reporting rules, V1 AWS Lambda CloudWatch metrics were **not** independently
 ### Corrected 30-Minute Real-OAuth & Live-Redis Soak (`bbcc553`+)
 - **Raw Evidence:** [v2-30m-soak-results.json](reviews/artifacts/v2-30m-soak-results.json) (`951,803` total requests across `c=1/10/25/50` × `450s`, `900s` access-token TTL preserved, live `redis:7-alpine`, **`0` unexpected errors**, `84/84` token refreshes at 15m expiry, `postLoadRecoveryOk: true`).
 - **Peak Sustained Accepted Throughput:** `344.9 req/s` (`c=25`, `p50=44.22ms`, `p95=71.78ms`), `342.8 req/s` (`c=50`, `p50=97.08ms`, `p95=166.29ms`), `mongoCurrentConnections=15`, `redisConnectedClients=1`.
+
+## 7. Audit Log Security, Privacy & DB Scalability (P11a)
+- **V1 vs V2:** V2 adds canonical `timestamp` export ordering with legacy `createdAt` fallback, compound `IXSCAN` risk queries (`userId_1_outcome_1_timestamp_-1`, `19/19` docs examined vs `19/100` legacy `$or`, `+20.1%` query throughput), `auth_events`/`admin_audit` PII redaction on account deletion, `eventId`-idempotent `audit_outbox` + bounded memory outage recovery for critical audit events, configurable Lambda-safe MongoDB pool defaults (`maxPoolSize: 2, minPoolSize: 0`) with boot-time connection budget validation, and safe removal of redundant `timestamp_-1`.
+- **Evidence:** [v2-logging-qualification.md](reviews/v2-logging-qualification.md) (`7/7` PASS) & [v2-logging-scalability-audit.md](reviews/v2-logging-scalability-audit.md).

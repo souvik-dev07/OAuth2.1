@@ -1,5 +1,6 @@
 import { getDb } from "../../../infrastructure/database/mongo";
 import { ensureTtlIndexes } from "../../../infrastructure/database/indexes";
+import { isCriticalAuthEvent, writeCriticalAuditEvent } from "./audit-outbox";
 
 export interface AdminAuditEvent {
   actorUserId?: string;
@@ -87,6 +88,10 @@ export function sanitizeAuthEvent(event: Partial<AuthAuditEvent>): AuthAuditEven
     "sign_out",
     "password_reset",
     "account_lockout",
+    "device_risk_elevated",
+    "device_risk_high",
+    "suspicious_login_challenge",
+    "credential_compromise_lockdown",
   ];
   const eventType: AuthEventType = validTypes.includes(event.eventType as any)
     ? (event.eventType as AuthEventType)
@@ -190,6 +195,19 @@ export function __simulateAuthEventStoreFailure(enable: boolean): void {
 }
 
 export async function recordAuthEvent(event: Partial<AuthAuditEvent>): Promise<void> {
+  const sanitized = sanitizeAuthEvent(event);
+  const critical = isCriticalAuthEvent(sanitized);
+
+  if (critical) {
+    if (!authEventStoreFailureSimulated) {
+      await ensureTtlIndexes().catch(() => {});
+    }
+    await writeCriticalAuditEvent("auth_events", sanitized as unknown as Record<string, unknown>, {
+      simulateFailure: authEventStoreFailureSimulated,
+    });
+    return;
+  }
+
   if (authEventStoreFailureSimulated) {
     console.warn("[AUTH_EVENT] Simulated auth event store failure");
     return;
@@ -197,7 +215,6 @@ export async function recordAuthEvent(event: Partial<AuthAuditEvent>): Promise<v
   try {
     await ensureTtlIndexes();
     const db = await getDb();
-    const sanitized = sanitizeAuthEvent(event);
     await db.collection<AuthAuditEvent>("auth_events").insertOne(sanitized);
   } catch (err) {
     console.error("[AUTH_EVENT] Failed to record auth event:", err);
@@ -205,14 +222,15 @@ export async function recordAuthEvent(event: Partial<AuthAuditEvent>): Promise<v
 }
 
 export async function recordAdminAudit(event: AdminAuditEvent): Promise<void> {
-  try {
-    await ensureTtlIndexes();
-    const db = await getDb();
-    await db.collection<AdminAuditEvent>("admin_audit").insertOne({
+  if (!authEventStoreFailureSimulated) {
+    await ensureTtlIndexes().catch(() => {});
+  }
+  await writeCriticalAuditEvent(
+    "admin_audit",
+    {
       ...event,
       timestamp: event.timestamp || new Date(),
-    });
-  } catch (err) {
-    console.error("[AUDIT] Failed to record admin audit event:", err);
-  }
+    },
+    { simulateFailure: authEventStoreFailureSimulated }
+  );
 }

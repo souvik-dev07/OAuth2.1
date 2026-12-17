@@ -6,6 +6,14 @@
 **Reviewed remote commit:** `94191e83056f4a544227c43ae4241fc174cb1dae`  
 **Status:** Proposed implementation plan; not a production certification.
 
+### P11a Audit Log Security, Privacy & Database Scalability Update (2026-12-17)
+- Fixed `owner-export.ts` canonical `timestamp` ordering with legacy `createdAt` compatibility.
+- Optimized `trusted-devices.ts` failure-count risk query to use compound `IXSCAN` (`userId_1_outcome_1_timestamp_-1`: `19/19` docs examined vs `19/100` legacy `$or`, `+20.1%` throughput).
+- Closed `deletion-cleanup.ts` privacy gap by redacting identifying fields in `auth_events` and `admin_audit` on account deletion.
+- Added idempotent `audit_outbox` + bounded memory outage fallback (`audit-outbox.ts`) for `admin_audit` and security-critical `auth_events`.
+- Added configurable MongoDB pool settings with Lambda defaults (`maxPoolSize: 2, minPoolSize: 0`) and `calculateMongoConnectionBudget()` boot validation, plus safe `timestamp_-1` index removal.
+- Verified via `npm run test:p11a-audit-scalability` (`7/7` PASS), warm A/B benchmarks, and `security:docs-check`. See [v2-logging-qualification.md](../docs/reviews/v2-logging-qualification.md).
+
 ## 1. Objectives and constraints
 
 - Preserve existing OAuth/OIDC behavior, multi-account isolation, account deletion ledger, protected claims, refresh rotation and retryable outage behavior.

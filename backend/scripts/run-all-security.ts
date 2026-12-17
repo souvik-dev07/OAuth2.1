@@ -77,6 +77,7 @@ const securityTestFiles = [
   "tests/security/p8-ddos-and-consumer-jwt-optimization.test.ts",
   "tests/security/p9-ml-kem-hybrid-tls.test.ts",
   "tests/security/p10-token-lifecycle-and-token-bucket.test.ts",
+  "tests/unit/p11a-audit-scalability.test.ts",
   "tests/security/test-client-mode-transition.ts",
   "tests/security/cross-client-refresh-matrix.ts",
   "tests/security/full-production-adversarial-suite.ts",

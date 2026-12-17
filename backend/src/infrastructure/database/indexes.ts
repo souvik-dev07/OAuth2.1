@@ -148,12 +148,16 @@ export async function ensureTtlIndexes(): Promise<void> {
       safeIndex("oauthAuthorizationCode", { code: 1 }),
       safeIndex("oauthAuthorizationCode", { expiresAt: 1 }, { expireAfterSeconds: 0 }),
       safeIndex("admin_audit", { timestamp: -1 }),
+      safeIndex("admin_audit", { eventId: 1 }, { unique: true, sparse: true }),
+      safeIndex("audit_outbox", { eventId: 1 }, { unique: true }),
+      safeIndex("audit_outbox", { status: 1, nextAttemptAt: 1 }),
       safeIndex("auth_events", { timestamp: 1 }, { expireAfterSeconds: 90 * 24 * 3600 }),
-      safeIndex("auth_events", { timestamp: -1 }),
+      safeIndex("auth_events", { eventId: 1 }, { unique: true, sparse: true }),
       safeIndex("auth_events", { eventType: 1, timestamp: -1 }),
       safeIndex("auth_events", { outcome: 1, timestamp: -1 }),
       safeIndex("auth_events", { clientId: 1, timestamp: -1 }),
       safeIndex("auth_events", { userId: 1, timestamp: -1 }),
+      safeIndex("auth_events", { userId: 1, outcome: 1, timestamp: -1 }),
       safeIndex("auth_events", { sessionId: 1, timestamp: -1 }),
       safeIndex("user_app_registrations", { clientId: 1, userId: 1 }, { unique: true }),
       safeIndex("oauthClient", { allowedOrigins: 1, disabled: 1 }),
@@ -189,4 +193,21 @@ export async function ensureTtlIndexes(): Promise<void> {
   })();
 
   return indexPromise;
+}
+
+/**
+ * Safely removes redundant auth_events indexes (e.g. timestamp_-1 superseded by TTL timestamp_1)
+ * only after confirming the replacement indexes exist.
+ */
+export async function dropRedundantAuthEventIndexes(database: any): Promise<string[]> {
+  const col = database.collection("auth_events");
+  const existing = await col.indexes();
+  const names = new Set<string>(existing.map((idx: any) => String(idx.name)));
+  const dropped: string[] = [];
+
+  if (names.has("timestamp_-1") && names.has("timestamp_1")) {
+    await col.dropIndex("timestamp_-1");
+    dropped.push("timestamp_-1");
+  }
+  return dropped;
 }

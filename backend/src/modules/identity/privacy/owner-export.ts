@@ -101,16 +101,31 @@ export async function prepareOwnerExport(
   const rawEvents = await database
     .collection("auth_events")
     .find({ userId: ownerUserId })
-    .sort({ createdAt: -1 })
+    .sort({ timestamp: -1, createdAt: -1 })
     .limit(maxSecurityEvents + 1)
     .toArray();
   const securityEventsTruncated = rawEvents.length > maxSecurityEvents;
-  const securityHistory = rawEvents.slice(0, maxSecurityEvents).map((e: any) => ({
-    action: String(e.eventType || e.action || "auth_event"),
-    outcome: e.outcome ? String(e.outcome) : null,
-    clientId: e.clientId ? String(e.clientId) : null,
-    createdAt: e.createdAt instanceof Date ? e.createdAt.toISOString() : null,
-  }));
+  const resolveEventTimestamp = (e: any): Date | null => {
+    if (e.timestamp instanceof Date) return e.timestamp;
+    if (e.createdAt instanceof Date) return e.createdAt;
+    return null;
+  };
+  const securityHistory = rawEvents
+    .slice(0, maxSecurityEvents)
+    .map((e: any) => {
+      const ts = resolveEventTimestamp(e);
+      return {
+        tsMs: ts ? ts.getTime() : 0,
+        entry: {
+          action: String(e.eventType || e.action || "auth_event"),
+          outcome: e.outcome ? String(e.outcome) : null,
+          clientId: e.clientId ? String(e.clientId) : null,
+          createdAt: ts ? ts.toISOString() : null,
+        },
+      };
+    })
+    .sort((a: { tsMs: number }, b: { tsMs: number }) => b.tsMs - a.tsMs)
+    .map((item: { entry: { action: string; outcome: string | null; clientId: string | null; createdAt: string | null } }) => item.entry);
 
   return {
     exportVersion: EXPORT_POLICY_VERSION,

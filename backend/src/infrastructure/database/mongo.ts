@@ -6,13 +6,69 @@ import {
 
 import { config } from "../../config";
 
-const mongoOptions: MongoClientOptions = {
-  maxPoolSize: 10,
-  minPoolSize: 1,
-  serverSelectionTimeoutMS: 10000,
-  socketTimeoutMS: 30000,
-  maxIdleTimeMS: 60000,
-};
+export interface MongoConnectionBudget {
+  concurrency: number;
+  maxPoolSize: number;
+  minPoolSize: number;
+  minTotalConnections: number;
+  maxTotalConnections: number;
+  budgetLimit?: number;
+  withinBudget: boolean;
+}
+
+export function calculateMongoConnectionBudget(params: {
+  concurrency: number;
+  maxPoolSize: number;
+  minPoolSize: number;
+  budgetLimit?: number;
+}): MongoConnectionBudget {
+  if (!Number.isInteger(params.concurrency) || params.concurrency < 1) {
+    throw new Error(`Invalid concurrency: ${params.concurrency}`);
+  }
+  if (!Number.isInteger(params.maxPoolSize) || params.maxPoolSize < 1 || params.maxPoolSize > 100) {
+    throw new Error(`Invalid maxPoolSize: ${params.maxPoolSize}`);
+  }
+  if (!Number.isInteger(params.minPoolSize) || params.minPoolSize < 0 || params.minPoolSize > params.maxPoolSize) {
+    throw new Error(`Invalid minPoolSize: ${params.minPoolSize} (must be <= maxPoolSize ${params.maxPoolSize})`);
+  }
+  const minTotalConnections = params.concurrency * params.minPoolSize;
+  const maxTotalConnections = params.concurrency * params.maxPoolSize;
+  const withinBudget = params.budgetLimit === undefined ? true : maxTotalConnections <= params.budgetLimit;
+  return {
+    concurrency: params.concurrency,
+    maxPoolSize: params.maxPoolSize,
+    minPoolSize: params.minPoolSize,
+    minTotalConnections,
+    maxTotalConnections,
+    budgetLimit: params.budgetLimit,
+    withinBudget,
+  };
+}
+
+export function resolveMongoPoolOptions(): MongoClientOptions {
+  const maxPoolSize = config.mongo.maxPoolSize;
+  const minPoolSize = config.mongo.minPoolSize;
+  const concurrency = config.mongo.lambdaReservedConcurrency;
+  const budgetLimit = config.mongo.connectionBudgetLimit;
+  if (concurrency !== undefined && budgetLimit !== undefined) {
+    const budget = calculateMongoConnectionBudget({ concurrency, maxPoolSize, minPoolSize, budgetLimit });
+    if (!budget.withinBudget) {
+      throw new Error(
+        `[MONGO] Deployment connection budget exceeded: ${budget.maxTotalConnections} > ${budgetLimit} ` +
+          `(concurrency=${concurrency} * maxPoolSize=${maxPoolSize})`
+      );
+    }
+  }
+  return {
+    maxPoolSize,
+    minPoolSize,
+    serverSelectionTimeoutMS: config.mongo.serverSelectionTimeoutMS,
+    socketTimeoutMS: config.mongo.socketTimeoutMS,
+    maxIdleTimeMS: config.mongo.maxIdleTimeMS,
+  };
+}
+
+const mongoOptions: MongoClientOptions = resolveMongoPoolOptions();
 
 let client = new MongoClient(config.mongo.uri, mongoOptions);
 export const database: Db = new Proxy({} as Db, {

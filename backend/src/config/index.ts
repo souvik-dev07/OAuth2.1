@@ -15,6 +15,46 @@ export const config = {
         get uri() {
             return process.env.MONGO_URI || parsedEnv.MONGO_URI
         },
+        get maxPoolSize(): number {
+            const raw = process.env.MONGO_MAX_POOL_SIZE;
+            if (raw !== undefined) {
+                const n = Number(raw);
+                if (!Number.isInteger(n) || n < 1 || n > 100) {
+                    throw new Error(`Invalid MONGO_MAX_POOL_SIZE: "${raw}" (must be integer 1..100)`);
+                }
+                return n;
+            }
+            if (parsedEnv.MONGO_MAX_POOL_SIZE !== undefined) return parsedEnv.MONGO_MAX_POOL_SIZE;
+            return process.env.AWS_LAMBDA_FUNCTION_NAME ? 2 : 10;
+        },
+        get minPoolSize(): number {
+            const raw = process.env.MONGO_MIN_POOL_SIZE;
+            const val = raw !== undefined ? Number(raw) : (parsedEnv.MONGO_MIN_POOL_SIZE ?? (process.env.AWS_LAMBDA_FUNCTION_NAME ? 0 : 1));
+            if (!Number.isInteger(val) || val < 0 || val > this.maxPoolSize) {
+                throw new Error(`Invalid MONGO_MIN_POOL_SIZE: "${val}" (must be 0..${this.maxPoolSize})`);
+            }
+            return val;
+        },
+        get serverSelectionTimeoutMS(): number {
+            return Number(process.env.MONGO_SERVER_SELECTION_TIMEOUT_MS) || parsedEnv.MONGO_SERVER_SELECTION_TIMEOUT_MS;
+        },
+        get socketTimeoutMS(): number {
+            return Number(process.env.MONGO_SOCKET_TIMEOUT_MS) || parsedEnv.MONGO_SOCKET_TIMEOUT_MS;
+        },
+        get maxIdleTimeMS(): number {
+            const raw = process.env.MONGO_MAX_IDLE_TIME_MS;
+            if (raw !== undefined) return Number(raw);
+            if (parsedEnv.MONGO_MAX_IDLE_TIME_MS !== undefined) return parsedEnv.MONGO_MAX_IDLE_TIME_MS;
+            return process.env.AWS_LAMBDA_FUNCTION_NAME ? 10000 : 60000;
+        },
+        get lambdaReservedConcurrency(): number | undefined {
+            const raw = process.env.LAMBDA_RESERVED_CONCURRENCY;
+            return raw !== undefined ? Number(raw) : parsedEnv.LAMBDA_RESERVED_CONCURRENCY;
+        },
+        get connectionBudgetLimit(): number | undefined {
+            const raw = process.env.MONGO_CONNECTION_BUDGET_LIMIT;
+            return raw !== undefined ? Number(raw) : parsedEnv.MONGO_CONNECTION_BUDGET_LIMIT;
+        },
     },
 
     redis: {

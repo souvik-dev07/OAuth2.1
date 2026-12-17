@@ -11,6 +11,13 @@ export const envSchema = z.object({
     PORT: z.coerce.number().default(3000),
 
     MONGO_URI: z.url(),
+    MONGO_MAX_POOL_SIZE: z.coerce.number().int().min(1).max(100).optional(),
+    MONGO_MIN_POOL_SIZE: z.coerce.number().int().min(0).max(50).optional(),
+    MONGO_SERVER_SELECTION_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
+    MONGO_SOCKET_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
+    MONGO_MAX_IDLE_TIME_MS: z.coerce.number().int().positive().optional(),
+    LAMBDA_RESERVED_CONCURRENCY: z.coerce.number().int().positive().optional(),
+    MONGO_CONNECTION_BUDGET_LIMIT: z.coerce.number().int().positive().optional(),
 
     BETTER_AUTH_SECRET: z.string().min(32),
     BETTER_AUTH_URL: z.string(),

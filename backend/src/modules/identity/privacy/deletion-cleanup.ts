@@ -158,6 +158,33 @@ export async function processNextDeletionCleanupJob(
         database.collection("webauthn_credentials").deleteMany({ userId }),
         database.collection("webauthn_challenges").deleteMany({ userId }),
         database.collection("device_step_up_challenges").deleteMany({ userId }),
+        database.collection("auth_events").updateMany(
+          { $or: uFilters },
+          {
+            $set: {
+              userId: null,
+              targetIdentifier: null,
+              ipAddress: null,
+              userAgent: null,
+              sessionId: null,
+              redactedAt: now,
+              redactedReason: "account_deleted",
+            },
+            $unset: { details: "" },
+          }
+        ),
+        database.collection("admin_audit").updateMany(
+          { actorUserId: userId },
+          {
+            $set: {
+              actorUserId: "deleted",
+              actorEmail: null,
+              ipAddress: null,
+              redactedAt: now,
+              redactedReason: "account_deleted",
+            },
+          }
+        ),
       ]);
 
       await Promise.all([

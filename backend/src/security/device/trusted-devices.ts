@@ -68,13 +68,23 @@ export async function evaluatePreIssuanceLoginRisk(
     }
   }
 
-  // Check repeated recent auth failures (last 15 minutes) using indexed auth_events.timestamp
+  // Check repeated recent auth failures (last 15 minutes) using compound index { userId: 1, outcome: 1, timestamp: -1 }
+  // Preserve compatibility with legacy createdAt-only records without an unindexed $or scan.
   const fifteenMinAgo = new Date(now.getTime() - 15 * 60 * 1000);
-  const recentFailures = await database.collection("auth_events").countDocuments({
+  const authEventsCol = database.collection("auth_events");
+  let recentFailures = await authEventsCol.countDocuments({
     userId,
     outcome: "failure",
-    $or: [{ timestamp: { $gte: fifteenMinAgo } }, { createdAt: { $gte: fifteenMinAgo } }],
+    timestamp: { $gte: fifteenMinAgo },
   });
+  if (recentFailures < 5) {
+    recentFailures += await authEventsCol.countDocuments({
+      userId,
+      outcome: "failure",
+      timestamp: { $exists: false },
+      createdAt: { $gte: fifteenMinAgo },
+    });
+  }
   if (recentFailures >= 5) {
     reasons.push("repeated_auth_failures");
   }
