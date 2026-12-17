@@ -312,6 +312,22 @@ jobs:
         working-directory: backend
         run: npm run test:token-lifecycle-bucket
 
+      - name: Run P11a Audit Log Security & DB Scalability Tests
+        working-directory: backend
+        run: npm run test:p11a-audit-scalability
+
+      - name: Run P11b Durable Async Audit & Archive Tests
+        working-directory: backend
+        run: npm run test:p11b-async-audit
+
+      - name: Run P11c Audit Reliability Qualification Tests
+        working-directory: backend
+        run: npm run test:p11c-audit-reliability
+
+      - name: Run P11d Direct-to-Archive Operational Telemetry Tests
+        working-directory: backend
+        run: npm run test:p11d-direct-archive
+
       - name: Stop Shared Test MongoDB Service (Docker)
         if: always()
         run: npm run test:mongo:stop

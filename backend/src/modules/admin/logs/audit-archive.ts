@@ -20,8 +20,8 @@ export interface AuditRetentionPolicy {
 export function validateAuditRetentionPolicy(policy: Partial<AuditRetentionPolicy>): AuditRetentionPolicy {
   const hot = Number(policy.hotRetentionDays);
   const cold = Number(policy.coldRetentionDays);
-  if (!Number.isInteger(hot) || hot < 1 || hot > 365) {
-    throw new Error(`Invalid AUDIT_HOT_RETENTION_DAYS: ${policy.hotRetentionDays} (must be integer 1..365)`);
+  if (!Number.isInteger(hot) || hot < 1 || hot >= 90) {
+    throw new Error(`Invalid AUDIT_HOT_RETENTION_DAYS: ${policy.hotRetentionDays} (must be integer 1..89, < 90-day MongoDB TTL)`);
   }
   if (!Number.isInteger(cold) || cold < hot || cold > 3650) {
     throw new Error(`Invalid AUDIT_COLD_RETENTION_DAYS: ${policy.coldRetentionDays} (must be >= hotRetentionDays ${hot})`);
@@ -30,7 +30,7 @@ export function validateAuditRetentionPolicy(policy: Partial<AuditRetentionPolic
 }
 
 export interface ArchiveObjectStore {
-  putObject(key: string, body: Buffer): Promise<void>;
+  putObject(key: string, body: Buffer): Promise<{ versionId?: string } | void>;
   getObject(key: string): Promise<Buffer>;
   deleteObject(key: string, versionId?: string): Promise<void>;
 }
@@ -48,11 +48,12 @@ export class LocalFsArchiveStore implements ArchiveObjectStore {
     return target;
   }
 
-  async putObject(key: string, body: Buffer): Promise<void> {
+  async putObject(key: string, body: Buffer): Promise<{ versionId?: string }> {
     const fullPath = this.resolveSafePath(key);
     fs.mkdirSync(path.dirname(fullPath), { recursive: true });
     // Enforce immutable batch objects: refuse to overwrite an existing batch unless explicitly resealing
     fs.writeFileSync(fullPath, body, { flag: "wx", mode: 0o600 });
+    return {};
   }
 
   async overwriteRedactedObject(key: string, body: Buffer): Promise<void> {
@@ -111,11 +112,13 @@ export class S3CompatibleArchiveStore implements ArchiveObjectStore {
     return { url: url.toString(), headers };
   }
 
-  async putObject(key: string, body: Buffer): Promise<void> {
+  async putObject(key: string, body: Buffer): Promise<{ versionId?: string }> {
     const hash = crypto.createHash("sha256").update(body).digest("hex");
     const { url, headers } = this.signRequest("PUT", key, hash);
     const res = await fetch(url, { method: "PUT", headers: { ...headers, "content-type": "application/gzip" }, body: new Uint8Array(body) });
     if (!res.ok) throw new Error(`S3 PutObject failed: ${res.status}`);
+    const versionId = res.headers.get("x-amz-version-id") || undefined;
+    return { versionId };
   }
 
   async getObject(key: string): Promise<Buffer> {
@@ -190,7 +193,8 @@ export async function archiveHotAuditBatch(
   const gz = zlib.gzipSync(Buffer.from(jsonl, "utf8"));
   const sha256 = crypto.createHash("sha256").update(gz).digest("hex");
 
-  await store.putObject(objectKey, gz);
+  const putRes = await store.putObject(objectKey, gz);
+  const versionId = putRes?.versionId;
 
   const clientIds = Array.from(new Set(safeDocs.map((d: any) => d.clientId).filter(Boolean)));
   const eventTypes = Array.from(new Set(safeDocs.map((d: any) => d.eventType).filter(Boolean)));
@@ -200,6 +204,7 @@ export async function archiveHotAuditBatch(
   await database.collection("audit_archive_manifests").insertOne({
     batchId,
     objectKey,
+    ...(versionId ? { versionId, versionIds: [versionId] } : {}),
     minTimestamp: minTs,
     maxTimestamp: maxTs,
     eventCount: safeDocs.length,
@@ -354,14 +359,24 @@ export async function redactArchivedUserPii(
       if (modified) {
         const newGz = zlib.gzipSync(Buffer.from(updatedLines.join("\n") + "\n", "utf8"));
         const newSha = crypto.createHash("sha256").update(newGz).digest("hex");
+        let newVersionId: string | undefined;
         if (store instanceof LocalFsArchiveStore) {
           await store.overwriteRedactedObject(m.objectKey, newGz);
         } else {
-          await store.putObject(m.objectKey, newGz);
+          const putRes = await store.putObject(m.objectKey, newGz);
+          newVersionId = putRes?.versionId;
         }
         await database.collection("audit_archive_manifests").updateOne(
           { _id: m._id },
-          { $set: { sha256: newSha, bytesCompressed: newGz.length, updatedAt: new Date() } }
+          {
+            $set: {
+              sha256: newSha,
+              bytesCompressed: newGz.length,
+              updatedAt: new Date(),
+              ...(newVersionId ? { versionId: newVersionId } : {}),
+            },
+            ...(newVersionId ? { $addToSet: { versionIds: newVersionId } } : {}),
+          }
         );
         updatedBatches += 1;
       }
@@ -399,7 +414,13 @@ export async function enforceAuditRetention(
 
   for (const m of expiredManifests) {
     try {
-      await store.deleteObject(m.objectKey, m.versionId);
+      const versions: Array<string | undefined> =
+        Array.isArray(m.versionIds) && m.versionIds.length > 0
+          ? m.versionIds
+          : [m.versionId];
+      for (const vid of versions) {
+        await store.deleteObject(m.objectKey, vid);
+      }
       purgedColdObjects += 1;
       await database.collection("audit_archive_manifests").deleteOne({ _id: m._id });
       purgedExpiredManifests += 1;

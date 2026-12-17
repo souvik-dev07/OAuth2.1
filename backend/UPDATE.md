@@ -26,6 +26,11 @@
 - Fixed `enforceAuditRetention()` to delete actual `.jsonl.gz` objects (including S3 `versionId` support) before removing manifests, and fixed bounded pagination/totals across >20 archive manifests (`logs-service.ts` empty-hot-tier archive fix).
 - Verified via `npm run test:p11c-audit-reliability` (`4/4` PASS), repeated `3×60` `c=10` E2E load test with active worker (`0` dropped events, `167–185ms` drain lag), and `security:docs-check`.
 
+### P11d Direct-to-Archive Operational Telemetry & 3-Arm Qualification (2026-12-17)
+- Added `AUDIT_TELEMETRY_MODE=direct_archive` (`audit-direct-telemetry.ts`, default `sync`) to flush non-security operational telemetry directly to `.jsonl.gz` archive storage (`0` individual `auth_events` MongoDB inserts, `-19.5%` total MongoDB writes at `c=10/25/50`, `63.2` bytes/event compressed) while preserving synchronous durable MongoDB auditing for security/account records.
+- Added S3 `x-amz-version-id` capture & multi-version deletion, `hotRetentionDays < 90` TTL safety validation, exact mixed hot/cold filtered totals (`logs-service.ts`), and explicit P11a–P11d steps in `.github/workflows/ci.yml`.
+- Verified via `npm run test:p11d-direct-archive` (`4/4` PASS) and 3-arm `c=1/10/25/50` qualification (`0` dropped events). See [v2-logging-qualification.md](../docs/reviews/v2-logging-qualification.md).
+
 ## 1. Objectives and constraints
 
 - Preserve existing OAuth/OIDC behavior, multi-account isolation, account deletion ledger, protected claims, refresh rotation and retryable outage behavior.

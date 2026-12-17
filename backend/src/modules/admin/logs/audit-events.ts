@@ -1,6 +1,7 @@
 import { getDb } from "../../../infrastructure/database/mongo";
 import { ensureTtlIndexes } from "../../../infrastructure/database/indexes";
 import { enqueueTelemetryEvent, isCriticalAuthEvent, writeCriticalAuditEvent } from "./audit-outbox";
+import { enqueueDirectTelemetry, isRequiredAccountOrSecurityEvent } from "./audit-direct-telemetry";
 
 export interface AdminAuditEvent {
   actorUserId?: string;
@@ -210,6 +211,10 @@ export async function recordAuthEvent(event: Partial<AuthAuditEvent>): Promise<v
 
   if (authEventStoreFailureSimulated) {
     console.warn("[AUTH_EVENT] Simulated auth event store failure");
+    return;
+  }
+  if (process.env.AUDIT_TELEMETRY_MODE === "direct_archive" && !isRequiredAccountOrSecurityEvent(sanitized)) {
+    enqueueDirectTelemetry(sanitized as unknown as Record<string, unknown>);
     return;
   }
   if (process.env.AUDIT_ASYNC_MODE === "true") {

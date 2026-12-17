@@ -1,5 +1,7 @@
 import { getDb } from "../infrastructure/database/mongo";
 import { consumeAuditSqsBatch, flushAuditOutbox, flushTelemetryBatch } from "../modules/admin/logs/audit-outbox";
+import { flushDirectTelemetryToArchive } from "../modules/admin/logs/audit-direct-telemetry";
+import type { ArchiveObjectStore, AuditRetentionPolicy } from "../modules/admin/logs/audit-archive";
 
 export interface AuditWorkerHandle {
   stop: () => Promise<void>;
@@ -11,6 +13,8 @@ export function startAuditWorker(opts?: {
   stopTimeoutMs?: number;
   onError?: (err: unknown) => void;
   archivePass?: () => Promise<number>;
+  directArchiveStore?: ArchiveObjectStore;
+  directArchivePolicy?: AuditRetentionPolicy;
 }): AuditWorkerHandle {
   const pollIntervalMs = Math.max(200, opts?.pollIntervalMs ?? 2000);
   const batchSize = Math.max(1, opts?.batchSize ?? 50);
@@ -23,6 +27,14 @@ export function startAuditWorker(opts?: {
   const runPass = async () => {
     const flushedOutbox = await flushAuditOutbox(undefined, batchSize);
     const flushedTelemetry = await flushTelemetryBatch(undefined, batchSize);
+    let directArchived = 0;
+    if (opts?.directArchiveStore && opts?.directArchivePolicy) {
+      const db = await getDb();
+      const res = await flushDirectTelemetryToArchive(db, opts.directArchiveStore, opts.directArchivePolicy, {
+        maxBatch: batchSize,
+      });
+      directArchived = res.archivedCount;
+    }
     let sqsProcessed = 0;
     const queueUrl = (process.env.AUDIT_QUEUE_URL || "").trim();
     if (queueUrl) {
@@ -33,7 +45,7 @@ export function startAuditWorker(opts?: {
     if (opts?.archivePass) {
       await opts.archivePass();
     }
-    return flushedOutbox + flushedTelemetry + sqsProcessed;
+    return flushedOutbox + flushedTelemetry + directArchived + sqsProcessed;
   };
 
   const tick = async () => {

@@ -211,11 +211,23 @@ export async function getAggregatedLogs(
 
     const seenKeys = new Set<string>();
     const deduped: NormalizedLogEntry[] = [];
-    for (const item of [...hotWindow.entries, ...archived.entries]) {
+    let overlapCount = 0;
+    for (const item of hotWindow.entries) {
       const dedupKey = item.eventId
         ? `id:${item.eventId}`
         : `comp:${item.createdAt || ""}|${item.userId}|${item.action}|${item.clientId || ""}`;
       if (seenKeys.has(dedupKey)) continue;
+      seenKeys.add(dedupKey);
+      deduped.push(item);
+    }
+    for (const item of archived.entries) {
+      const dedupKey = item.eventId
+        ? `id:${item.eventId}`
+        : `comp:${item.createdAt || ""}|${item.userId}|${item.action}|${item.clientId || ""}`;
+      if (seenKeys.has(dedupKey)) {
+        overlapCount += 1;
+        continue;
+      }
       seenKeys.add(dedupKey);
       deduped.push(item);
     }
@@ -225,8 +237,11 @@ export async function getAggregatedLogs(
       return cmp !== 0 ? cmp : (b.eventId || "").localeCompare(a.eventId || "");
     });
 
+    const archivedHotCount = await database
+      .collection("auth_events")
+      .countDocuments({ ...filterContext.authFilter, archivedAt: { $exists: true } });
     const start = (page - 1) * limit;
-    const effectiveTotal = Math.max(deduped.length, archived.totalArchiveCount);
+    const effectiveTotal = Math.max(deduped.length, (totalCount - archivedHotCount) + archived.totalArchiveCount);
     return {
       entries: deduped.slice(start, start + limit),
       totalCount: effectiveTotal,

@@ -4,6 +4,7 @@ import { AccountKeyAccessError, type AccountKeyProvider } from "../accounts/acco
 import { createConfiguredAccountKeyProvider } from "../accounts/key-provider-factory";
 import { ensureIdentityCollectionIndexes } from "../../../infrastructure/database/indexes";
 import { redactQueuedAuditForUser } from "../../admin/logs/audit-outbox";
+import { redactDirectTelemetryForUser } from "../../admin/logs/audit-direct-telemetry";
 
 const CLEANUP_LEASE_MS = 30_000;
 
@@ -147,6 +148,7 @@ export async function processNextDeletionCleanupJob(
 
       // Phase 2: Purge residual credentials, lookups, consents, sessions, profile envelopes, and queued/hot/archive audit PII
       redactQueuedAuditForUser(userId);
+      redactDirectTelemetryForUser(userId);
       await Promise.all([
         database.collection("account").deleteMany({ $or: uFilters }),
         database.collection("twoFactor").deleteMany({ $or: uFilters }),

@@ -80,6 +80,7 @@ const securityTestFiles = [
   "tests/unit/p11a-audit-scalability.test.ts",
   "tests/security/p11b-async-audit-and-archive.test.ts",
   "tests/security/p11c-audit-reliability-qualification.test.ts",
+  "tests/security/p11d-direct-archive-telemetry.test.ts",
   "tests/security/test-client-mode-transition.ts",
   "tests/security/cross-client-refresh-matrix.ts",
   "tests/security/full-production-adversarial-suite.ts",

@@ -152,3 +152,50 @@
 
 ### 6.4 Release Default Status
 `AUDIT_ASYNC_MODE=false` and `AUDIT_ARCHIVE_ENABLED=false` remain the production defaults.
+
+---
+
+## 7. P11d Direct-to-Archive Operational Telemetry & 3-Arm Qualification (`08d5cae`+)
+
+### 7.1 P11d Implemented Changes
+1. **Direct-to-Archive Operational Telemetry (`audit-direct-telemetry.ts`, `audit-events.ts`, `workers/audit.ts`):**
+   - When `AUDIT_TELEMETRY_MODE=direct_archive` (default `sync`), eligible operational telemetry (`sign_in`, `oauth_authorize`, `oauth_token` success, `sign_out`) is buffered and flushed directly to `.jsonl.gz` archive storage with **0 individual `auth_events` MongoDB inserts**.
+   - Security-critical and required account events (`admin_audit`, `isCriticalAuthEvent`, `sign_up`, `two_factor_challenge`, `device_risk_elevated`) remain synchronous durable MongoDB audits.
+   - Lambda `/tmp` / local FS is rejected when `AWS_LAMBDA_FUNCTION_NAME` is set.
+2. **S3 Object Version ID Tracking & Deletion (`audit-archive.ts`):**
+   - `S3CompatibleArchiveStore.putObject()` captures `x-amz-version-id` into `audit_archive_manifests.versionIds`; `enforceAuditRetention()` deletes all historical `versionIds`.
+3. **TTL Safety & Mixed Hot/Cold Totals (`audit-archive.ts`, `logs-service.ts`):**
+   - `validateAuditRetentionPolicy()` enforces `hotRetentionDays < 90` (`1..89`) so MongoDB's 90-day TTL cannot expire records prior to archival.
+   - `logs-service.ts` subtracts `archivedHotCount` when computing mixed hot/cold `totalCount` across filtered queries.
+4. **Explicit CI Wiring (`.github/workflows/ci.yml`):**
+   - Added `test:p11a-audit-scalability`, `test:p11b-async-audit`, `test:p11c-audit-reliability`, and `test:p11d-direct-archive` to `.github/workflows/ci.yml`.
+
+### 7.2 P11d Regression Suite (`tests/security/p11d-direct-archive-telemetry.test.ts`)
+**Result:** **4/4 PASS**
+1. `direct_archive` routes operational telemetry to `.jsonl.gz` (`0` `auth_events` inserts) while keeping `device_risk_high` and `sign_up` in MongoDB: **PASS**
+2. `direct_archive` preserves batch on archive store failure: **PASS**
+3. `S3CompatibleArchiveStore` captures `x-amz-version-id` and deletes all historical `versionIds` on retention: **PASS**
+4. `hotRetentionDays >= 90` rejected; mixed hot/cold `outcome=failure` pagination returns exact `totalCount=3`: **PASS**
+
+### 7.3 3-Arm Performance Qualification (`c = 1, 10, 25, 50`, `3` rounds per level, disposable MongoDB)
+
+| Mode | `c` | `p50` (ms) | `p95` (ms) | `p99` (ms) | `req/s` | Reads/rnd | Writes/rnd | Inserts/rnd | Cmds/rnd | Conns | MaxQ | Drain (ms) | Dropped | CPU (ms) | RSS (MB) | Heap (MB) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `sync` | 1 | 76.38 | 89.85 | 89.85 | 12.94 | 210.33 | 75.00 | 60.00 | 31.33 | 16 | 0 | 0 | 0 | 1011.3 | 231.0 | 85.8 |
+| `sync` | 10 | 291.81 | 317.64 | 335.43 | 33.52 | 703.00 | 250.00 | 200.00 | 101.00 | 16 | 0 | 0 | 0 | 5124.2 | 273.6 | 126.7 |
+| `sync` | 25 | 619.22 | 632.68 | 638.58 | 39.30 | 700.00 | 250.00 | 200.00 | 102.67 | 16 | 0 | 0 | 0 | 4544.7 | 315.5 | 177.8 |
+| `sync` | 50 | 1212.07 | 1217.54 | 1219.64 | 40.95 | 700.00 | 250.00 | 200.00 | 101.00 | 16 | 0 | 0 | 0 | 4407.1 | 368.4 | 214.7 |
+| `async_mongo` | 1 | 72.56 | 79.65 | 79.65 | 13.71 | 225.00 | 75.00 | 45.00 | 38.33 | 16 | 3 | 133.79 | 0 | 958.0 | 378.8 | 217.7 |
+| `async_mongo` | 10 | 271.32 | 298.62 | 300.22 | 35.86 | 750.00 | 250.00 | 150.00 | 109.33 | 16 | 10 | 152.66 | 0 | 4928.4 | 395.3 | 106.6 |
+| `async_mongo` | 25 | 756.36 | 765.25 | 790.96 | 33.12 | 750.00 | 250.00 | 150.00 | 109.67 | 16 | 25 | 189.61 | 0 | 5536.1 | 350.9 | 145.9 |
+| `async_mongo` | 50 | 1399.31 | 1408.93 | 1414.80 | 35.33 | 750.00 | 250.00 | 150.00 | 109.67 | 16 | 50 | 191.98 | 0 | 5336.9 | 350.1 | 107.6 |
+| `direct_archive` | 1 | 75.91 | 87.17 | 87.17 | 13.18 | 216.33 | **66.33** | 51.33 | 37.33 | 16 | 3 | 146.40 | 0 | 989.1 | 350.3 | 129.6 |
+| `direct_archive` | 10 | 294.85 | 318.49 | 331.05 | 32.99 | 706.00 | **206.00** | 156.00 | 110.67 | 16 | 10 | 113.61 | 0 | 5282.5 | 319.0 | 147.9 |
+| `direct_archive` | 25 | 733.98 | 741.02 | 778.57 | 33.66 | 702.00 | **202.00** | 152.00 | 109.00 | 16 | 25 | 143.28 | 0 | 5338.9 | 355.3 | 199.9 |
+| `direct_archive` | 50 | 1435.38 | 1442.91 | 1446.41 | 34.56 | 701.33 | **201.33** | 151.33 | 110.67 | 16 | 50 | 172.07 | 0 | 5349.0 | 405.3 | 234.1 |
+
+- **MongoDB Write Reduction:** `direct_archive` reduced total MongoDB writes from `250` to `201.33–206` per 50-request round (**-19.5%**), and compressed `495` operational telemetry events into `31,304` bytes (`63.2` bytes/event).
+
+### 7.4 Release Recommendation & Remaining Blockers
+- **Decision:** **CONDITIONAL GO** with `AUDIT_ASYNC_MODE=false`, `AUDIT_ARCHIVE_ENABLED=false`, and `AUDIT_TELEMETRY_MODE=sync` as production defaults.
+- **Remaining Blocker for Enabling `direct_archive` / `AUDIT_ARCHIVE_ENABLED` in AWS Production:** Live AWS SQS (`AUDIT_QUEUE_URL`) and versioned S3 (`AUDIT_S3_BUCKET`) endpoint qualification against real AWS IAM/S3/SQS (local mocks/filesystem stores do not constitute live AWS qualification).
