@@ -20,7 +20,7 @@ export const envSchema = z.object({
     MONGO_CONNECTION_BUDGET_LIMIT: z.coerce.number().int().positive().optional(),
     AUDIT_ASYNC_MODE: z.enum(['true', 'false']).default('false'),
     AUDIT_ARCHIVE_ENABLED: z.enum(['true', 'false']).default('false'),
-    AUDIT_TELEMETRY_MODE: z.enum(['sync', 'async_mongo', 'direct_archive']).default('sync'),
+    AUDIT_TELEMETRY_MODE: z.enum(['sync', 'async_mongo', 'direct_archive', 'stdout_fast']).default('sync'),
     AUDIT_HOT_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).optional(),
     AUDIT_COLD_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).optional(),
     AUDIT_ARCHIVE_DIR: z.string().optional(),

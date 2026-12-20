@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useSession } from '@/lib/auth-client';
 import { isSuperAdminUser, isAppAdminUser } from '@/lib/role-predicates';
 import { RouteLoader } from './RouteLoader';
@@ -16,7 +16,8 @@ interface AdminRouteProps {
  */
 export const AdminRoute: React.FC<AdminRouteProps> = ({ children }) => {
   const { data: session, isPending } = useSession();
-  const user = session?.user as { role?: string; scopedClientId?: string | null } | undefined;
+  const location = useLocation();
+  const user = session?.user as { role?: string; scopedClientId?: string | null; twoFactorEnabled?: boolean } | undefined;
   
   const isSuperAdmin = isSuperAdminUser(user);
   const isAppAdmin = isAppAdminUser(user);
@@ -35,6 +36,11 @@ export const AdminRoute: React.FC<AdminRouteProps> = ({ children }) => {
 
   if (!isSuperAdmin) {
     return <Navigate to="/admin/login?error=access_denied" replace />;
+  }
+
+  // Enforce mandatory TOTP enrollment by routing unenrolled super-admins to /admin/security
+  if (user?.twoFactorEnabled !== true && location.pathname !== '/admin/security') {
+    return <Navigate to="/admin/security?setup=mfa" replace />;
   }
 
   return <ErrorBoundary fallbackTitle="Admin Panel Error">{children}</ErrorBoundary>;

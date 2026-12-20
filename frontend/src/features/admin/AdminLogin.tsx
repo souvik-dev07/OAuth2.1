@@ -81,7 +81,8 @@ export const AdminLogin: React.FC = () => {
           navigate('/admin/two-factor');
           return;
         }
-        const msg = res.error.message || 'Invalid administrator credentials';
+        const rawErr = res.error as unknown as { message?: string; error?: string; statusText?: string };
+        const msg = rawErr.message || rawErr.error || rawErr.statusText || 'Invalid administrator credentials';
         setError(msg);
         toast.error(msg);
         return;
@@ -99,6 +100,8 @@ export const AdminLogin: React.FC = () => {
       const userRes = await getSessionFn();
       const currentUser = userRes?.data?.user;
 
+      await refetch();
+
       if (!isSuperAdminUser(currentUser)) {
         const isAppAdmin = isAppAdminUser(currentUser);
         setError(
@@ -108,6 +111,12 @@ export const AdminLogin: React.FC = () => {
         );
         toast.error('Insufficient privileges for platform administration');
         setLoading(false);
+        return;
+      }
+
+      if (!(currentUser as { twoFactorEnabled?: boolean })?.twoFactorEnabled) {
+        toast.info('Two-factor authentication enrollment is required before accessing the admin dashboard.');
+        navigate('/admin/security?setup=mfa', { replace: true });
         return;
       }
 

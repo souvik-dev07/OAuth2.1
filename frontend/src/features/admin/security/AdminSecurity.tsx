@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { authClient, useSession } from '@/lib/auth-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,6 +24,9 @@ export const AdminSecurity: React.FC = () => {
   usePageTitle('Security');
 
   const { data: session, refetch, isPending } = useSession();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const isMfaSetupRequired = searchParams.get('setup') === 'mfa';
   const isTwoFactorEnabled = !!(session as unknown as { user?: { twoFactorEnabled?: boolean } })?.user?.twoFactorEnabled;
 
   const [password, setPassword] = useState('');
@@ -111,6 +115,9 @@ export const AdminSecurity: React.FC = () => {
     setStep('done');
     setPassword('');
     setConfirmCode('');
+    if (isMfaSetupRequired) {
+      navigate('/admin', { replace: true });
+    }
   };
 
   const handleDisable = async (e: React.FormEvent) => {
@@ -152,6 +159,12 @@ export const AdminSecurity: React.FC = () => {
             Manage multi-factor authentication (TOTP) and account recovery settings.
           </p>
         </div>
+
+        {!isTwoFactorEnabled && (
+          <div className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
+            <strong>TOTP enrollment required:</strong> Administrative accounts must enable two-factor authentication before accessing the dashboard. Enter your password below to generate your authenticator QR code.
+          </div>
+        )}
 
         <Card className="w-full">
           <CardContent className="p-5 sm:p-7 space-y-6">

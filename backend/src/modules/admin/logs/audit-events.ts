@@ -213,6 +213,10 @@ export async function recordAuthEvent(event: Partial<AuthAuditEvent>): Promise<v
     console.warn("[AUTH_EVENT] Simulated auth event store failure");
     return;
   }
+  if (process.env.AUDIT_TELEMETRY_MODE === "stdout_fast" && !isRequiredAccountOrSecurityEvent(sanitized)) {
+    process.stdout.write(JSON.stringify({ stream: "swyra_telemetry", ...sanitized }) + "\n");
+    return;
+  }
   if (process.env.AUDIT_TELEMETRY_MODE === "direct_archive" && !isRequiredAccountOrSecurityEvent(sanitized)) {
     enqueueDirectTelemetry(sanitized as unknown as Record<string, unknown>);
     return;
