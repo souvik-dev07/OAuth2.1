@@ -80,3 +80,41 @@ npm run dev                        # starts backend, mail worker, auth UI & cons
 - Live end-to-end tests against real MongoDB Atlas, Redis/Valkey, persistent OpenBao, and both consumer apps (Next.js `:3001`, React/Express `:5175`/`:4000`) were **not** executed in this offline sandbox and must be run before production promotion.
 - Existing encrypted `identity_profiles` records require their original key material; `in_memory` cannot decrypt records from prior process lifetimes.
 - Remote CI status on `v2` is not yet verified because no commit/push was performed automatically in this session (awaiting confirmation).
+
+---
+
+## 6. P12b Follow-up Fixes (Baseline `b0421ef`)
+
+1. **Consumer `prompt=select_account`:** Updated all three consumer login entrypoints (`test/next-app/src/app/api/auth/login/route.ts`, `test/react-express-app/backend/src/index.ts`, `test/react-express-app/frontend/src/lib/oauth.ts`) to default to `prompt=select_account` instead of hardcoded `prompt=login`. Explicit `?prompt=login` and `?prompt=none` remain supported in the Next.js and Express BFF handlers.
+2. **Reload-safe registration-to-OAuth continuation:** Added [`frontend/lib/oauthReturn.ts`](../../frontend/lib/oauthReturn.ts) storing only the validated relative `/api/auth/oauth2/authorize?...` continuation URL (no tokens, OTPs, passwords, or secrets) in `sessionStorage`, wired across `SignIn.tsx`, `VerifyEmail.tsx`, and `CompleteRegistration.tsx`. Standalone registration redirects to `/account`.
+3. **Owner profile outage handling:** Updated [`AccountProfile.tsx`](../../frontend/src/features/accounts/AccountProfile.tsx) to clear the owner context handle **only** on HTTP `401`/`403`, preserving valid sessions on transient `5xx`/`429`/network errors with a dedicated Retry view.
+4. **Online `doctor` MongoDB compatibility probe:** Extended [`backend/scripts/doctor.ts`](../../backend/scripts/doctor.ts) to ping MongoDB (when `--offline` is omitted) and fail with `protected_profile_compat` if encrypted `identity_profiles` documents exist while `ACCOUNT_KEY_PROVIDER` resolves to `disabled`.
+5. **OTP verification email template:** Redesigned the email HTML card in [`backend/src/infrastructure/mail/otp-email-template.ts`](../../backend/src/infrastructure/mail/otp-email-template.ts) with M Auth's evergreen/sage/ivory palette, motorsport tricolor bar, and `prefers-color-scheme: dark` support.
+
+> **Offline sandbox boundary:** Live MongoDB Atlas, Redis/Valkey, persistent OpenBao, and Playwright consumer browser E2E runs remain **NOT TESTED** in this sandbox and must be executed against live local/staging infrastructure prior to production promotion.
+
+---
+
+## 7. P12c Standalone Persistent Built-in Account Key Provider
+
+Normal SWYRA Auth deployments no longer require OpenBao or AWS KMS:
+
+- **Implementation:** [`backend/src/modules/identity/accounts/mongo-account-key-provider.ts`](../../backend/src/modules/identity/accounts/mongo-account-key-provider.ts) implements the existing `AccountKeyProvider` interface using Node.js `crypto` and MongoDB's `account_keys` collection:
+  - HKDF-SHA256 derived master key from `ACCOUNT_KEY_MASTER_SECRET` (minimum 32 chars).
+  - Independent per-account 32-byte AES-256-GCM KEKs wrapped with AAD binding to `accountId`, `keyRef`, and `kek_v`.
+  - Versioned `wrappedKeks` map so `rotateKey()` increments `kekVersion` without breaking previously wrapped envelopes.
+  - Conditional `findOneAndUpdate` atomic lifecycle transitions (`active` → `denied`, `scheduled_destruction`, `destroyed`), preventing concurrent downgrade or key regeneration.
+  - `scheduleDestruction()` atomically unsets `wrappedKeks` and increments `monotonicSeq` (idempotent).
+  - Zeroes temporary plaintext KEK buffers in `finally`.
+- **Provider selection (`ACCOUNT_KEY_PROVIDER=auto`):**
+  1. `openbao` if `OPENBAO_ADDR` or `OPENBAO_TOKEN` is set (fails closed if only one is set).
+  2. `builtin` if `ACCOUNT_KEY_MASTER_SECRET` (>= 32 chars) is set.
+  3. `disabled` otherwise (flagged as `WARN` by `npm run doctor`).
+  - Existing encrypted accounts remain bound to their original `keyRef` prefix (`builtin:v1:`, `openbao:v1:`, etc.); providers are never silently switched.
+- **Verification:**
+  - `npm --prefix backend run test:p12c-builtin`: **PASS** (round-trip across new provider instances, wrong-master-secret rejection, cross-account denial, versioned rotation, denial fence, permanent idempotent destruction, `auto` selection, schema validation; local in-process crypto avg unwrap `0.021 ms`, `n=200`, excluding MongoDB network RTT).
+  - `npm --prefix backend run test:p12-config`, `typecheck`, `setup:local --dry-run`, `doctor --offline`, `security:self-check`, `security:integration-check`, `security:docs-check`: **PASS**.
+  - Live MongoDB/OpenBao benchmark and migration run: **NOT TESTED** in offline sandbox.
+- **Backup & cryptographic erasure limitation:** Destroying a key in `account_keys` blocks future decryption against the live database, but historical MongoDB backups created before destruction combined with an unchanged `ACCOUNT_KEY_MASTER_SECRET` can still recover old wrapped KEKs until those backups age out or the master key is retired.
+
+

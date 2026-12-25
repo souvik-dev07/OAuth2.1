@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
 import { Card, CardContent } from '@/components/ui/card';
 import { isPublicSignupEnabled, safeCallbackURL } from '@/lib/security';
+import { saveOAuthReturnUrl, clearOAuthReturnUrl } from '@/lib/oauthReturn';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -396,6 +397,8 @@ export const SignIn: React.FC = () => {
       });
       const body = await res.json().catch(() => ({}));
       if (res.status === 202 && body?.intentId) {
+        if (callbackURL) saveOAuthReturnUrl(callbackURL);
+        else clearOAuthReturnUrl();
         navigate(`/register/verify?intentId=${encodeURIComponent(body.intentId)}`, {
           state: { email: rawEmail, callbackURL },
         });

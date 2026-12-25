@@ -104,12 +104,17 @@ if (regMode === "verified") {
 const keyProvider = (merged.ACCOUNT_KEY_PROVIDER || "auto").trim();
 const hasBaoAddr = Boolean(merged.OPENBAO_ADDR?.trim());
 const hasBaoToken = Boolean(merged.OPENBAO_TOKEN?.trim());
-if (keyProvider === "openbao" && (!hasBaoAddr || !hasBaoToken)) {
+const hasMasterSecret = Boolean(merged.ACCOUNT_KEY_MASTER_SECRET && merged.ACCOUNT_KEY_MASTER_SECRET.trim().length >= 32);
+if (keyProvider === "builtin" && !hasMasterSecret) {
+  record("account_key_provider", "FAIL", "incomplete: ACCOUNT_KEY_MASTER_SECRET (min 32 chars) is required for builtin");
+} else if (keyProvider === "openbao" && (!hasBaoAddr || !hasBaoToken)) {
   record("account_key_provider", "FAIL", "incomplete: OPENBAO_ADDR and OPENBAO_TOKEN are both required");
 } else if (keyProvider === "auto" && hasBaoAddr !== hasBaoToken) {
   record("account_key_provider", "WARN", "incomplete: only one of OPENBAO_ADDR / OPENBAO_TOKEN is set");
+} else if (keyProvider === "auto" && !hasBaoAddr && !hasBaoToken && hasMasterSecret) {
+  record("account_key_provider", "PASS", "auto resolves to builtin (MongoDB AES-256-GCM; master secret redacted)");
 } else if (keyProvider === "auto" && !hasBaoAddr && !hasBaoToken) {
-  record("account_key_provider", "WARN", "resolves to disabled (OPENBAO_ADDR/OPENBAO_TOKEN unset)");
+  record("account_key_provider", "WARN", "resolves to disabled (set ACCOUNT_KEY_MASTER_SECRET or OPENBAO_ADDR/OPENBAO_TOKEN)");
 } else if (keyProvider === "in_memory" && merged.NODE_ENV === "production") {
   record("account_key_provider", "FAIL", "in_memory is forbidden in production");
 } else {
@@ -146,7 +151,42 @@ async function runNetworkProbes() {
     record("openbao_health", "SKIP", "OPENBAO_ADDR not set");
   }
 
-  record("mongodb_probe", "SKIP", "run `npm --prefix backend run security:self-check` or live server check for DB transaction probe");
+  const mongoUri = merged.MONGO_URI?.trim();
+  if (!mongoUri) {
+    record("mongodb_probe", "SKIP", "MONGO_URI not set");
+    return;
+  }
+  const { MongoClient } = await import("mongodb");
+  const client = new MongoClient(mongoUri, { serverSelectionTimeoutMS: 3000, connectTimeoutMS: 3000 });
+  try {
+    await client.connect();
+    const db = client.db();
+    await db.command({ ping: 1 });
+    const encryptedCount = await db
+      .collection("identity_profiles")
+      .countDocuments({ nameEnvelope: { $exists: true }, emailEnvelope: { $exists: true } });
+    record("mongodb_probe", "PASS", `connected (encrypted identity_profiles=${encryptedCount})`);
+    const resolvesDisabled = keyProvider === "disabled" || (keyProvider === "auto" && !hasBaoAddr && !hasBaoToken && !hasMasterSecret);
+    if (encryptedCount > 0 && resolvesDisabled) {
+      record(
+        "protected_profile_compat",
+        "FAIL",
+        `${encryptedCount} encrypted identity_profiles doc(s) exist while ACCOUNT_KEY_PROVIDER resolves to disabled; token exchange will return 503 provider_outage`,
+      );
+    } else if (encryptedCount > 0 && keyProvider === "in_memory") {
+      record(
+        "protected_profile_compat",
+        "WARN",
+        `${encryptedCount} encrypted identity_profiles doc(s) exist; in_memory cannot decrypt records from prior runs`,
+      );
+    } else {
+      record("protected_profile_compat", "PASS", "provider matches stored profile state");
+    }
+  } catch (err: any) {
+    record("mongodb_probe", "FAIL", `unreachable (${err?.code || "connection_error"})`);
+  } finally {
+    await client.close().catch(() => {});
+  }
 }
 
 await runNetworkProbes();

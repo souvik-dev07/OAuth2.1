@@ -1,8 +1,8 @@
 import { cookies } from 'next/headers';
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { generateCodeVerifier, generateCodeChallenge, generateState, requireEnv } from '@/lib/oauth';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const issuer = requireEnv('AUTH_ISSUER');
   const clientId = requireEnv('CLIENT_ID');
   const redirectUri = requireEnv('AUTH_CALLBACK_URL');
@@ -19,7 +19,11 @@ export async function GET() {
   authUrl.searchParams.set('state', state);
   authUrl.searchParams.set('code_challenge', codeChallenge);
   authUrl.searchParams.set('code_challenge_method', 'S256');
-  authUrl.searchParams.set('prompt', 'login');
+  const requestedPrompt = request.nextUrl.searchParams.get('prompt');
+  const safePrompt = requestedPrompt && ['login', 'none', 'select_account', 'consent'].includes(requestedPrompt)
+    ? requestedPrompt
+    : 'select_account';
+  authUrl.searchParams.set('prompt', safePrompt);
 
   const cookieStore = await cookies();
 

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { config } from "../../config";
 import { isLoopbackHost } from "../../security/validation/security";
 import type { OutboxMailPlaintext } from "../../modules/authentication/registration/registration-crypto";
+import { renderOtpVerificationEmailHtml } from "./otp-email-template";
 import type { EmailMessage } from "./types";
 
 const testSinkMessages: Array<EmailMessage & { idempotencyKey: string; providerMessageId: string; receivedAt: string }> = [];
@@ -44,15 +45,17 @@ export function renderOutboxEmail(payload: OutboxMailPlaintext): EmailMessage {
       templateVersion: payload.templateVersion,
     };
   }
-  const codeSafe = escapeHtml(payload.code);
-  const ctxSafe = escapeHtml(payload.requestContext || "Account registration");
   const expiresMin = Math.max(1, payload.expiresMinutes);
   return {
     to: payload.email,
     from: config.identity.mailFrom,
     subject: "SWYRA Auth verification code",
-    text: `Your verification code is ${payload.code}. It expires in ${expiresMin} minutes.\nContext: ${payload.requestContext || "Account registration"}\nIf you did not request this code, you can ignore this message.`,
-    html: `<p>Your verification code is <strong>${codeSafe}</strong>. It expires in ${expiresMin} minutes.</p><p>Context: ${ctxSafe}</p><p>If you did not request this code, you can ignore this message.</p>`,
+    text: `Your verification code is ${payload.code}. It expires in ${expiresMin} ${expiresMin === 1 ? "minute" : "minutes"}.\nDon't reply to this email or share this code with anyone. M Auth by SWYRA will never ask you for it.\nRequested for: ${payload.requestContext || "Account registration"}\nDidn't request this? You can safely ignore this email.`,
+    html: renderOtpVerificationEmailHtml({
+      code: payload.code,
+      expiresMinutes: expiresMin,
+      requestContext: payload.requestContext,
+    }),
     purpose: payload.purpose,
     templateVersion: payload.templateVersion,
   };

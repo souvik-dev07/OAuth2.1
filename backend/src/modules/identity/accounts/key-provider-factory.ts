@@ -12,8 +12,9 @@ import {
   type AwsKmsClient,
 } from "./aws-kms-account-key-provider";
 import { OpenBaoAccountKeyProvider } from "./openbao-account-key-provider";
+import { MongoAccountKeyProvider } from "./mongo-account-key-provider";
 
-export type AccountKeyProviderKind = "openbao" | "aws_kms" | "in_memory" | "disabled";
+export type AccountKeyProviderKind = "builtin" | "openbao" | "aws_kms" | "in_memory" | "disabled";
 
 export type AccountKeyProviderDiagnosticState =
   | "active"
@@ -34,6 +35,7 @@ export function diagnoseAccountKeyProvider(): AccountKeyProviderDiagnostic {
   const configured = config.identity.accountKeyProvider;
   const hasAddr = Boolean(config.identity.openbao.addr?.trim());
   const hasToken = Boolean(config.identity.openbao.token?.trim());
+  const hasMasterSecret = Boolean(config.identity.accountKeyMasterSecret && config.identity.accountKeyMasterSecret.length >= 32);
 
   if (configured === "in_memory" && config.env === "production") {
     return {
@@ -45,6 +47,17 @@ export function diagnoseAccountKeyProvider(): AccountKeyProviderDiagnostic {
   }
   if (configured === "disabled") {
     return { configured, resolvedKind: "disabled", state: "disabled", detail: "Explicitly disabled" };
+  }
+  if (configured === "builtin") {
+    if (!hasMasterSecret) {
+      return {
+        configured,
+        resolvedKind: "incomplete",
+        state: "incomplete",
+        detail: "Built-in provider requires ACCOUNT_KEY_MASTER_SECRET (minimum 32 characters)",
+      };
+    }
+    return { configured, resolvedKind: "builtin", state: "active", detail: "Built-in MongoDB AES-256-GCM key provider active" };
   }
   if (configured === "openbao" || (configured === "auto" && (hasAddr || hasToken))) {
     if (!hasAddr || !hasToken) {
@@ -63,11 +76,14 @@ export function diagnoseAccountKeyProvider(): AccountKeyProviderDiagnostic {
   if (configured === "in_memory") {
     return { configured, resolvedKind: "in_memory", state: "active", detail: "Disposable in-memory provider active" };
   }
+  if (configured === "auto" && hasMasterSecret) {
+    return { configured, resolvedKind: "builtin", state: "active", detail: "Built-in MongoDB AES-256-GCM key provider active (auto)" };
+  }
   return {
     configured,
     resolvedKind: "disabled",
     state: "disabled",
-    detail: "No external account key provider configured (auto resolved to disabled)",
+    detail: "No account key provider configured (set ACCOUNT_KEY_MASTER_SECRET for built-in or OPENBAO_ADDR/OPENBAO_TOKEN)",
   };
 }
 
@@ -90,6 +106,20 @@ export function createConfiguredAccountKeyProvider(opts?: {
 }): AccountKeyProvider | null {
   const kind = resolveAccountKeyProviderKind();
   if (kind === "disabled") return null;
+
+  if (kind === "builtin") {
+    const masterSecret = config.identity.accountKeyMasterSecret;
+    if (!masterSecret || masterSecret.length < 32) {
+      throw new AccountKeyAccessError(
+        "provider_outage",
+        "Built-in key provider requires ACCOUNT_KEY_MASTER_SECRET (minimum 32 characters)",
+      );
+    }
+    if (!opts?.database) {
+      throw new AccountKeyAccessError("provider_outage", "Built-in key provider requires a MongoDB database handle");
+    }
+    return new MongoAccountKeyProvider({ masterSecret, database: opts.database });
+  }
 
   if (kind === "openbao") {
     const { addr, token, transitMount, kvMount, namespace } = config.identity.openbao;

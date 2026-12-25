@@ -28,15 +28,30 @@ export default function AccountProfile() {
   const loadProfile = useCallback(async () => {
     const handle = getOwnerContextHandle();
     if (!handle) return false;
-    const res = await fetch("/api/identity/me", {
-      credentials: "include",
-      headers: { "X-Identity-Context": handle },
-    });
-    if (!res.ok) {
+    let res: Response;
+    try {
+      res = await fetch("/api/identity/me", {
+        credentials: "include",
+        headers: { "X-Identity-Context": handle },
+      });
+    } catch {
+      setError("Profile service is temporarily unreachable. Please retry.");
+      return true;
+    }
+    if (res.status === 401 || res.status === 403) {
       clearOwnerContextHandle();
       return false;
     }
+    if (!res.ok) {
+      setError(
+        res.status === 503
+          ? "Profile is temporarily unavailable (provider outage). Your session is preserved — please retry shortly."
+          : `Unable to load profile right now (HTTP ${res.status}). Your session is preserved — please retry.`
+      );
+      return true;
+    }
     const data: ProfileData = await res.json();
+    setError(null);
     setProfile(data);
     setName(data.name || "");
     setUsername(data.username || "");
@@ -108,11 +123,23 @@ export default function AccountProfile() {
   }
 
   if (!profile) {
+    if (error && getOwnerContextHandle()) {
+      return (
+        <div className="min-h-screen flex items-center justify-center p-4 bg-background">
+          <div className="w-full max-w-md rounded-lg border bg-card p-6 space-y-4">
+            <h1 className="text-lg font-semibold">Profile temporarily unavailable</h1>
+            <p role="alert" className="text-xs text-destructive">{error}</p>
+            <Button type="button" onClick={() => void init()} className="w-full">
+              Retry
+            </Button>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen flex items-center justify-center p-4 bg-background">
         <div className="w-full max-w-md rounded-lg border bg-card p-6 space-y-4">
           <h1 className="text-lg font-semibold">Select Account</h1>
-          {error && <p className="text-xs text-destructive">{error}</p>}
           <AccountChooser
             accounts={accounts}
             selectingEntryId={null}

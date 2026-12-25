@@ -86,7 +86,10 @@ app.get('/auth/login', (req, res) => {
   authUrl.searchParams.set('state', state);
   authUrl.searchParams.set('code_challenge', codeChallenge);
   authUrl.searchParams.set('code_challenge_method', 'S256');
-  authUrl.searchParams.set('prompt', 'login');
+  const requestedPrompt = typeof req.query.prompt === 'string' && ['login', 'none', 'select_account', 'consent'].includes(req.query.prompt)
+    ? req.query.prompt
+    : 'select_account';
+  authUrl.searchParams.set('prompt', requestedPrompt);
 
   res.redirect(authUrl.toString());
 });

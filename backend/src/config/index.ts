@@ -300,10 +300,13 @@ export const config = {
         get deletionReconcileIntervalMs(): number {
             return Math.max(1000, Number(process.env.IDENTITY_DELETION_RECONCILE_INTERVAL_MS) || (parsedEnv as any).IDENTITY_DELETION_RECONCILE_INTERVAL_MS || 30_000);
         },
-        get accountKeyProvider(): 'auto' | 'openbao' | 'aws_kms' | 'in_memory' | 'disabled' {
+        get accountKeyProvider(): 'auto' | 'builtin' | 'openbao' | 'aws_kms' | 'in_memory' | 'disabled' {
             const val = (process.env.ACCOUNT_KEY_PROVIDER || (parsedEnv as any).ACCOUNT_KEY_PROVIDER || 'auto').trim();
-            if (val === 'openbao' || val === 'aws_kms' || val === 'in_memory' || val === 'disabled' || val === 'auto') return val;
+            if (val === 'builtin' || val === 'openbao' || val === 'aws_kms' || val === 'in_memory' || val === 'disabled' || val === 'auto') return val;
             throw new Error(`Invalid ACCOUNT_KEY_PROVIDER: "${val}"`);
+        },
+        get accountKeyMasterSecret(): string | undefined {
+            return (process.env.ACCOUNT_KEY_MASTER_SECRET || (parsedEnv as any).ACCOUNT_KEY_MASTER_SECRET || '').trim() || undefined;
         },
         get openbao() {
             return {

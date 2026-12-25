@@ -56,7 +56,7 @@ export async function startOAuthFlow({
   authUrl.searchParams.set('state', state);
   authUrl.searchParams.set('code_challenge', challenge);
   authUrl.searchParams.set('code_challenge_method', 'S256');
-  authUrl.searchParams.set('prompt', 'login');
+  authUrl.searchParams.set('prompt', 'select_account');
 
   window.location.href = authUrl.toString();
 }

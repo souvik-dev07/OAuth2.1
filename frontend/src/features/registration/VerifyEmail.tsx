@@ -7,6 +7,7 @@ import { BrandMark } from '@/components/BrandMark';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { apiFetch } from '@/lib/api';
 import { csrfHeaders } from '@/lib/csrf';
+import { getOAuthReturnUrl } from '@/lib/oauthReturn';
 
 interface IntentStatusState {
   status: 'pending' | 'verified' | 'exhausted' | 'expired' | 'consumed';
@@ -40,9 +41,7 @@ export const VerifyEmail: React.FC = () => {
   const pendingEmail = typeof (location.state as { email?: unknown } | null)?.email === 'string'
     ? (location.state as { email: string }).email.trim()
     : '';
-  const callbackURL = typeof (location.state as { callbackURL?: unknown } | null)?.callbackURL === 'string'
-    ? (location.state as { callbackURL: string }).callbackURL
-    : undefined;
+  const callbackURL = getOAuthReturnUrl((location.state as { callbackURL?: unknown } | null)?.callbackURL);
   const codeInputRef = useRef<HTMLInputElement>(null);
   const codeErrId = useId();
 

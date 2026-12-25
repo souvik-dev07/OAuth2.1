@@ -93,7 +93,8 @@ export const envSchema = z.object({
     SMTP_SECURE: z.enum(['true', 'false']).optional(),
     SMTP_USER: z.string().optional(),
     SMTP_PASS: z.string().optional(),
-    ACCOUNT_KEY_PROVIDER: z.enum(['auto', 'openbao', 'aws_kms', 'in_memory', 'disabled']).default('auto'),
+    ACCOUNT_KEY_PROVIDER: z.enum(['auto', 'builtin', 'openbao', 'aws_kms', 'in_memory', 'disabled']).default('auto'),
+    ACCOUNT_KEY_MASTER_SECRET: z.string().min(32).optional(),
     OPENBAO_ADDR: z.string().optional(),
     OPENBAO_TOKEN: z.string().optional(),
     OPENBAO_TRANSIT_MOUNT: z.string().default('transit'),
@@ -242,6 +243,13 @@ export const envSchema = z.object({
             code: z.ZodIssueCode.custom,
             message: 'ACCOUNT_KEY_PROVIDER=in_memory is disallowed in production',
             path: ['ACCOUNT_KEY_PROVIDER'],
+        });
+    }
+    if (data.ACCOUNT_KEY_PROVIDER === 'builtin' && (!data.ACCOUNT_KEY_MASTER_SECRET || data.ACCOUNT_KEY_MASTER_SECRET.trim().length < 32)) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'ACCOUNT_KEY_MASTER_SECRET (min 32 chars) is required when ACCOUNT_KEY_PROVIDER=builtin',
+            path: ['ACCOUNT_KEY_MASTER_SECRET'],
         });
     }
     if (data.ACCOUNT_KEY_PROVIDER === 'openbao') {

@@ -8,7 +8,7 @@ import { BrandMark } from '@/components/BrandMark';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { apiFetch } from '@/lib/api';
 import { csrfHeaders } from '@/lib/csrf';
-import { safeCallbackURL } from '@/lib/security';
+import { clearOAuthReturnUrl, getOAuthReturnUrl } from '@/lib/oauthReturn';
 
 const USERNAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{2,31}$/;
 
@@ -33,17 +33,7 @@ function validatePasswordValue(raw: string): string | null {
 export const CompleteRegistration: React.FC = () => {
   usePageTitle('Complete registration');
   const location = useLocation();
-  const rawCallback = typeof (location.state as { callbackURL?: unknown } | null)?.callbackURL === 'string'
-    ? (location.state as { callbackURL: string }).callbackURL
-    : undefined;
-  const safeReturnUrl = (() => {
-    if (!rawCallback) return undefined;
-    const validated = safeCallbackURL(rawCallback);
-    if (validated && !validated.startsWith('/admin') && !validated.startsWith('/api/admin')) {
-      return validated;
-    }
-    return undefined;
-  })();
+  const safeReturnUrl = getOAuthReturnUrl((location.state as { callbackURL?: unknown } | null)?.callbackURL);
   const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const userHintId = useId();
@@ -100,8 +90,9 @@ export const CompleteRegistration: React.FC = () => {
       if (res.ok && body?.completed) {
         setPassword('');
         const established = Boolean(body.sessionEstablished);
-        if (established && safeReturnUrl) {
-          window.location.assign(safeReturnUrl);
+        if (established) {
+          clearOAuthReturnUrl();
+          window.location.assign(safeReturnUrl || '/account');
           return;
         }
         setCompleted({ username: body.user?.username || username.trim(), sessionEstablished: established, requiresSignIn: Boolean(body.requiresSignIn) });

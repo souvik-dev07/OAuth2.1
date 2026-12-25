@@ -44,6 +44,7 @@ const defaults: Array<{ key: string; value: () => string; secret?: boolean }> = 
   { key: "REDIS_PROVIDER", value: () => "auto" },
   { key: "PASSWORD_SCREENING_PROVIDER", value: () => "hibp" },
   { key: "ACCOUNT_KEY_PROVIDER", value: () => "auto" },
+  { key: "ACCOUNT_KEY_MASTER_SECRET", value: generateSecret, secret: true },
 ];
 
 const existingContent = fs.existsSync(envPath) ? fs.readFileSync(envPath, "utf8") : "";

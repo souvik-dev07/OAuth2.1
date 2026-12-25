@@ -50,6 +50,7 @@
     "test:p11c-audit-reliability": "node --import tsx tests/security/p11c-audit-reliability-qualification.test.ts",
     "test:p11d-direct-archive": "node --import tsx tests/security/p11d-direct-archive-telemetry.test.ts",
     "test:p12-config": "tsx tests/unit/p12-config-and-key-provider.test.ts",
+    "test:p12c-builtin": "tsx tests/unit/p12c-builtin-account-key-provider.test.ts",
     "test:client-policy-classification": "tsx tests/unit/client-policy-classification.test.ts",
     "test:client-policy-auth-methods": "tsx tests/unit/client-policy-auth-methods.test.ts",
     "test:client-policy-audit-cli": "tsx tests/unit/client-policy-audit-cli.test.ts",
