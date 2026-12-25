@@ -40,22 +40,31 @@ function classifyValue(raw: unknown): {
 
 async function main() {
   const client = new MongoClient(config.mongo.uri, { serverSelectionTimeoutMS: 5000, connectTimeoutMS: 5000 });
-  const t0 = Date.now();
+  const tConnect = Date.now();
   await client.connect();
+  const connectMs = Date.now() - tConnect;
   const db = client.db();
-  await db.command({ ping: 1 });
-  const pingMs = Date.now() - t0;
+
+  const warmSamples: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    const tPing = Date.now();
+    await db.command({ ping: 1 });
+    warmSamples.push(Date.now() - tPing);
+  }
+  warmSamples.sort((a, b) => a - b);
+  const warmP50 = warmSamples[Math.floor(warmSamples.length / 2)];
+  const warmMax = warmSamples[warmSamples.length - 1];
 
   const docs = await db
     .collection("identity_profiles")
     .find(
-      { $or: [{ nameEnvelope: { $exists: true, $ne: null } }, { emailEnvelope: { $exists: true, $ne: null } }] },
+      { $or: [{ nameEnvelope: { $exists: true, $ne: null } }, { emailEnvelope: { $exists: true, $ne: null } }, { keyRef: { $exists: true, $ne: null } }] },
       { projection: { userId: 1, keyRef: 1, nameEnvelope: 1, emailEnvelope: 1 } },
     )
     .limit(50)
     .toArray();
 
-  console.log(`\nRedacted Protected Profile Diagnostic (ping=${pingMs}ms, sampled=${docs.length})\n`);
+  console.log(`\nRedacted Protected Profile Diagnostic (cold_connect=${connectMs}ms, warm_ping_p50=${warmP50}ms, warm_ping_max=${warmMax}ms, sampled=${docs.length})\n`);
   for (let i = 0; i < docs.length; i++) {
     const d = docs[i];
     const nameInfo = classifyValue(d.nameEnvelope);

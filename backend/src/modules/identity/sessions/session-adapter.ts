@@ -112,8 +112,22 @@ export async function resolveVerifiedBrowserEntry(
   rawBrowserProof: string | undefined,
   entryId: string
 ): Promise<VerifiedBrowserEntry> {
+  const { entry } = await resolveVerifiedBrowserEntryForDispatch(engine, database, rawBrowserProof, entryId);
+  return entry;
+}
+
+/**
+ * Resolves and validates a browser entry once, returning metadata plus a request-local
+ * dispatch closure so callers avoid repeating DB/engine lookups in the same request.
+ */
+export async function resolveVerifiedBrowserEntryForDispatch(
+  engine: SessionEngine,
+  database: Db,
+  rawBrowserProof: string | undefined,
+  entryId: string
+): Promise<{ entry: VerifiedBrowserEntry; dispatch: (request: Request) => Promise<Response> }> {
   const resolved = await resolveSelectedSessionInternal(engine, database, rawBrowserProof, entryId);
-  return {
+  const entry: VerifiedBrowserEntry = {
     entryId: resolved.entryId,
     userId: resolved.userId,
     sessionId: resolved.sessionId,
@@ -123,6 +137,15 @@ export async function resolveVerifiedBrowserEntry(
     mfaTime: resolved.mfaTime,
     createdAt: resolved.createdAt,
     tokenVersion: resolved.tokenVersion,
+  };
+  return {
+    entry,
+    dispatch: (request: Request) =>
+      dispatchSelectedEngineSession(engine, request, {
+        userId: resolved.userId,
+        sessionId: resolved.sessionId,
+        token: resolved.token,
+      }),
   };
 }
 

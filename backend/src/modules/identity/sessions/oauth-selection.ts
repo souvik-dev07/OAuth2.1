@@ -5,7 +5,7 @@ import { checkAccountEligibilityWithLedger } from "../../../security/policies/ac
 import { checkUserHasAppAccess, resolveOAuthClient } from "../../../security/validation/security";
 import { bindOAuthTransactionSelection, getOAuthTransaction, type OAuthTransactionDoc } from "../../oauth/authorization/oauth-transactions";
 import { findActiveBrowserSet, getBrowserSessionCookieName, listBrowserSetEntriesWithLiveStatus } from "./browser-session-registry";
-import { dispatchRequestWithBrowserEntry, resolveVerifiedBrowserEntry } from "./session-adapter";
+import { resolveVerifiedBrowserEntry, resolveVerifiedBrowserEntryForDispatch } from "./session-adapter";
 import { finalizeAuthorizeCodeWithFence, purgeAuthorizationCodeOnCommitFailure } from "../../oauth/tokens/token-linearize";
 
 export async function evaluateAuthorizeChooserRedirect(params: {
@@ -87,8 +87,11 @@ export async function selectAccountForOAuthTransaction(params: {
   }
 
   let verified;
+  let dispatchAuthorizedRequest: (request: Request) => Promise<Response>;
   try {
-    verified = await resolveVerifiedBrowserEntry(authProvider as any, database, rawBrowserProof, entryId);
+    const resolved = await resolveVerifiedBrowserEntryForDispatch(authProvider as any, database, rawBrowserProof, entryId);
+    verified = resolved.entry;
+    dispatchAuthorizedRequest = resolved.dispatch;
   } catch (err: any) {
     return { status: 401, body: { error: "unauthorized", code: err?.code || "ERR_SESSION_INVALID", requestId } };
   }
@@ -171,11 +174,7 @@ export async function selectAccountForOAuthTransaction(params: {
   if (tx.nonce) authQuery.set("nonce", tx.nonce);
   if (promptTokens.includes("consent")) authQuery.set("prompt", "consent");
 
-  const authRes = await dispatchRequestWithBrowserEntry(
-    authProvider as any,
-    database,
-    rawBrowserProof,
-    entryId,
+  const authRes = await dispatchAuthorizedRequest(
     new Request(`${config.auth.baseURL}/api/auth/oauth2/authorize?${authQuery.toString()}`, {
       headers: { origin: config.frontendUrl },
     })

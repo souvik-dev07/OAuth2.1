@@ -36,7 +36,7 @@ export class MongoProfileCollection implements ProtectedProfileCollection {
     const doc = await this.database
       .collection("identity_profiles")
       .findOne({ userId }, options?.session ? { session: options.session } : undefined);
-    if (!doc || !doc.nameEnvelope || !doc.emailEnvelope) return null;
+    if (!doc) return null;
     const parseEnv = (v: unknown) => {
       let cur = v;
       for (let i = 0; i < 2 && typeof cur === "string"; i++) {
@@ -50,8 +50,12 @@ export class MongoProfileCollection implements ProtectedProfileCollection {
     };
     const nameEnvelope = parseEnv(doc.nameEnvelope);
     const emailEnvelope = parseEnv(doc.emailEnvelope);
-    // Better Auth's adapter can serialize null on type:"json" fields as the truthy string "null".
-    if (nameEnvelope === null && emailEnvelope === null) return null;
+    const hasName = nameEnvelope !== null && nameEnvelope !== undefined;
+    const hasEmail = emailEnvelope !== null && emailEnvelope !== undefined;
+    const hasKeyRef = typeof doc.keyRef === "string" && doc.keyRef.trim().length > 0;
+    // Treat as genuinely unencrypted legacy only when both envelopes and keyRef are absent/null.
+    // Partial envelopes or an existing keyRef MUST return doc so openProtectedField fails closed.
+    if (!hasName && !hasEmail && !hasKeyRef) return null;
     return {
       ...doc,
       nameEnvelope,

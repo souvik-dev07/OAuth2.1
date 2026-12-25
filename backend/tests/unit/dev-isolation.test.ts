@@ -544,10 +544,12 @@ await runTest("AC-6: Root .env.example defaults to development and defines gatew
   assert.ok(content.includes("INTERNAL_GATEWAY_SECRET="), ".env.example must define INTERNAL_GATEWAY_SECRET");
   assert.ok(content.includes("ALLOW_DEV_CLIENTS_IN_PRODUCTION=false"), ".env.example must document ALLOW_DEV_CLIENTS_IN_PRODUCTION=false");
 
-  // Verify secret length >= 32
+  // Keep .env.example free of hardcoded secrets while verifying the key and policy are documented.
   const match = content.match(/^INTERNAL_GATEWAY_SECRET=(.*)$/m);
-  assert.ok(match && match[1], "INTERNAL_GATEWAY_SECRET value must be present");
-  assert.ok(match[1].trim().length >= 32, "INTERNAL_GATEWAY_SECRET value must be at least 32 characters");
+  assert.ok(match, "INTERNAL_GATEWAY_SECRET key must be present in .env.example");
+  if (match[1].trim().length > 0) {
+    assert.ok(match[1].trim().length >= 32, "If INTERNAL_GATEWAY_SECRET is populated in .env.example it must be at least 32 characters");
+  }
 });
 
 // -----------------------------------------------------------------------------

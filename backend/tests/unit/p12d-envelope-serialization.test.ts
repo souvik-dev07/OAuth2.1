@@ -112,7 +112,21 @@ await assert.rejects(
   (err: any) => err.code === "invalid_envelope",
 );
 
-// 8. Missing profile with compat mode reads legacy plaintext safely
+// 8. Partial record with missing nameEnvelope (undefined) + valid emailEnvelope MUST fail closed
+await profileCol.updateOne({ userId: "u-missing-name" }, { $set: { userId: "u-missing-name", schemaVersion: 1, keyVersion: 1, emailEnvelope: emailEnv, updatedAt: new Date().toISOString() } });
+await assert.rejects(
+  () => readProtectedProfile({ store, provider, accountId: "u-missing-name", migrationMode: "compat", legacyUserDoc: { name: "NO", email: "no@example.com" } }),
+  (err: any) => err.code === "invalid_envelope",
+);
+
+// 9. Existing keyRef with both envelopes null MUST fail closed (never classified as legacy)
+await profileCol.updateOne({ userId: "u-keyref-only" }, { $set: { userId: "u-keyref-only", schemaVersion: 1, keyVersion: 1, keyRef: nameEnv.keyRef, nameEnvelope: "null", emailEnvelope: "null", updatedAt: new Date().toISOString() } });
+await assert.rejects(
+  () => readProtectedProfile({ store, provider, accountId: "u-keyref-only", migrationMode: "compat", legacyUserDoc: { name: "NO", email: "no@example.com" } }),
+  (err: any) => err.code === "invalid_envelope",
+);
+
+// 10. Missing profile with compat mode reads legacy plaintext safely
 const legacy = await readProtectedProfile({ store, provider, accountId: "u-legacy", migrationMode: "compat", legacyUserDoc: { name: "Legacy", email: "legacy@example.com" } });
 assert.equal(legacy.source, "legacy_plaintext");
 assert.equal(legacy.name, "Legacy");
