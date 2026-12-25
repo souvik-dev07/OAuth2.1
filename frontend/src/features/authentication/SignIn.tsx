@@ -174,7 +174,8 @@ export const SignIn: React.FC = () => {
           return;
         }
         setRedirecting(true);
-        window.location.assign(callbackURL || '/account');
+        // Preserve in-memory tab-scoped owner context handle via client-side navigation.
+        navigate(callbackURL || '/account');
         return;
       } catch {
         setChooserError('Network error while selecting account.');
@@ -249,14 +250,26 @@ export const SignIn: React.FC = () => {
     }
 
     if (transactionId && !resData?.url) {
+      const authedEntryId = typeof resData?.entryId === 'string' ? resData.entryId : null;
       const listRes = await apiFetch('/api/identity/accounts');
       const listJson = listRes.ok ? await listRes.json() : null;
       const activeList: BrowserAccountEntry[] = Array.isArray(listJson?.accounts)
         ? listJson.accounts.filter((a: BrowserAccountEntry) => a.status === 'active')
         : [];
-      activeList.sort((a, b) => new Date(b.lastUsedAt || 0).getTime() - new Date(a.lastUsedAt || 0).getTime());
-      if (activeList[0]) {
+      const target = authedEntryId
+        ? activeList.find((a) => a.entryId === authedEntryId)
+        : undefined;
+      if (target) {
+        await selectEntryAndContinue(target.entryId, selectionRevision);
+        return;
+      }
+      if (!authedEntryId && activeList.length === 1) {
         await selectEntryAndContinue(activeList[0].entryId, selectionRevision);
+        return;
+      }
+      if (activeList.length > 1 && !target) {
+        setChooserError('Select the account you want to continue with.');
+        setShowCredentialForm(false);
         return;
       }
     }
@@ -467,7 +480,7 @@ export const SignIn: React.FC = () => {
       if (callbackURL) {
         window.location.assign(callbackURL);
       } else {
-        window.location.assign('/admin');
+        window.location.assign('/account');
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Registration failed.';
@@ -529,10 +542,10 @@ export const SignIn: React.FC = () => {
           </div>
 
           <h1 className="mt-6 font-heading text-4xl sm:text-[46px] leading-[1.08] tracking-tight font-semibold text-white">
-            Identity.<br />Under control.
+            One account.<br />Every app.
           </h1>
           <p className="mt-4 font-sans text-sm text-[#EEECE5]/80 leading-relaxed max-w-md">
-            High performance OAuth 2.1 authorization service. Precision tokens, cryptographic integrity, and session protection.
+            Single sign on, multi account switching, and session control for your connected applications.
           </p>
         </div>
 
@@ -579,7 +592,7 @@ export const SignIn: React.FC = () => {
               {stepUpChallenge ? (
                 <div className="space-y-4" data-testid="step-up-challenge-panel">
                   <div>
-                    <h2 className="font-heading text-2xl font-semibold text-foreground tracking-tight">
+                    <h2 className="font-heading text-2xl font-semibold text-foreground">
                       Verify your device
                     </h2>
                     <p className="font-sans text-xs text-muted-foreground mt-1">
@@ -661,7 +674,7 @@ export const SignIn: React.FC = () => {
               ) : (
                 <>
               <div className="mb-6">
-                <h2 className="font-heading text-2xl font-semibold text-foreground tracking-tight">
+                <h2 className="font-heading text-2xl font-semibold text-foreground">
                   {tab === 'sign-in' ? 'Sign in' : 'Create an account'}
                 </h2>
                 <p className="font-sans text-xs text-muted-foreground mt-1">
@@ -908,14 +921,14 @@ export const SignIn: React.FC = () => {
                                     </span>
                                   </div>
                                   <div className="flex items-center gap-2">
-                                    <span className={`size-1.5 rounded-full ${/[a-z]/.test(signUpPassword) && /[A-Z]/.test(signUpPassword) ? 'bg-success' : 'bg-muted-foreground/40'}`} />
-                                    <span className={signUpPassword.length >= 12 ? 'text-foreground font-medium' : 'text-muted-foreground'}>
+                                    <span className={`size-1.5 rounded-full transition-colors duration-150 ${/[a-z]/.test(signUpPassword) && /[A-Z]/.test(signUpPassword) ? 'bg-success' : 'bg-muted-foreground/40'}`} />
+                                    <span className={/[a-z]/.test(signUpPassword) && /[A-Z]/.test(signUpPassword) ? 'text-foreground font-medium' : 'text-muted-foreground'}>
                                       Lowercase and uppercase letters
                                     </span>
                                   </div>
                                   <div className="flex items-center gap-2">
-                                    <span className={`size-1.5 rounded-full ${/[0-9]/.test(signUpPassword) ? 'bg-success' : 'bg-muted-foreground/40'}`} />
-                                    <span className={signUpPassword.length >= 12 ? 'text-foreground font-medium' : 'text-muted-foreground'}>
+                                    <span className={`size-1.5 rounded-full transition-colors duration-150 ${/[0-9]/.test(signUpPassword) ? 'bg-success' : 'bg-muted-foreground/40'}`} />
+                                    <span className={/[0-9]/.test(signUpPassword) ? 'text-foreground font-medium' : 'text-muted-foreground'}>
                                       At least one number
                                     </span>
                                   </div>

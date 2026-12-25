@@ -162,7 +162,7 @@ export const TwoFactor: React.FC = () => {
       const role = (sessRes?.data?.user as { role?: string } | undefined)?.role;
       const isAdminRole = role === 'admin' || role === 'super-admin' || role === 'super_admin' || role === 'app-admin' || role === 'app_admin';
       if (isAdminRole) {
-        window.location.assign('/admin');
+        window.location.assign('/account');
       } else {
         window.location.assign('/account');
       }

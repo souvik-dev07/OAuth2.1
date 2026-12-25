@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Card, CardContent } from '@/components/ui/card';
@@ -246,7 +247,9 @@ export const VerifyEmail: React.FC = () => {
                         'Verification code sent'
                       )}
                     </p>
-                    <p className="mt-0.5">Code expires in {formatSeconds(otpSecondsLeft)}. Remaining attempts: {intentState.remainingAttempts}.</p>
+                    <p className="mt-0.5 tabular-nums">
+                      Expires in <span className="font-mono text-foreground">{formatSeconds(otpSecondsLeft)}</span> · {intentState.remainingAttempts} attempts left
+                    </p>
                   </div>
                 )}
 
@@ -301,8 +304,10 @@ export const VerifyEmail: React.FC = () => {
                   )}
                 </div>
 
-                <Button type="submit" disabled={verifying || isExpired || isExhausted || !intentId} className="w-full h-10">
-                  {verifying ? 'Verifying code...' : 'Verify code'}
+                <Button type="submit" disabled={verifying || isExpired || isExhausted || !intentId} className="w-full h-10 transition-[background-color,opacity,transform] duration-150 active:scale-[0.99]">
+                  {verifying ? (
+                    <span className="inline-flex items-center gap-2"><Loader2 className="size-4 animate-spin" />Verifying</span>
+                  ) : 'Verify code'}
                 </Button>
 
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-1 text-xs">
@@ -310,10 +315,13 @@ export const VerifyEmail: React.FC = () => {
                     type="button"
                     variant="ghost"
                     size="sm"
+                    className="tabular-nums"
                     disabled={resending || resendSecondsLeft > 0 || !intentId}
                     onClick={() => void handleResend()}
                   >
-                    {resendSecondsLeft > 0 ? `Resend available in ${resendSecondsLeft}s` : (resending ? 'Sending...' : 'Resend code')}
+                    {resendSecondsLeft > 0 ? `Resend in ${resendSecondsLeft}s` : (resending ? (
+                      <span className="inline-flex items-center gap-1.5"><Loader2 className="size-3.5 animate-spin" />Sending</span>
+                    ) : 'Resend code')}
                   </Button>
                   <Link to="/register" className="font-sans text-muted-foreground hover:text-foreground underline-offset-4 hover:underline">
                     Use another email address

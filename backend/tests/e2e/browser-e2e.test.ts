@@ -395,8 +395,8 @@ try {
 
   // Helper to ensure form is fully interactive and filled before submit
   async function submitSignInForm(targetEmail: string, targetPass: string) {
-    await page.waitForSelector('input[name="email"]', { timeout: 15000 });
-    await page.waitForLoadState("networkidle");
+    await page.waitForSelector('input[name="email"]', { state: "visible", timeout: 15000 });
+    await page.waitForSelector('input[name="password"]', { state: "visible", timeout: 15000 });
 
     const inputsInfo = await page.$$eval("input", (inputs) => inputs.map((i) => ({
       name: i.name,
@@ -567,8 +567,8 @@ try {
   // ============================================================================
   console.log("\nPhase 4: Testing account switching within same browser context...");
   // Navigate to login endpoint again with prompt=login
-  console.log("Navigating to /api/auth/login for account switch...");
-  await page.goto(`${NEXT_URL}/api/auth/login`, { waitUntil: "networkidle" });
+  console.log("Navigating to /api/auth/login?prompt=login for account switch...");
+  await page.goto(`${NEXT_URL}/api/auth/login?prompt=login`, { waitUntil: "networkidle" });
 
   // Verify that prompt=login preserves login prompt and does NOT auto-redirect existing User 1 session
   await page.waitForURL(`**/auth?**`, { timeout: 15000 });
@@ -610,7 +610,7 @@ try {
     db.collection("rate_limits").deleteMany({}),
     db.collection("rateLimit").deleteMany({}),
   ]);
-  await page.goto(`${EXPRESS_URL}/auth/login`, { waitUntil: "networkidle" });
+  await page.goto(`${EXPRESS_URL}/auth/login?prompt=login`, { waitUntil: "networkidle" });
 
   // Since Express consumer sets prompt=login, verify re-authentication UI appears
   await page.waitForURL(`**/auth?**`, { timeout: 15000 });

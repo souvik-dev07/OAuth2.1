@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -181,8 +182,8 @@ export const Register: React.FC = () => {
                     }}
                     className="h-10"
                   />
-                  <p id={emailHintId} className="font-sans text-[11px] text-muted-foreground">
-                    We send a 6 digit verification code that expires in 5 minutes. No account exists yet.
+                  <p id={emailHintId} className="font-sans text-xs text-muted-foreground">
+                    We send a 6 digit code that expires in 5 minutes
                   </p>
                   {emailTouched && emailError && (
                     <p id={emailErrId} role="alert" className="font-sans text-xs text-destructive">
@@ -204,8 +205,10 @@ export const Register: React.FC = () => {
                   <span>I accept the platform terms of service and privacy notice.</span>
                 </label>
 
-                <Button type="submit" disabled={submitting} className="w-full h-10">
-                  {submitting ? 'Sending verification code...' : 'Send verification code'}
+                <Button type="submit" disabled={submitting} className="w-full h-10 transition-[background-color,opacity,transform] duration-150 active:scale-[0.99]">
+                  {submitting ? (
+                    <span className="inline-flex items-center gap-2"><Loader2 className="size-4 animate-spin" />Sending code</span>
+                  ) : 'Send verification code'}
                 </Button>
 
                 <div className="text-center pt-1">

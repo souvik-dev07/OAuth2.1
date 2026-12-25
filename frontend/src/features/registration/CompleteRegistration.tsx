@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
@@ -66,7 +66,7 @@ export const CompleteRegistration: React.FC = () => {
     return () => { active = false; };
   }, []);
 
-  const rotateKey = () => setIdempotencyKey(typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
+  const rotateKey = () => setIdempotencyKey(crypto.randomUUID());
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -187,7 +187,10 @@ export const CompleteRegistration: React.FC = () => {
                 </Button>
                 {!completed.requiresSignIn && (
                   <div className="text-center pt-1">
-                    <Link to="/auth" className="font-sans text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline">
+                    <Link
+                      to={safeReturnUrl ? `/auth?${safeReturnUrl.split('?')[1] || ''}` : '/auth'}
+                      className="font-sans text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline"
+                    >
                       Continue to sign in
                     </Link>
                   </div>
@@ -235,8 +238,8 @@ export const CompleteRegistration: React.FC = () => {
                     }}
                     className="h-10"
                   />
-                  <p id={userHintId} className="font-sans text-[11px] text-muted-foreground">
-                    3 to 32 characters using letters, numbers, dots, underscores, or hyphens.
+                  <p id={userHintId} className="font-sans text-xs text-muted-foreground">
+                    3 to 32 letters, numbers, dots, underscores, or hyphens
                   </p>
                   {userError && <p id={userErrId} role="alert" className="font-sans text-xs text-destructive">{userError}</p>}
                 </div>
@@ -277,14 +280,16 @@ export const CompleteRegistration: React.FC = () => {
                       {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                     </button>
                   </div>
-                  <p id={passHintId} className="font-sans text-[11px] text-muted-foreground">
-                    12 to 128 characters including uppercase, lowercase, number, and symbol.
+                  <p id={passHintId} className="font-sans text-xs text-muted-foreground">
+                    12 to 128 characters with upper, lower, number, and symbol
                   </p>
                   {passError && <p id={passErrId} role="alert" className="font-sans text-xs text-destructive">{passError}</p>}
                 </div>
 
-                <Button type="submit" disabled={submitting} className="w-full h-10">
-                  {submitting ? 'Creating account...' : 'Complete registration'}
+                <Button type="submit" disabled={submitting} className="w-full h-10 transition-[background-color,opacity,transform] duration-150 active:scale-[0.99]">
+                  {submitting ? (
+                    <span className="inline-flex items-center gap-2"><Loader2 className="size-4 animate-spin" />Creating account</span>
+                  ) : 'Complete registration'}
                 </Button>
 
                 <div className="text-center pt-1">
