@@ -15,15 +15,71 @@ import { OpenBaoAccountKeyProvider } from "./openbao-account-key-provider";
 
 export type AccountKeyProviderKind = "openbao" | "aws_kms" | "in_memory" | "disabled";
 
+export type AccountKeyProviderDiagnosticState =
+  | "active"
+  | "disabled"
+  | "incomplete"
+  | "disallowed_in_production";
+
+export interface AccountKeyProviderDiagnostic {
+  configured: string;
+  resolvedKind: AccountKeyProviderKind | "incomplete";
+  state: AccountKeyProviderDiagnosticState;
+  detail: string;
+}
+
 let cachedInMemoryProvider: InMemoryAccountKeyProvider | null = null;
 
-export function resolveAccountKeyProviderKind(): AccountKeyProviderKind {
+export function diagnoseAccountKeyProvider(): AccountKeyProviderDiagnostic {
   const configured = config.identity.accountKeyProvider;
-  if (configured !== "auto") return configured;
-  if (config.identity.openbao.addr && config.identity.openbao.token) {
-    return "openbao";
+  const hasAddr = Boolean(config.identity.openbao.addr?.trim());
+  const hasToken = Boolean(config.identity.openbao.token?.trim());
+
+  if (configured === "in_memory" && config.env === "production") {
+    return {
+      configured,
+      resolvedKind: "in_memory",
+      state: "disallowed_in_production",
+      detail: "InMemoryAccountKeyProvider is disallowed in production",
+    };
   }
-  return "disabled";
+  if (configured === "disabled") {
+    return { configured, resolvedKind: "disabled", state: "disabled", detail: "Explicitly disabled" };
+  }
+  if (configured === "openbao" || (configured === "auto" && (hasAddr || hasToken))) {
+    if (!hasAddr || !hasToken) {
+      return {
+        configured,
+        resolvedKind: "incomplete",
+        state: "incomplete",
+        detail: "OpenBao configuration incomplete: both OPENBAO_ADDR and OPENBAO_TOKEN are required",
+      };
+    }
+    return { configured, resolvedKind: "openbao", state: "active", detail: "OpenBao Transit + KV configured" };
+  }
+  if (configured === "aws_kms") {
+    return { configured, resolvedKind: "aws_kms", state: "active", detail: "AWS KMS per-account provider configured" };
+  }
+  if (configured === "in_memory") {
+    return { configured, resolvedKind: "in_memory", state: "active", detail: "Disposable in-memory provider active" };
+  }
+  return {
+    configured,
+    resolvedKind: "disabled",
+    state: "disabled",
+    detail: "No external account key provider configured (auto resolved to disabled)",
+  };
+}
+
+export function resolveAccountKeyProviderKind(): AccountKeyProviderKind {
+  const diag = diagnoseAccountKeyProvider();
+  if (diag.state === "incomplete") {
+    throw new AccountKeyAccessError("provider_outage", diag.detail);
+  }
+  if (diag.state === "disallowed_in_production") {
+    throw new AccountKeyAccessError("provider_outage", diag.detail);
+  }
+  return diag.resolvedKind as AccountKeyProviderKind;
 }
 
 export function createConfiguredAccountKeyProvider(opts?: {

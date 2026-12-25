@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { authClient } from '@/lib/auth-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
 import { Card, CardContent } from '@/components/ui/card';
@@ -53,6 +54,10 @@ export const SignIn: React.FC = () => {
   const [stepUpTotpCode, setStepUpTotpCode] = useState('');
   const [stepUpBusy, setStepUpBusy] = useState(false);
   const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [registrationMode, setRegistrationMode] = useState<'disabled' | 'verified'>('disabled');
+  const [registrationConfigLoaded, setRegistrationConfigLoaded] = useState(false);
+  const [registrationConfigError, setRegistrationConfigError] = useState(false);
+  const navigate = useNavigate();
   const initialError = searchParams.get('error_description') || searchParams.get('error');
   const [error, setError] = useState<string | null>(
     initialError && initialError !== 'login_required' && initialError !== 'consent_required'
@@ -111,12 +116,22 @@ export const SignIn: React.FC = () => {
   useEffect(() => {
     let active = true;
     apiFetch('/api/identity/registration/config')
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => {
+        if (!r.ok) throw new Error('config_unavailable');
+        return r.json();
+      })
       .then((d) => {
         if (!active) return;
         setGoogleEnabled(Boolean(d?.socialProviders?.google));
+        setRegistrationMode(d?.registrationMode === 'verified' ? 'verified' : 'disabled');
+        setRegistrationConfigError(false);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setRegistrationConfigError(true);
+      })
+      .finally(() => {
+        if (active) setRegistrationConfigLoaded(true);
+      });
     return () => {
       active = false;
     };
@@ -355,6 +370,57 @@ export const SignIn: React.FC = () => {
     }
   };
 
+  const handleVerifiedSignUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!signupEnabled || loading) return;
+    const rawEmail = signUpForm.getValues('email').trim();
+    if (!rawEmail || !z.string().email().safeParse(rawEmail).success) {
+      signUpForm.setError('email', { message: 'Invalid email address' });
+      return;
+    }
+    signUpForm.clearErrors('email');
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiFetch('/api/identity/registration/start', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': crypto.randomUUID(),
+          ...csrfHeaders(),
+        },
+        body: JSON.stringify({
+          email: rawEmail,
+          acceptedTermsVersion: 'v1',
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 202 && body?.intentId) {
+        navigate(`/register/verify?intentId=${encodeURIComponent(body.intentId)}`, {
+          state: { email: rawEmail, callbackURL },
+        });
+        return;
+      }
+      if (res.status === 429) {
+        const waitSec = typeof body?.retryAfterSeconds === 'number' ? body.retryAfterSeconds : 60;
+        const waitText = waitSec >= 60 ? `${Math.ceil(waitSec / 60)} minute(s)` : `${waitSec} seconds`;
+        setError(`Too many verification code requests right now. Wait ${waitText} and try again.`);
+        setLoading(false);
+        return;
+      }
+      if (res.status === 503) {
+        setError('Verification email delivery is temporarily unavailable. Please try again shortly.');
+        setLoading(false);
+        return;
+      }
+      setError(body?.message || 'Unable to start email verification. Check your email and try again.');
+      setLoading(false);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to start email verification.');
+      setLoading(false);
+    }
+  };
+
   const handleSignUp = async (values: z.infer<typeof signUpSchema>) => {
     if (!signupEnabled) {
       setError('Registration is disabled.');
@@ -523,14 +589,26 @@ export const SignIn: React.FC = () => {
                     <label className="block text-xs font-medium text-foreground">
                       Or enter 6-digit authenticator code
                     </label>
-                    <Input
-                      value={stepUpTotpCode}
-                      onChange={(e) => setStepUpTotpCode(e.target.value)}
-                      placeholder="123456"
-                      inputMode="numeric"
-                      maxLength={8}
-                      disabled={stepUpBusy}
-                    />
+                    <div className="flex justify-center pt-1">
+                      <InputOTP
+                        name="totpCode"
+                        maxLength={6}
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        value={stepUpTotpCode}
+                        onChange={(value) => setStepUpTotpCode(value)}
+                        disabled={stepUpBusy}
+                      >
+                        <InputOTPGroup>
+                          <InputOTPSlot index={0} />
+                          <InputOTPSlot index={1} />
+                          <InputOTPSlot index={2} />
+                          <InputOTPSlot index={3} />
+                          <InputOTPSlot index={4} />
+                          <InputOTPSlot index={5} />
+                        </InputOTPGroup>
+                      </InputOTP>
+                    </div>
                     <div className="flex items-center gap-2">
                       <Button type="submit" variant="secondary" className="flex-1" disabled={stepUpBusy || !stepUpTotpCode.trim()}>
                         Verify Code
@@ -698,7 +776,10 @@ export const SignIn: React.FC = () => {
                 {signupEnabled && (
                   <TabsContent value="sign-up">
                     <Form {...signUpForm}>
-                      <form onSubmit={signUpForm.handleSubmit(handleSignUp)} className="space-y-4">
+                      <form
+                        onSubmit={registrationMode === 'verified' ? handleVerifiedSignUp : signUpForm.handleSubmit(handleSignUp)}
+                        className="space-y-4"
+                      >
                         {error && (
                           <div role="alert" className="rounded-lg border border-destructive/20 bg-destructive/10 p-3.5 font-sans text-xs text-destructive flex items-center gap-2.5">
                             <svg className="size-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -708,102 +789,133 @@ export const SignIn: React.FC = () => {
                           </div>
                         )}
 
-                        <FormField
-                          control={signUpForm.control}
-                          name="name"
-                          render={({ field }) => (
-                            <FormItem className="space-y-1.5">
-                              <FormLabel className="font-sans text-xs font-medium text-foreground">Full Name</FormLabel>
-                              <FormControl>
-                                <Input
-                                  placeholder="Alex Walker"
-                                  {...field}
-                                  disabled={loading}
-                                />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
+                        {!registrationConfigLoaded ? (
+                          <div className="py-6 flex items-center justify-center gap-2 text-xs text-muted-foreground" role="status">
+                            <div className="size-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                            <span>Loading registration options...</span>
+                          </div>
+                        ) : registrationConfigError ? (
+                          <div role="alert" className="rounded-lg border border-destructive/20 bg-destructive/10 p-4 space-y-2 text-xs text-destructive">
+                            <p className="font-medium">Registration service is temporarily unavailable.</p>
+                            <p className="text-muted-foreground">Unable to load registration policy from the server. Check that the backend is running and try again.</p>
+                            <Button type="button" variant="outline" size="sm" onClick={() => window.location.reload()}>
+                              Retry
+                            </Button>
+                          </div>
+                        ) : (
+                          <>
+                            {registrationMode !== 'verified' && (
+                              <FormField
+                                control={signUpForm.control}
+                                name="name"
+                                render={({ field }) => (
+                                  <FormItem className="space-y-1.5">
+                                    <FormLabel className="font-sans text-xs font-medium text-foreground">Full Name</FormLabel>
+                                    <FormControl>
+                                      <Input
+                                        placeholder="Alex Walker"
+                                        {...field}
+                                        disabled={loading}
+                                      />
+                                    </FormControl>
+                                    <FormMessage />
+                                  </FormItem>
+                                )}
+                              />
+                            )}
 
-                        <FormField
-                          control={signUpForm.control}
-                          name="email"
-                          render={({ field }) => (
-                            <FormItem className="space-y-1.5">
-                              <FormLabel className="font-sans text-xs font-medium text-foreground">Email Address</FormLabel>
-                              <FormControl>
-                                <Input
-                                  type="email"
-                                  placeholder="alex@example.com"
-                                  {...field}
-                                  disabled={loading}
-                                />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
+                            <FormField
+                              control={signUpForm.control}
+                              name="email"
+                              render={({ field }) => (
+                                <FormItem className="space-y-1.5">
+                                  <FormLabel className="font-sans text-xs font-medium text-foreground">Email Address</FormLabel>
+                                  <FormControl>
+                                    <Input
+                                      type="email"
+                                      placeholder="alex@example.com"
+                                      {...field}
+                                      disabled={loading}
+                                    />
+                                  </FormControl>
+                                  <FormMessage />
+                                </FormItem>
+                              )}
+                            />
 
-                        <FormField
-                          control={signUpForm.control}
-                          name="password"
-                          render={({ field }) => (
-                            <FormItem className="space-y-1.5">
-                              <FormLabel className="font-sans text-xs font-medium text-foreground">Password (min. 12 characters)</FormLabel>
-                              <FormControl>
-                                <div className="relative">
-                                  <Input
-                                    type={showSignUpPassword ? 'text' : 'password'}
-                                    placeholder="••••••••••••"
-                                    {...field}
-                                    disabled={loading}
-                                    className="pr-10"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => setShowSignUpPassword(!showSignUpPassword)}
-                                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus:outline-none cursor-pointer"
-                                    aria-label={showSignUpPassword ? 'Hide password' : 'Show password'}
-                                    tabIndex={-1}
-                                  >
-                                    {showSignUpPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                                  </button>
+                            {registrationMode !== 'verified' && (
+                              <>
+                                <FormField
+                                  control={signUpForm.control}
+                                  name="password"
+                                  render={({ field }) => (
+                                    <FormItem className="space-y-1.5">
+                                      <FormLabel className="font-sans text-xs font-medium text-foreground">Password (min. 12 characters)</FormLabel>
+                                      <FormControl>
+                                        <div className="relative">
+                                          <Input
+                                            type={showSignUpPassword ? 'text' : 'password'}
+                                            placeholder="••••••••••••"
+                                            {...field}
+                                            disabled={loading}
+                                            className="pr-10"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => setShowSignUpPassword(!showSignUpPassword)}
+                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus:outline-none cursor-pointer"
+                                            aria-label={showSignUpPassword ? 'Hide password' : 'Show password'}
+                                            tabIndex={-1}
+                                          >
+                                            {showSignUpPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                                          </button>
+                                        </div>
+                                      </FormControl>
+                                      <FormMessage />
+                                    </FormItem>
+                                  )}
+                                />
+
+                                {/* Password Requirements Checklist */}
+                                <div className="rounded-lg border border-border bg-secondary/30 p-3.5 space-y-2 font-sans text-xs">
+                                  <span className="text-muted-foreground text-xs font-medium block">
+                                    Password requirements:
+                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <span className={`size-1.5 rounded-full ${signUpPassword.length >= 12 ? 'bg-success' : 'bg-muted-foreground/40'}`} />
+                                    <span className={signUpPassword.length >= 12 ? 'text-foreground font-medium' : 'text-muted-foreground'}>
+                                      At least 12 characters
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <span className={`size-1.5 rounded-full ${/[a-z]/.test(signUpPassword) && /[A-Z]/.test(signUpPassword) ? 'bg-success' : 'bg-muted-foreground/40'}`} />
+                                    <span className={signUpPassword.length >= 12 ? 'text-foreground font-medium' : 'text-muted-foreground'}>
+                                      Lowercase and uppercase letters
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <span className={`size-1.5 rounded-full ${/[0-9]/.test(signUpPassword) ? 'bg-success' : 'bg-muted-foreground/40'}`} />
+                                    <span className={signUpPassword.length >= 12 ? 'text-foreground font-medium' : 'text-muted-foreground'}>
+                                      At least one number
+                                    </span>
+                                  </div>
                                 </div>
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
+                              </>
+                            )}
 
-                        {/* Password Requirements Checklist */}
-                        <div className="rounded-lg border border-border bg-secondary/30 p-3.5 space-y-2 font-sans text-xs">
-                          <span className="text-muted-foreground text-xs font-medium block">
-                            Password requirements:
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <span className={`size-1.5 rounded-full ${signUpPassword.length >= 12 ? 'bg-success' : 'bg-muted-foreground/40'}`} />
-                            <span className={signUpPassword.length >= 12 ? 'text-foreground font-medium' : 'text-muted-foreground'}>
-                              At least 12 characters
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className={`size-1.5 rounded-full ${/[a-z]/.test(signUpPassword) && /[A-Z]/.test(signUpPassword) ? 'bg-success' : 'bg-muted-foreground/40'}`} />
-                            <span className={signUpPassword.length >= 12 ? 'text-foreground font-medium' : 'text-muted-foreground'}>
-                              Lowercase and uppercase letters
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className={`size-1.5 rounded-full ${/[0-9]/.test(signUpPassword) ? 'bg-success' : 'bg-muted-foreground/40'}`} />
-                            <span className={signUpPassword.length >= 12 ? 'text-foreground font-medium' : 'text-muted-foreground'}>
-                              At least one number
-                            </span>
-                          </div>
-                        </div>
+                            {registrationMode === 'verified' && (
+                              <p className="rounded-lg border border-border bg-secondary/40 px-3.5 py-2.5 font-sans text-xs text-muted-foreground">
+                                We&apos;ll send a 6-digit verification code to your email. You&apos;ll choose your username and password after verifying.
+                              </p>
+                            )}
 
-                        <Button type="submit" className="w-full h-11 font-medium rounded-pill mt-2" disabled={loading}>
-                          {loading ? 'Creating account...' : 'Create account'}
-                        </Button>
+                            <Button type="submit" className="w-full h-11 font-medium rounded-pill mt-2" disabled={loading}>
+                              {loading
+                                ? (registrationMode === 'verified' ? 'Sending code...' : 'Creating account...')
+                                : (registrationMode === 'verified' ? 'Send verification code' : 'Create account')}
+                            </Button>
+                          </>
+                        )}
                       </form>
                     </Form>
 

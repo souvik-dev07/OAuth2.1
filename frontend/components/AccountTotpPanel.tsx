@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { csrfHeaders } from "@/lib/csrf";
 import { getOwnerContextHandle } from "@/lib/identityContext";
 
@@ -109,14 +110,24 @@ export function AccountTotpPanel({ totpEnabled, onCompleted }: { totpEnabled: bo
             </div>
           ) : null}
           <p className="text-xs text-muted-foreground">Manual setup key: <code data-testid="totp-manual-secret">{secret}</code></p>
-          <input
-            type="text"
-            placeholder="6-digit TOTP code"
+          <InputOTP
+            name="code"
+            maxLength={6}
+            inputMode="numeric"
+            autoComplete="one-time-code"
             value={code}
-            onChange={(e) => setCode(e.target.value)}
-            className="w-full rounded border px-3 py-1.5 text-sm bg-background"
+            onChange={(value) => setCode(value)}
             data-testid="totp-code-input"
-          />
+          >
+            <InputOTPGroup>
+              <InputOTPSlot index={0} />
+              <InputOTPSlot index={1} />
+              <InputOTPSlot index={2} />
+              <InputOTPSlot index={3} />
+              <InputOTPSlot index={4} />
+              <InputOTPSlot index={5} />
+            </InputOTPGroup>
+          </InputOTP>
           <div className="flex gap-2">
             <button type="button" onClick={verifyEnrollment} className="rounded bg-primary px-3 py-1.5 text-xs text-primary-foreground" data-testid="totp-verify-btn">
               Verify &amp; Enable
@@ -148,14 +159,24 @@ export function AccountTotpPanel({ totpEnabled, onCompleted }: { totpEnabled: bo
             className="w-full rounded border px-3 py-1.5 text-sm bg-background"
             data-testid="totp-disable-password"
           />
-          <input
-            type="text"
-            placeholder="6-digit TOTP code"
+          <InputOTP
+            name="code"
+            maxLength={6}
+            inputMode="numeric"
+            autoComplete="one-time-code"
             value={code}
-            onChange={(e) => setCode(e.target.value)}
-            className="w-full rounded border px-3 py-1.5 text-sm bg-background"
+            onChange={(value) => setCode(value)}
             data-testid="totp-disable-code"
-          />
+          >
+            <InputOTPGroup>
+              <InputOTPSlot index={0} />
+              <InputOTPSlot index={1} />
+              <InputOTPSlot index={2} />
+              <InputOTPSlot index={3} />
+              <InputOTPSlot index={4} />
+              <InputOTPSlot index={5} />
+            </InputOTPGroup>
+          </InputOTP>
           <div className="flex gap-2">
             <button type="button" onClick={disableTotp} className="rounded bg-destructive px-3 py-1.5 text-xs text-destructive-foreground" data-testid="totp-confirm-disable-btn">
               Confirm Disable

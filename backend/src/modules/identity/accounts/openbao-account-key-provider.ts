@@ -89,11 +89,19 @@ export class OpenBaoAccountKeyProvider implements AccountKeyProvider {
       throw new AccountKeyAccessError("provider_outage", "OpenBao key provider unavailable");
     }
 
+    if (res.status === 503) {
+      const errBody = await res.json().catch(() => ({}));
+      const errs = Array.isArray(errBody?.errors) ? errBody.errors.join(" ") : "";
+      if (/sealed/i.test(errs)) {
+        throw new AccountKeyAccessError("provider_outage", "OpenBao key provider is sealed (HTTP 503)");
+      }
+      throw new AccountKeyAccessError("provider_outage", "OpenBao key provider unavailable (HTTP 503)");
+    }
     if (res.status >= 500 || res.status === 429) {
       throw new AccountKeyAccessError("provider_outage", `OpenBao HTTP ${res.status}`);
     }
     if (res.status === 401 || res.status === 403) {
-      throw new AccountKeyAccessError("provider_outage", `OpenBao auth error HTTP ${res.status}`);
+      throw new AccountKeyAccessError("provider_outage", `OpenBao unauthorized (HTTP ${res.status})`);
     }
 
     const json = await res.json().catch(() => ({}));

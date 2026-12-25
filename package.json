@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "bash ./start-all.sh",
+    "setup:local": "npm --prefix backend run setup:local",
+    "doctor": "npm --prefix backend run doctor",
     "dev:backend": "npm --prefix backend run dev",
     "dev:frontend": "npm --prefix frontend run dev",
     "admin:create": "npm --prefix backend run admin:create --",

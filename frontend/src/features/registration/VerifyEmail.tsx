@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Card, CardContent } from '@/components/ui/card';
 import { BrandMark } from '@/components/BrandMark';
 import { usePageTitle } from '@/hooks/usePageTitle';
@@ -23,10 +23,26 @@ function formatSeconds(sec: number): string {
   return `${m}:${rem.toString().padStart(2, '0')}`;
 }
 
+function formatWait(sec: number): string {
+  const s = Math.max(1, Math.ceil(sec));
+  if (s >= 60) {
+    const mins = Math.ceil(s / 60);
+    return `${mins} ${mins === 1 ? 'minute' : 'minutes'}`;
+  }
+  return `${s} seconds`;
+}
+
 export const VerifyEmail: React.FC = () => {
   usePageTitle('Verify email code');
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const intentId = searchParams.get('intentId') || '';
+  const pendingEmail = typeof (location.state as { email?: unknown } | null)?.email === 'string'
+    ? (location.state as { email: string }).email.trim()
+    : '';
+  const callbackURL = typeof (location.state as { callbackURL?: unknown } | null)?.callbackURL === 'string'
+    ? (location.state as { callbackURL: string }).callbackURL
+    : undefined;
   const codeInputRef = useRef<HTMLInputElement>(null);
   const codeErrId = useId();
 
@@ -59,6 +75,7 @@ export const VerifyEmail: React.FC = () => {
         return;
       }
       const data = (await stRes.json()) as IntentStatusState;
+      setStatusError(null);
       setIntentState(data);
       setMode('ready');
     } catch {
@@ -91,6 +108,7 @@ export const VerifyEmail: React.FC = () => {
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (verifying || isExpired || isExhausted || !intentId) return;
     setStatusError(null);
     const err = validateCodeSyntax(code);
     setCodeError(err);
@@ -125,7 +143,7 @@ export const VerifyEmail: React.FC = () => {
       }
       if (res.status === 429) {
         const waitSec = typeof body?.retryAfterSeconds === 'number' ? body.retryAfterSeconds : 60;
-        setStatusError(`Too many verification guesses. Wait ${waitSec} seconds before trying again.`);
+        setStatusError(`Too many verification guesses. Wait ${formatWait(waitSec)} before trying again.`);
         return;
       }
       if (body?.code === 'ERR_OTP_EXPIRED') {
@@ -211,14 +229,24 @@ export const VerifyEmail: React.FC = () => {
                   <p className="font-semibold">Mailbox ownership confirmed</p>
                   <p>Your one use verification proof is ready. Choose a username and password to finish creating your account.</p>
                 </div>
-                <Button asChild className="w-full h-10"><Link to="/register/profile">Continue to profile</Link></Button>
+                <Button asChild className="w-full h-10">
+                  <Link to="/register/profile" state={callbackURL ? { callbackURL } : undefined}>
+                    Continue to profile
+                  </Link>
+                </Button>
                 <Button asChild variant="outline" className="w-full h-10"><Link to="/auth">Return to sign in</Link></Button>
               </div>
             ) : (
               <form onSubmit={handleVerify} noValidate className="space-y-4">
                 {intentState && !isExpired && !isExhausted && (
                   <div role="status" className="rounded-lg border border-border bg-secondary/40 px-4 py-2.5 text-xs text-muted-foreground">
-                    <p className="font-medium text-foreground">Verification code sent</p>
+                    <p className="font-medium text-foreground">
+                      {pendingEmail ? (
+                        <>Verification code sent to <span className="font-mono">{pendingEmail}</span></>
+                      ) : (
+                        'Verification code sent'
+                      )}
+                    </p>
                     <p className="mt-0.5">Code expires in {formatSeconds(otpSecondsLeft)}. Remaining attempts: {intentState.remainingAttempts}.</p>
                   </div>
                 )}
@@ -235,31 +263,40 @@ export const VerifyEmail: React.FC = () => {
                   <label htmlFor="verify-otp-code" className="font-sans text-xs font-medium text-foreground block">
                     6 digit verification code
                   </label>
-                  <Input
-                    ref={codeInputRef}
-                    id="verify-otp-code"
-                    name="code"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    enterKeyHint="done"
-                    maxLength={6}
-                    value={code}
-                    aria-invalid={codeError ? 'true' : 'false'}
-                    aria-describedby={codeError ? codeErrId : undefined}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setCode(next);
-                      if (codeError && !validateCodeSyntax(next)) setCodeError(null);
-                    }}
-                    onBlur={() => {
-                      if (code.trim()) setCodeError(validateCodeSyntax(code));
-                    }}
-                    className="h-11 font-mono tracking-widest text-center text-base"
-                  />
+                  <div className="flex justify-center pt-1">
+                    <InputOTP
+                      ref={codeInputRef}
+                      id="verify-otp-code"
+                      name="code"
+                      maxLength={6}
+                      autoFocus
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      enterKeyHint="done"
+                      value={code}
+                      aria-invalid={codeError ? 'true' : 'false'}
+                      aria-describedby={codeError ? codeErrId : undefined}
+                      onChange={(next) => {
+                        setCode(next);
+                        if (codeError && !validateCodeSyntax(next)) setCodeError(null);
+                      }}
+                      onBlur={() => {
+                        if (code.trim()) setCodeError(validateCodeSyntax(code));
+                      }}
+                    >
+                      <InputOTPGroup>
+                        <InputOTPSlot index={0} />
+                        <InputOTPSlot index={1} />
+                        <InputOTPSlot index={2} />
+                        <InputOTPSlot index={3} />
+                        <InputOTPSlot index={4} />
+                        <InputOTPSlot index={5} />
+                      </InputOTPGroup>
+                    </InputOTP>
+                  </div>
                   {codeError && (
                     <p id={codeErrId} role="alert" className="font-sans text-xs text-destructive">{codeError}</p>
                   )}

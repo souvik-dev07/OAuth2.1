@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { authClient, useSession } from '@/lib/auth-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -327,16 +328,27 @@ export const AdminSecurity: React.FC = () => {
                     <label className="font-sans text-xs font-medium text-foreground">
                       Verification code
                     </label>
-                    <Input 
-                      type="text" 
-                      placeholder="000000" 
-                      maxLength={6} 
-                      value={confirmCode} 
-                      onChange={(e) => setConfirmCode(e.target.value.trim())} 
-                      disabled={loading} 
-                      required 
-                      className="text-center font-mono text-base tracking-widest h-10"
-                    />
+                    <div className="pt-1">
+                      <InputOTP
+                        name="code"
+                        maxLength={6}
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        value={confirmCode}
+                        onChange={(value) => setConfirmCode(value.trim())}
+                        disabled={loading}
+                        required
+                      >
+                        <InputOTPGroup>
+                          <InputOTPSlot index={0} />
+                          <InputOTPSlot index={1} />
+                          <InputOTPSlot index={2} />
+                          <InputOTPSlot index={3} />
+                          <InputOTPSlot index={4} />
+                          <InputOTPSlot index={5} />
+                        </InputOTPGroup>
+                      </InputOTP>
+                    </div>
                   </div>
                   <div className="flex gap-2.5">
                     <Button type="button" variant="outline" onClick={() => setStep('idle')} disabled={loading} className="h-9 text-xs">

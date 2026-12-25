@@ -5,10 +5,11 @@
 # ==============================================================================
 # Starts all services concurrently:
 #   1. Hono Backend API             -> http://localhost:3000
-#   2. Auth Gateway & Admin UI      -> http://localhost:5174
-#   3. Next.js Consumer App         -> http://localhost:3001
-#   4. Consumer Express Backend     -> http://localhost:4000
-#   5. Consumer React Frontend      -> http://localhost:5175
+#   2. Auth Mail Outbox Worker      -> dispatches queued OTP & reset emails
+#   3. Auth Gateway & Admin UI      -> http://localhost:5174
+#   4. Next.js Consumer App         -> http://localhost:3001
+#   5. Consumer Express Backend     -> http://localhost:4000
+#   6. Consumer React Frontend      -> http://localhost:5175
 # ==============================================================================
 
 # Determine root repository directory
@@ -121,10 +122,11 @@ check_port 5175 "React Frontend"
 echo ""
 echo -e "${BOLD}📋 Active Service Endpoints:${NC}"
 echo -e "  🔐 ${CYAN}1. Backend (IdP Core):${NC}             http://localhost:3000"
-echo -e "  🎨 ${GREEN}2. SWYRA Auth UI (Gateway / Admin):${NC} http://localhost:5174"
-echo -e "  ⚡ ${YELLOW}3. Next.js Consumer App:${NC}            http://localhost:3001"
-echo -e "  ⚙️  ${MAGENTA}4. Consumer Express Backend:${NC}         http://localhost:4000"
-echo -e "  💻 ${BLUE}5. Consumer React Frontend:${NC}          http://localhost:5175"
+echo -e "  📧 ${CYAN}2. Mail Outbox Worker:${NC}             background SMTP/mail dispatcher"
+echo -e "  🎨 ${GREEN}3. SWYRA Auth UI (Gateway / Admin):${NC} http://localhost:5174"
+echo -e "  ⚡ ${YELLOW}4. Next.js Consumer App:${NC}            http://localhost:3001"
+echo -e "  ⚙️  ${MAGENTA}5. Consumer Express Backend:${NC}         http://localhost:4000"
+echo -e "  💻 ${BLUE}6. Consumer React Frontend:${NC}          http://localhost:5175"
 echo ""
 echo -e "${YELLOW}💡 Press [Ctrl + C] at any time to stop all servers simultaneously.${NC}"
 echo -e "${CYAN}======================================================================${NC}"
@@ -150,7 +152,10 @@ start_service() {
 # 1. Start Backend (:3000)
 start_service "BACKEND:3000" "$CYAN" "$BACKEND_DIR" "npm run dev"
 
-# 2. Start Auth Frontend (:5174)
+# 2. Start Mail Outbox Worker (dispatches OTP & password-reset emails)
+start_service "MAIL:WORK" "$CYAN" "$BACKEND_DIR" "npm run dev:mail-worker"
+
+# 3. Start Auth Frontend (:5174)
 start_service "AUTH:5174" "$GREEN" "$FRONTEND_DIR" "npm run dev"
 
 # 3. Start Next.js Consumer App (:3001)

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { authClient } from '@/lib/auth-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { toast } from 'sonner';
@@ -187,23 +188,52 @@ export const AdminTwoFactor: React.FC = () => {
                 <label className="font-sans text-xs font-medium text-foreground">
                   {mode === 'totp' ? 'Verification Code' : 'Recovery Code'}
                 </label>
-                <Input
-                  ref={inputRef}
-                  type="text"
-                  inputMode={mode === 'totp' ? 'numeric' : 'text'}
-                  autoComplete="one-time-code"
-                  autoFocus
-                  placeholder={mode === 'totp' ? '000000' : 'xxxxxxxx-xxxx'}
-                  maxLength={mode === 'totp' ? 6 : 24}
-                  required
-                  value={code}
-                  onChange={(e) => {
-                    setError(null);
-                    setCode(e.target.value.trim());
-                  }}
-                  disabled={loading}
-                  className={mode === 'totp' ? 'text-center font-mono text-xl tracking-[0.35em] h-12' : 'font-mono text-sm h-11 text-center'}
-                />
+                {mode === 'totp' ? (
+                  <div className="flex justify-center pt-1">
+                    <InputOTP
+                      ref={inputRef}
+                      name="code"
+                      maxLength={6}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      autoFocus
+                      required
+                      value={code}
+                      onChange={(value) => {
+                        setError(null);
+                        setCode(value.trim());
+                      }}
+                      disabled={loading}
+                    >
+                      <InputOTPGroup>
+                        <InputOTPSlot index={0} />
+                        <InputOTPSlot index={1} />
+                        <InputOTPSlot index={2} />
+                        <InputOTPSlot index={3} />
+                        <InputOTPSlot index={4} />
+                        <InputOTPSlot index={5} />
+                      </InputOTPGroup>
+                    </InputOTP>
+                  </div>
+                ) : (
+                  <Input
+                    ref={inputRef}
+                    type="text"
+                    inputMode="text"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    placeholder="xxxxxxxx-xxxx"
+                    maxLength={24}
+                    required
+                    value={code}
+                    onChange={(e) => {
+                      setError(null);
+                      setCode(e.target.value.trim());
+                    }}
+                    disabled={loading}
+                    className="font-mono text-sm h-11 text-center"
+                  />
+                )}
               </div>
 
               <Button type="submit" className="w-full h-11 font-medium rounded-pill mt-2" disabled={loading || !code}>

@@ -4,6 +4,7 @@ import { authClient } from '@/lib/auth-client';
 import { safeCallbackURL } from '@/lib/security';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Card, CardContent } from '@/components/ui/card';
 import { toast } from 'sonner';
 import { BrandMark } from '@/components/BrandMark';
@@ -223,19 +224,44 @@ export const TwoFactor: React.FC = () => {
                 <label className="font-sans text-xs font-medium text-foreground">
                   {mode === 'totp' ? 'Verification Code' : 'Recovery Code'}
                 </label>
-                <Input
-                  ref={inputRef}
-                  type="text"
-                  inputMode={mode === 'totp' ? 'numeric' : 'text'}
-                  pattern={mode === 'totp' ? '[0-9]*' : undefined}
-                  autoComplete={mode === 'totp' ? 'one-time-code' : 'off'}
-                  autoFocus
-                  placeholder={mode === 'totp' ? '123456' : 'Enter recovery code'}
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  disabled={loading}
-                  className={mode === 'totp' ? 'font-mono text-center tracking-[0.35em] text-xl h-12' : 'font-mono text-center text-sm h-11'}
-                />
+                {mode === 'totp' ? (
+                  <div className="flex justify-center pt-1">
+                    <InputOTP
+                      ref={inputRef}
+                      name="code"
+                      maxLength={6}
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      autoComplete="one-time-code"
+                      autoFocus
+                      value={code}
+                      onChange={(value) => setCode(value)}
+                      disabled={loading}
+                    >
+                      <InputOTPGroup>
+                        <InputOTPSlot index={0} />
+                        <InputOTPSlot index={1} />
+                        <InputOTPSlot index={2} />
+                        <InputOTPSlot index={3} />
+                        <InputOTPSlot index={4} />
+                        <InputOTPSlot index={5} />
+                      </InputOTPGroup>
+                    </InputOTP>
+                  </div>
+                ) : (
+                  <Input
+                    ref={inputRef}
+                    type="text"
+                    inputMode="text"
+                    autoComplete="off"
+                    autoFocus
+                    placeholder="Enter recovery code"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    disabled={loading}
+                    className="font-mono text-center text-sm h-11"
+                  />
+                )}
               </div>
 
               <Button

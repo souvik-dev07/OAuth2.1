@@ -197,8 +197,20 @@ export const authProvider = betterAuth({
     databaseHooks: {
         user: {
             create: {
-                before: async (user: any) => {
-                    if (config.identity.registrationMode === "verified" && !isVerifiedCreationActive()) {
+                before: async (user: any, context: any) => {
+                    // Only trust Google OAuth account creation when Google itself asserted email_verified=true.
+                    const isVerifiedGoogleOAuth =
+                        config.google.enabled &&
+                        config.auth.publicSignupEnabled &&
+                        context?.path === "/callback/:id" &&
+                        context?.params?.id === "google" &&
+                        user?.emailVerified === true;
+
+                    if (
+                        config.identity.registrationMode === "verified" &&
+                        !isVerifiedCreationActive() &&
+                        !isVerifiedGoogleOAuth
+                    ) {
                         throw new APIError("FORBIDDEN", {
                             message: "Verified email proof is required before creating an identity.",
                         });

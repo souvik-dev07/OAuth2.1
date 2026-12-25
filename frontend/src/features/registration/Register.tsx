@@ -87,7 +87,9 @@ export const Register: React.FC = () => {
       });
       const body = await res.json().catch(() => ({}));
       if (res.status === 202 && body?.intentId) {
-        navigate(`/register/verify?intentId=${encodeURIComponent(body.intentId)}`);
+        navigate(`/register/verify?intentId=${encodeURIComponent(body.intentId)}`, {
+          state: { email: email.trim() },
+        });
         return;
       }
       if (res.status === 429) {
