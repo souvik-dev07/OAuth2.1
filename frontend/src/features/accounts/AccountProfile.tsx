@@ -119,7 +119,16 @@ export default function AccountProfile() {
   }
 
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center text-sm text-muted-foreground">Loading...</div>;
+    return (
+      <AccountShell activeSection="profile">
+        <div className="max-w-2xl rounded-xl border border-border bg-card p-6 space-y-4">
+          <div className="h-5 w-32 rounded bg-muted animate-pulse" />
+          <div className="h-10 w-full rounded-lg bg-muted animate-pulse" />
+          <div className="h-10 w-full rounded-lg bg-muted animate-pulse" />
+          <div className="h-9 w-28 rounded-lg bg-muted animate-pulse" />
+        </div>
+      </AccountShell>
+    );
   }
 
   if (!profile) {

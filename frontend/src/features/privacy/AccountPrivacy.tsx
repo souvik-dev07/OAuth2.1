@@ -82,9 +82,13 @@ export default function AccountPrivacy() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-6">
-        <p className="text-sm text-muted-foreground">Loading privacy settings...</p>
-      </div>
+      <AccountShell activeSection="privacy">
+        <div className="max-w-2xl rounded-xl border border-border bg-card p-6 space-y-5">
+          <div className="h-14 w-full rounded-lg bg-muted animate-pulse" />
+          <div className="h-14 w-full rounded-lg bg-muted animate-pulse" />
+          <div className="h-9 w-40 rounded-lg bg-muted animate-pulse" />
+        </div>
+      </AccountShell>
     );
   }
 

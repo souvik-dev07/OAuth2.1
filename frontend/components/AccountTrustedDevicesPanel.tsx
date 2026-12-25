@@ -142,7 +142,7 @@ export function AccountTrustedDevicesPanel() {
         <Input
           value={deviceName}
           onChange={(e) => setDeviceName(e.target.value)}
-          placeholder="Device label (e.g. Work Laptop)"
+          placeholder="Work laptop"
           className="h-9 text-xs"
           disabled={!webAuthnOk || busy}
         />
