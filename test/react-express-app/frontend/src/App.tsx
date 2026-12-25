@@ -285,11 +285,16 @@ export function App() {
   }, []);
 
   const handleLogout = async () => {
-    // 1. Sign out of IDP to clear the global SSO session
-    await fetch(`${BACKEND_URL.replace(':4000', ':3000')}/api/auth/sign-out`, {
+    // 1. Sign out of IDP via JSON POST (Better Auth requires Content-Type + body)
+    const idpRes = await fetch(`${BACKEND_URL.replace(':4000', ':5174')}/api/auth/sign-out`, {
       method: 'POST',
       credentials: 'include',
-    }).catch(() => {});
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    }).catch(() => null);
+    if (!idpRes || !idpRes.ok) {
+      console.warn('[Logout] IdP sign-out did not succeed:', idpRes?.status ?? 'network_error');
+    }
 
     // 2. Sign out of consumer app (Express backend)
     await fetch(`${BACKEND_URL}/auth/logout`, {

@@ -10,11 +10,16 @@ export function LogoutButton({ issuer }: { issuer: string }) {
     setLoading(true);
 
     try {
-      // 1. Sign out of IDP
-      await fetch(`${issuer}/api/auth/sign-out`, {
+      // 1. Sign out of IDP (Better Auth requires JSON Content-Type + body)
+      const idpRes = await fetch(`${issuer}/api/auth/sign-out`, {
         method: 'POST',
         credentials: 'include',
-      }).catch(() => {});
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      }).catch(() => null);
+      if (!idpRes || !idpRes.ok) {
+        console.warn('[Logout] IdP sign-out did not succeed:', idpRes?.status ?? 'network_error');
+      }
 
       // 2. Sign out locally
       await fetch('/api/auth/logout', {

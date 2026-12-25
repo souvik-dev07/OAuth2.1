@@ -9,6 +9,7 @@ import { Separator } from '@/components/ui/separator';
 import { Card, CardContent } from '@/components/ui/card';
 import { isPublicSignupEnabled, safeCallbackURL } from '@/lib/security';
 import { saveOAuthReturnUrl, clearOAuthReturnUrl } from '@/lib/oauthReturn';
+import { issueOwnerContext } from '@/lib/identityContext';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -163,9 +164,25 @@ export const SignIn: React.FC = () => {
   }, [callbackURL, searchParams, transactionId]);
 
   const selectEntryAndContinue = async (entryId: string, rev = selectionRevision) => {
-    if (!transactionId) return;
     setSelectingEntryId(entryId);
     setChooserError(null);
+    if (!transactionId) {
+      try {
+        const issued = await issueOwnerContext(entryId);
+        if (!issued) {
+          setChooserError('Unable to continue with that account. Please sign in again.');
+          return;
+        }
+        setRedirecting(true);
+        window.location.assign(callbackURL || '/account');
+        return;
+      } catch {
+        setChooserError('Network error while selecting account.');
+        return;
+      } finally {
+        setSelectingEntryId(null);
+      }
+    }
     try {
       const res = await apiFetch('/api/identity/accounts/select', {
         method: 'POST',
@@ -248,7 +265,7 @@ export const SignIn: React.FC = () => {
     if (callbackURL) {
       window.location.assign(callbackURL);
     } else {
-      window.location.assign('/admin');
+      window.location.assign('/account');
     }
   };
 
