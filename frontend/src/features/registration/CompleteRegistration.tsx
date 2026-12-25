@@ -90,9 +90,9 @@ export const CompleteRegistration: React.FC = () => {
       if (res.ok && body?.completed) {
         setPassword('');
         const established = Boolean(body.sessionEstablished);
-        if (established) {
-          clearOAuthReturnUrl();
-          window.location.assign(safeReturnUrl || '/account');
+        clearOAuthReturnUrl();
+        if (established && safeReturnUrl) {
+          window.location.assign(safeReturnUrl);
           return;
         }
         setCompleted({ username: body.user?.username || username.trim(), sessionEstablished: established, requiresSignIn: Boolean(body.requiresSignIn) });
