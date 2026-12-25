@@ -1,4 +1,4 @@
-import type { Db } from "mongodb";
+import { ObjectId, type Db } from "mongodb";
 import { authProvider } from "../../../infrastructure/better-auth/auth";
 import { config } from "../../../config";
 import { checkAccountEligibilityWithLedger } from "../../../security/policies/account-eligibility";
@@ -124,8 +124,12 @@ export async function selectAccountForOAuthTransaction(params: {
     }
   }
 
-  const userDoc = await database.collection("user").findOne({ id: verified.userId }).catch(() => null)
-    ?? await database.collection("user").findOne({ username: verified.label }).catch(() => null);
+  // Authoritative identity lookup strictly by userId (never by mutable username/label).
+  const userFilters: Record<string, unknown>[] = [{ id: verified.userId }];
+  if (ObjectId.isValid(verified.userId) && verified.userId.length === 24) {
+    userFilters.push({ _id: new ObjectId(verified.userId) });
+  }
+  const userDoc = await database.collection("user").findOne({ $or: userFilters }).catch(() => null);
 
   if (userDoc) {
     const elig = await checkAccountEligibilityWithLedger(database, userDoc, {

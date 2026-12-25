@@ -328,6 +328,10 @@ jobs:
         working-directory: backend
         run: npm run test:p11d-direct-archive
 
+      - name: Run P12 Configuration, Built-in Key Provider & Envelope Tests
+        working-directory: backend
+        run: npm run test:p12-config && npm run test:p12c-builtin && npm run test:p12d-envelope
+
       - name: Stop Shared Test MongoDB Service (Docker)
         if: always()
         run: npm run test:mongo:stop
