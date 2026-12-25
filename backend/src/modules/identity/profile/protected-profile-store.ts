@@ -38,17 +38,24 @@ export class MongoProfileCollection implements ProtectedProfileCollection {
       .findOne({ userId }, options?.session ? { session: options.session } : undefined);
     if (!doc || !doc.nameEnvelope || !doc.emailEnvelope) return null;
     const parseEnv = (v: unknown) => {
-      if (typeof v !== "string") return v;
-      try {
-        return JSON.parse(v);
-      } catch {
-        return v;
+      let cur = v;
+      for (let i = 0; i < 2 && typeof cur === "string"; i++) {
+        try {
+          cur = JSON.parse(cur);
+        } catch {
+          return cur;
+        }
       }
+      return cur;
     };
+    const nameEnvelope = parseEnv(doc.nameEnvelope);
+    const emailEnvelope = parseEnv(doc.emailEnvelope);
+    // Better Auth's adapter can serialize null on type:"json" fields as the truthy string "null".
+    if (nameEnvelope === null && emailEnvelope === null) return null;
     return {
       ...doc,
-      nameEnvelope: parseEnv(doc.nameEnvelope),
-      emailEnvelope: parseEnv(doc.emailEnvelope),
+      nameEnvelope,
+      emailEnvelope,
     } as ProtectedProfileDoc;
   }
 

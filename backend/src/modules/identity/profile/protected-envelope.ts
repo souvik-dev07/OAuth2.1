@@ -102,7 +102,18 @@ export async function openProtectedField(params: {
   envelope: ProtectedEnvelope;
 }): Promise<string> {
   const env = params.envelope;
-  if (!env || env.alg !== "AES-256-GCM" || !env.keyRef || !env.wrappedKey || !env.nonce || !env.tag) {
+  if (
+    !env ||
+    typeof env !== "object" ||
+    env.alg !== "AES-256-GCM" ||
+    typeof env.keyRef !== "string" || !env.keyRef ||
+    typeof env.wrappedKey !== "string" || !env.wrappedKey ||
+    typeof env.nonce !== "string" || !env.nonce ||
+    typeof env.tag !== "string" || !env.tag ||
+    typeof env.ciphertext !== "string" ||
+    typeof env.schemaVersion !== "number" ||
+    typeof env.keyVersion !== "number"
+  ) {
     throw new ProtectedFieldError("invalid_envelope", "Malformed protected field envelope");
   }
 
