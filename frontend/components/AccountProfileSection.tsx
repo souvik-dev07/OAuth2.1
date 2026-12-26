@@ -5,55 +5,31 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getOwnerContextHandle } from "@/lib/identityContext";
 import { getCsrfToken } from "@/lib/csrf";
-
-interface ProfileData {
-  userId: string;
-  username: string | null;
-  name: string;
-  email: string;
-  emailVerified: boolean;
-}
+import { useAccountStore } from "@/lib/accountStore";
 
 export function AccountProfileSection() {
-  const [profile, setProfile] = useState<ProfileData | null>(null);
-  const [name, setName] = useState("");
-  const [username, setUsername] = useState("");
-  const [loading, setLoading] = useState(true);
+  const profile = useAccountStore((s) => s.profile);
+  const profileLoading = useAccountStore((s) => s.profileLoading);
+  const storeError = useAccountStore((s) => s.profileError);
+  const fetchProfile = useAccountStore((s) => s.fetchProfile);
+  const setProfile = useAccountStore((s) => s.setProfile);
+
+  const [name, setName] = useState(profile?.name || "");
+  const [username, setUsername] = useState(profile?.username || "");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const handle = getOwnerContextHandle();
-    if (!handle) {
-      setLoading(false);
-      return;
+    void fetchProfile(false);
+  }, [fetchProfile]);
+
+  useEffect(() => {
+    if (profile) {
+      setName(profile.name || "");
+      setUsername(profile.username || "");
     }
-    let active = true;
-    fetch("/api/identity/me", {
-      credentials: "include",
-      headers: { "X-Identity-Context": handle },
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(res.status === 503 ? "Profile unavailable right now" : "Unable to load profile");
-        return res.json() as Promise<ProfileData>;
-      })
-      .then((data) => {
-        if (!active) return;
-        setProfile(data);
-        setName(data.name || "");
-        setUsername(data.username || "");
-      })
-      .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "Unable to load profile");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  }, [profile]);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -88,7 +64,7 @@ export function AccountProfileSection() {
     }
   }
 
-  if (loading) {
+  if (profileLoading && !profile) {
     return (
       <div className="space-y-4">
         <div className="h-9 w-full rounded-lg bg-muted animate-pulse" />
@@ -97,11 +73,13 @@ export function AccountProfileSection() {
     );
   }
 
+  const displayError = error || storeError;
+
   return (
     <form onSubmit={handleSave} className="space-y-4">
-      {error && (
+      {displayError && (
         <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-          {error}
+          {displayError}
         </p>
       )}
       {profile && (

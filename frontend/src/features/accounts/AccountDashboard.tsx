@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, CheckCircle2, Database, Fingerprint, KeyRound, Lock, ShieldAlert, User } from "lucide-react";
 import { AccountChooser, type BrowserAccountEntry } from "@/components/AccountChooser";
-import { AccountShell } from "@/components/AccountShell";
+import { AccountShell, AccountCenteredFrame } from "@/components/AccountShell";
 import { AccountTotpPanel } from "@/components/AccountTotpPanel";
 import { AccountSessionsAppsPanel } from "@/components/AccountSessionsAppsPanel";
 import { AccountTrustedDevicesPanel } from "@/components/AccountTrustedDevicesPanel";
@@ -11,7 +11,8 @@ import { AccountPrivacySection } from "@/components/AccountPrivacySection";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { csrfHeaders } from "@/lib/csrf";
-import { clearOwnerContextHandle, fetchOwnerContextMe, issueOwnerContext } from "@/lib/identityContext";
+import { clearOwnerContextHandle, issueOwnerContext } from "@/lib/identityContext";
+import { useAccountStore } from "@/lib/accountStore";
 
 function getInitials(label: string): string {
   const clean = label.trim();
@@ -26,15 +27,12 @@ function DashboardSkeleton() {
   return (
     <AccountShell activeSection="security">
       <div className="space-y-6">
-        <div className="rounded-2xl border border-border bg-card px-6 py-5 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="size-14 rounded-2xl bg-muted animate-pulse shrink-0" />
-            <div className="space-y-2">
-              <div className="h-5 w-40 rounded bg-muted animate-pulse" />
-              <div className="h-3.5 w-52 rounded bg-muted animate-pulse" />
-            </div>
+        <div className="rounded-2xl border border-border bg-card px-6 py-5 flex items-center gap-4">
+          <div className="size-14 rounded-2xl bg-muted animate-pulse shrink-0" />
+          <div className="space-y-2">
+            <div className="h-5 w-40 rounded bg-muted animate-pulse" />
+            <div className="h-3.5 w-52 rounded bg-muted animate-pulse" />
           </div>
-          <div className="h-8 w-24 rounded-md bg-muted animate-pulse" />
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {[1, 2, 3, 4].map((i) => (
@@ -48,14 +46,12 @@ function DashboardSkeleton() {
 
 export default function AccountDashboard() {
   const navigate = useNavigate();
-  const [account, setAccount] = useState<{
-    entryId: string;
-    userId: string;
-    label: string;
-    expiresAt: string;
-    totpEnabled?: boolean;
-  } | null>(null);
-  const [loading, setLoading] = useState(true);
+  const account = useAccountStore((s) => s.account);
+  const fetchAccount = useAccountStore((s) => s.fetchAccount);
+  const fetchOverview = useAccountStore((s) => s.fetchOverview);
+  const resetStore = useAccountStore((s) => s.reset);
+
+  const [loading, setLoading] = useState(() => !useAccountStore.getState().account);
   const [accounts, setAccounts] = useState<BrowserAccountEntry[]>([]);
   const [selectingEntryId, setSelectingEntryId] = useState<string | null>(null);
   const [signingOutEntryId, setSigningOutEntryId] = useState<string | null>(null);
@@ -70,14 +66,23 @@ export default function AccountDashboard() {
 
   useEffect(() => {
     let active = true;
-    fetchOwnerContextMe()
+    const cached = useAccountStore.getState().account;
+    if (cached) {
+      setLoading(false);
+      void fetchOverview(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    fetchAccount(false)
       .then((me) => {
-        if (active) setAccount(me);
-      })
-      .catch(() => {
         if (!active) return;
-        setAccount(null);
-        void loadAccounts();
+        if (me) {
+          void fetchOverview(false);
+        } else {
+          void loadAccounts();
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -85,15 +90,16 @@ export default function AccountDashboard() {
     return () => {
       active = false;
     };
-  }, [loadAccounts]);
+  }, [fetchAccount, fetchOverview, loadAccounts]);
 
   async function handleSelect(entryId: string) {
     setError(null);
     setSelectingEntryId(entryId);
     try {
       await issueOwnerContext(entryId);
-      const me = await fetchOwnerContextMe();
-      setAccount(me);
+      resetStore();
+      const me = await fetchAccount(true);
+      if (me) void fetchOverview(true);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Unable to open account dashboard");
     } finally {
@@ -122,8 +128,8 @@ export default function AccountDashboard() {
 
   if (!account) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4 bg-background">
-        <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 animate-content-reveal">
+      <AccountCenteredFrame>
+        <div className="rounded-2xl border border-border bg-card p-6 sm:p-7 shadow-[var(--shadow-card)]">
           <AccountChooser
             accounts={accounts}
             selectingEntryId={selectingEntryId}
@@ -131,11 +137,11 @@ export default function AccountDashboard() {
             error={error}
             onSelectAccount={handleSelect}
             onSignOutAccount={handleSignOut}
-            onSignInAgain={() => navigate("/auth?callbackURL=%2Faccount")}
-            onUseAnotherAccount={() => navigate("/auth?callbackURL=%2Faccount")}
+            onSignInAgain={() => navigate("/auth?callbackURL=%2Faccount&prompt=login")}
+            onUseAnotherAccount={() => navigate("/auth?callbackURL=%2Faccount&prompt=login")}
           />
         </div>
-      </div>
+      </AccountCenteredFrame>
     );
   }
 
@@ -148,66 +154,51 @@ export default function AccountDashboard() {
       userId={account.userId}
       onSwitchAccount={() => {
         clearOwnerContextHandle();
-        setAccount(null);
+        resetStore();
         void loadAccounts();
       }}
     >
       <div className="space-y-6">
         {/* Horizontal identity header */}
-        <section className="rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 sm:py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="flex items-center gap-4 min-w-0">
-            <div className="size-14 rounded-2xl bg-primary/12 border border-primary/25 text-primary flex items-center justify-center font-heading text-lg font-semibold tracking-tight select-none shrink-0">
-              {getInitials(account.label)}
-            </div>
-            <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground truncate">
-                  {account.label}
-                </h1>
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium border ${
-                    totpOn
-                      ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-400"
-                      : "border-amber-500/25 bg-amber-500/10 text-amber-400"
-                  }`}
-                >
-                  {totpOn ? (
-                    <>
-                      <CheckCircle2 className="size-3" />
-                      2FA on
-                    </>
-                  ) : (
-                    <>
-                      <ShieldAlert className="size-3" />
-                      2FA off
-                    </>
-                  )}
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground truncate">
-                Security, connected apps, and privacy for this account
-              </p>
-            </div>
+        <section className="rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 sm:py-5 flex items-center gap-4">
+          <div className="size-14 rounded-2xl bg-primary/12 border border-primary/25 text-primary flex items-center justify-center font-heading text-lg font-semibold tracking-tight select-none shrink-0">
+            {getInitials(account.label)}
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="edit-profile-link"
-              className="h-8 text-xs gap-1.5"
-              onClick={() => setSecurityDialog("profile")}
-            >
-              <User className="size-3.5" />
-              Edit profile
-            </Button>
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground truncate">
+                {account.label}
+              </h1>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium border ${
+                  totpOn
+                    ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-400"
+                    : "border-amber-500/25 bg-amber-500/10 text-amber-400"
+                }`}
+              >
+                {totpOn ? (
+                  <>
+                    <CheckCircle2 className="size-3" />
+                    2FA on
+                  </>
+                ) : (
+                  <>
+                    <ShieldAlert className="size-3" />
+                    2FA off
+                  </>
+                )}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Security, connected apps, and privacy for this account
+            </p>
           </div>
         </section>
 
-        {/* Primary 2x2 Google Account Home action grid */}
-        <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="rounded-2xl border border-border bg-card p-5 flex flex-col justify-between gap-5 transition-colors hover:border-primary/40">
-            <div className="space-y-2">
+        {/* Primary 2x2 Account Home action grid */}
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+          <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col justify-between gap-5 transition-colors hover:border-primary/40">
+            <div className="space-y-2.5">
               <div className="size-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
                 <KeyRound className="size-4" />
               </div>
@@ -218,7 +209,7 @@ export default function AccountDashboard() {
                   : "Turn on two-factor authentication and passkeys to protect your account."}
               </p>
             </div>
-            <div className="flex items-center gap-2 pt-2 border-t border-border/60">
+            <div className="flex items-center gap-2 pt-3 border-t border-border/60 mt-auto">
               <Button type="button" size="sm" variant={totpOn ? "outline" : "default"} className="h-8 text-xs" onClick={() => setSecurityDialog("totp")}>
                 {totpOn ? "Manage 2FA" : "Enable 2FA"}
               </Button>
@@ -232,9 +223,9 @@ export default function AccountDashboard() {
           <button
             type="button"
             onClick={() => setSecurityDialog("profile")}
-            className="group text-left rounded-2xl border border-border bg-card p-5 flex flex-col justify-between gap-5 transition-colors hover:border-primary/40 cursor-pointer"
+            className="group text-left rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col justify-between gap-5 transition-colors hover:border-primary/40 cursor-pointer"
           >
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <div className="size-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
                 <User className="size-4" />
               </div>
@@ -243,7 +234,7 @@ export default function AccountDashboard() {
                 Update your display name, public handle, and verified account details.
               </p>
             </div>
-            <div className="flex items-center justify-between pt-2 border-t border-border/60 text-xs font-medium text-foreground">
+            <div className="flex items-center justify-between pt-3 border-t border-border/60 text-xs font-medium text-foreground mt-auto">
               <span>Edit personal info</span>
               <ArrowRight className="size-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
             </div>
@@ -253,9 +244,9 @@ export default function AccountDashboard() {
             type="button"
             data-testid="privacy-link"
             onClick={() => setSecurityDialog("privacy")}
-            className="group text-left rounded-2xl border border-border bg-card p-5 flex flex-col justify-between gap-5 transition-colors hover:border-primary/40 cursor-pointer"
+            className="group text-left rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col justify-between gap-5 transition-colors hover:border-primary/40 cursor-pointer"
           >
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <div className="size-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
                 <Lock className="size-4" />
               </div>
@@ -264,7 +255,7 @@ export default function AccountDashboard() {
                 Control whether connected apps receive your email address and profile name.
               </p>
             </div>
-            <div className="flex items-center justify-between pt-2 border-t border-border/60 text-xs font-medium text-foreground">
+            <div className="flex items-center justify-between pt-3 border-t border-border/60 text-xs font-medium text-foreground mt-auto">
               <span>Review privacy choices</span>
               <ArrowRight className="size-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
             </div>
@@ -273,9 +264,9 @@ export default function AccountDashboard() {
           <Link
             to="/account/data"
             data-testid="data-link"
-            className="group rounded-2xl border border-border bg-card p-5 flex flex-col justify-between gap-5 transition-colors hover:border-primary/40"
+            className="group rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col justify-between gap-5 transition-colors hover:border-primary/40"
           >
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <div className="size-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
                 <Database className="size-4" />
               </div>
@@ -284,7 +275,7 @@ export default function AccountDashboard() {
                 Download an encrypted copy of your account data or permanently delete it.
               </p>
             </div>
-            <div className="flex items-center justify-between pt-2 border-t border-border/60 text-xs font-medium text-foreground">
+            <div className="flex items-center justify-between pt-3 border-t border-border/60 text-xs font-medium text-foreground mt-auto">
               <span>Open data controls</span>
               <ArrowRight className="size-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
             </div>
@@ -295,7 +286,7 @@ export default function AccountDashboard() {
         <AccountSessionsAppsPanel />
       </div>
 
-      {/* Focused dialogs for TOTP and Passkeys */}
+      {/* Focused dialogs */}
       <Dialog open={securityDialog === "totp"} onOpenChange={(open) => !open && setSecurityDialog(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -307,7 +298,7 @@ export default function AccountDashboard() {
             onCompleted={() => {
               setSecurityDialog(null);
               clearOwnerContextHandle();
-              setAccount(null);
+              resetStore();
               void loadAccounts();
             }}
           />

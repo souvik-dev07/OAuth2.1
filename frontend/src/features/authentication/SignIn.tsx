@@ -48,7 +48,7 @@ export const SignIn: React.FC = () => {
   const transactionId = searchParams.get('transaction_id') || '';
   const [selectionRevision, setSelectionRevision] = useState(() => Number(searchParams.get('selection_revision') ?? '0'));
   const [accounts, setAccounts] = useState<BrowserAccountEntry[]>([]);
-  const [showCredentialForm, setShowCredentialForm] = useState(false);
+  const [showCredentialForm, setShowCredentialForm] = useState(() => searchParams.get('prompt') === 'login');
   const [selectingEntryId, setSelectingEntryId] = useState<string | null>(null);
   const [signingOutEntryId, setSigningOutEntryId] = useState<string | null>(null);
   const [chooserError, setChooserError] = useState<string | null>(null);

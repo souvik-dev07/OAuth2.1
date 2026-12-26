@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AccountChooser, type BrowserAccountEntry } from "@/components/AccountChooser";
-import { AccountShell } from "@/components/AccountShell";
+import { AccountShell, AccountCenteredFrame } from "@/components/AccountShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { csrfHeaders } from "@/lib/csrf";
 import {
   clearOwnerContextHandle,
-  fetchOwnerContextMe,
   getOwnerContextHandle,
   issueOwnerContext,
 } from "@/lib/identityContext";
+import { useAccountStore } from "@/lib/accountStore";
 
 interface ExportStatus {
   jobId: string;
@@ -30,9 +30,13 @@ interface DeletionStatus {
 }
 
 export default function AccountData() {
+  const account = useAccountStore((s) => s.account);
+  const fetchAccount = useAccountStore((s) => s.fetchAccount);
+  const resetStore = useAccountStore((s) => s.reset);
+  const ownerLabel = account?.label ?? null;
+
   const [accounts, setAccounts] = useState<BrowserAccountEntry[]>([]);
-  const [ownerLabel, setOwnerLabel] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !useAccountStore.getState().account);
   const [error, setError] = useState<string | null>(null);
 
   const [exportJob, setExportJob] = useState<ExportStatus | null>(null);
@@ -49,17 +53,18 @@ export default function AccountData() {
   }, []);
 
   const verifyContext = useCallback(async () => {
+    if (useAccountStore.getState().account) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
-      const me = await fetchOwnerContextMe();
-      setOwnerLabel(me.label);
-    } catch {
-      setOwnerLabel(null);
-      await loadAccounts();
+      const me = await fetchAccount(false);
+      if (!me) await loadAccounts();
     } finally {
       setLoading(false);
     }
-  }, [loadAccounts]);
+  }, [fetchAccount, loadAccounts]);
 
   useEffect(() => {
     void verifyContext();
@@ -90,8 +95,9 @@ export default function AccountData() {
   async function handleSelectAccount(entryId: string) {
     setError(null);
     try {
-      const issued = await issueOwnerContext(entryId);
-      setOwnerLabel(issued.account.label);
+      await issueOwnerContext(entryId);
+      resetStore();
+      await fetchAccount(true);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Unable to select account");
     }
@@ -160,6 +166,7 @@ export default function AccountData() {
         throw new Error(data.message || data.error || "Failed to initiate account deletion");
       }
       clearOwnerContextHandle();
+      resetStore();
       setDeletionReceipt(data as DeletionStatus);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to initiate account deletion");
@@ -181,42 +188,64 @@ export default function AccountData() {
 
   if (loading) {
     return (
-      <div className="max-w-2xl mx-auto p-6">
-        <p className="text-sm text-muted-foreground">Loading account data controls...</p>
-      </div>
+      <AccountShell activeSection="data">
+        <div className="w-full space-y-6">
+          <div className="h-40 rounded-2xl border border-border bg-card animate-pulse" />
+          <div className="h-44 rounded-2xl border border-border bg-card animate-pulse" />
+        </div>
+      </AccountShell>
     );
   }
 
   if (deletionReceipt) {
     return (
-      <div className="max-w-xl mx-auto p-6 space-y-4">
-        <h1 className="text-2xl font-semibold">Account Deletion Accepted</h1>
-        <div className="rounded-lg border p-4 space-y-2 text-sm" data-testid="deletion-receipt-card">
-          <p>Operation ID: <span className="font-mono">{deletionReceipt.operationId}</span></p>
-          <p>Status: <span className="font-semibold" data-testid="deletion-status-value">{deletionReceipt.status}</span></p>
-          <p>Committed: {deletionReceipt.committedAt}</p>
+      <AccountCenteredFrame>
+        <div className="rounded-2xl border border-border bg-card p-6 sm:p-7 space-y-5 shadow-[var(--shadow-card)]">
+          <div className="space-y-1.5">
+            <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground">
+              Account deletion accepted
+            </h1>
+            <p className="text-xs text-muted-foreground">
+              Your sessions have been revoked and deletion is now processing.
+            </p>
+          </div>
+          <div className="rounded-xl border border-border bg-secondary/25 p-4 space-y-2 text-xs" data-testid="deletion-receipt-card">
+            <p className="text-muted-foreground">
+              Operation ID: <span className="font-mono text-foreground">{deletionReceipt.operationId}</span>
+            </p>
+            <p className="text-muted-foreground">
+              Status: <span className="font-semibold text-foreground" data-testid="deletion-status-value">{deletionReceipt.status}</span>
+            </p>
+            <p className="text-muted-foreground tabular-nums">
+              Committed: {deletionReceipt.committedAt}
+            </p>
+          </div>
+          <div className="flex items-center gap-3 flex-wrap">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleRefreshDeletionStatus()}
+              data-testid="refresh-deletion-status-btn"
+              className="h-9 text-xs"
+            >
+              Refresh status
+            </Button>
+            <Link
+              to="/account"
+              className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+            >
+              Return to account chooser
+            </Link>
+          </div>
         </div>
-        <div className="flex gap-3">
-          <button
-            type="button"
-            className="px-4 py-2 rounded border text-sm"
-            onClick={() => void handleRefreshDeletionStatus()}
-            data-testid="refresh-deletion-status-btn"
-          >
-            Refresh status
-          </button>
-          <Link to="/account" className="px-4 py-2 rounded bg-primary text-primary-foreground text-sm">
-            Return to Account Chooser
-          </Link>
-        </div>
-      </div>
+      </AccountCenteredFrame>
     );
   }
 
   if (!ownerLabel) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4 bg-background">
-        <div className="w-full max-w-md space-y-3">
+      <AccountCenteredFrame>
+        <div className="rounded-2xl border border-border bg-card p-6 sm:p-7 shadow-[var(--shadow-card)]">
           <AccountChooser
             accounts={accounts}
             selectingEntryId={null}
@@ -224,47 +253,48 @@ export default function AccountData() {
             error={error}
             onSelectAccount={handleSelectAccount}
             onSignOutAccount={async () => {}}
-            onSignInAgain={() => { window.location.href = "/auth?callbackURL=%2Faccount%2Fdata"; }}
-            onUseAnotherAccount={() => { window.location.href = "/auth?callbackURL=%2Faccount%2Fdata"; }}
+            onSignInAgain={() => { window.location.href = "/auth?callbackURL=%2Faccount%2Fdata&prompt=login"; }}
+            onUseAnotherAccount={() => { window.location.href = "/auth?callbackURL=%2Faccount%2Fdata&prompt=login"; }}
           />
         </div>
-      </div>
+      </AccountCenteredFrame>
     );
   }
 
   return (
     <AccountShell
       activeSection="data"
-      title="Data Export & Account Deletion"
+      title="Export & delete"
       subtitle="Export your encrypted identity records or permanently delete this account"
       accountLabel={ownerLabel}
     >
-      <div className="max-w-2xl space-y-6">
+      <div className="w-full space-y-6">
         {error && (
           <div
             role="alert"
-            className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+            className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs sm:text-sm text-destructive"
             data-testid="account-data-error"
           >
             {error}
           </div>
         )}
 
-        <section className="rounded-xl border border-border bg-card p-6 space-y-4">
-          <div className="space-y-1">
-            <h2 className="font-heading text-base font-semibold text-foreground">Export Your Data</h2>
+        <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4">
+          <div className="space-y-1.5">
+            <h2 className="font-heading text-base font-semibold text-foreground">Export your data</h2>
             <p className="text-xs text-muted-foreground leading-relaxed">
               Prepare an encrypted export of your profile, privacy preferences, app grants, and security history. Artifacts expire after 24 hours; downloads are valid for 5 minutes once ready.
             </p>
           </div>
-          <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-3 flex-wrap pt-1">
             <Button
               type="button"
               disabled={exportBusy}
               onClick={() => void handleRequestExport()}
               data-testid="request-export-btn"
+              className="h-9 text-xs"
             >
-              {exportBusy ? "Requesting..." : "Request Data Export"}
+              {exportBusy ? "Requesting..." : "Request data export"}
             </Button>
             {exportJob && (
               <Button
@@ -272,13 +302,14 @@ export default function AccountData() {
                 variant="outline"
                 onClick={() => void refreshExportStatus(exportJob.jobId)}
                 data-testid="refresh-export-btn"
+                className="h-9 text-xs"
               >
-                Refresh Status
+                Refresh status
               </Button>
             )}
           </div>
           {exportJob && (
-            <div className="rounded-lg border border-border bg-muted/40 p-4 text-xs space-y-2" data-testid="export-job-card">
+            <div className="rounded-xl border border-border bg-muted/40 p-4 text-xs space-y-2" data-testid="export-job-card">
               <p className="text-muted-foreground">
                 Job ID: <span className="font-mono text-foreground">{exportJob.jobId}</span>
               </p>
@@ -292,16 +323,16 @@ export default function AccountData() {
                   onClick={() => void handleDownloadExport()}
                   data-testid="download-export-btn"
                 >
-                  Download Export JSON
+                  Download export JSON
                 </Button>
               )}
             </div>
           )}
         </section>
 
-        <section className="rounded-xl border border-destructive/40 bg-card p-6 space-y-4">
-          <div className="space-y-1">
-            <h2 className="font-heading text-base font-semibold text-destructive">Delete Account</h2>
+        <section className="rounded-2xl border border-destructive/40 bg-card p-5 sm:p-6 space-y-4">
+          <div className="space-y-1.5">
+            <h2 className="font-heading text-base font-semibold text-destructive">Delete account</h2>
             <p className="text-xs text-muted-foreground leading-relaxed">
               Deleting this account immediately revokes its sessions and OAuth tokens, suppresses pending exports, and schedules irreversible key destruction. Other accounts in this browser stay active.
             </p>
@@ -315,6 +346,7 @@ export default function AccountData() {
               onChange={(e) => setConfirmText(e.target.value)}
               placeholder="DELETE"
               data-testid="delete-confirm-input"
+              className="h-10 max-w-xs"
             />
           </div>
           <Button
@@ -323,8 +355,9 @@ export default function AccountData() {
             disabled={deleteBusy || confirmText.trim() !== "DELETE"}
             onClick={() => void handleRequestDeletion()}
             data-testid="confirm-delete-btn"
+            className="h-9 text-xs"
           >
-            {deleteBusy ? "Deleting..." : "Delete Account Permanently"}
+            {deleteBusy ? "Deleting..." : "Delete account permanently"}
           </Button>
         </section>
       </div>

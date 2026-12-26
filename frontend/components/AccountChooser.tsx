@@ -52,13 +52,13 @@ export const AccountChooser: React.FC<AccountChooserProps> = ({
   const busy = Boolean(selectingEntryId || signingOutEntryId);
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h2 className="font-heading text-xl font-semibold text-foreground">
+    <div className="space-y-5">
+      <div className="space-y-1.5">
+        <h2 className="font-heading text-xl font-semibold tracking-tight text-foreground">
           Choose an account
         </h2>
-        <p className="font-sans text-sm text-muted-foreground mt-1">
-          Select an account in this browser to continue, or add another account
+        <p className="font-sans text-xs sm:text-sm text-muted-foreground leading-relaxed">
+          Select an account in this browser to continue, or add another account.
         </p>
       </div>
 
@@ -87,18 +87,18 @@ export const AccountChooser: React.FC<AccountChooserProps> = ({
               return (
                 <div
                   key={acc.entryId}
-                  className="flex items-center gap-2 px-3 py-2 hover:bg-secondary/40 transition-colors"
+                  className="flex items-center gap-2 px-3.5 py-2.5 hover:bg-secondary/40 transition-colors"
                 >
                   <button
                     type="button"
                     data-testid={`choose-account-${acc.label}`}
                     disabled={busy}
                     onClick={() => onSelectAccount(acc.entryId)}
-                    className="flex-1 min-w-0 flex items-center gap-3 text-left py-1.5 px-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                    className="flex-1 min-w-0 flex items-center gap-3 text-left py-1 px-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                   >
                     <span
                       aria-hidden="true"
-                      className="size-9 rounded-full bg-secondary border border-border text-foreground font-medium text-xs flex items-center justify-center shrink-0"
+                      className="size-10 rounded-xl bg-primary/12 border border-primary/25 text-primary font-heading font-semibold text-xs flex items-center justify-center shrink-0"
                     >
                       {initials}
                     </span>
@@ -131,7 +131,7 @@ export const AccountChooser: React.FC<AccountChooserProps> = ({
                     disabled={busy}
                     onClick={() => onSignOutAccount(acc.entryId)}
                     title={`Sign out ${acc.label}`}
-                    className="shrink-0 h-9 px-2.5 text-xs text-muted-foreground hover:text-destructive"
+                    className="shrink-0 h-8 px-2.5 text-xs text-muted-foreground hover:text-destructive"
                   >
                     <LogOut className="size-3.5 mr-1.5" />
                     {isSigningOut ? "Signing out..." : "Sign out"}
@@ -149,7 +149,7 @@ export const AccountChooser: React.FC<AccountChooserProps> = ({
                 <div className="flex items-center gap-3 min-w-0">
                   <span
                     aria-hidden="true"
-                    className="size-9 rounded-full bg-muted border border-border text-muted-foreground font-medium text-xs flex items-center justify-center shrink-0"
+                    className="size-10 rounded-xl bg-muted border border-border text-muted-foreground font-heading font-semibold text-xs flex items-center justify-center shrink-0"
                   >
                     {initials}
                   </span>
@@ -166,7 +166,7 @@ export const AccountChooser: React.FC<AccountChooserProps> = ({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-9 shrink-0"
+                  className="h-8 shrink-0 text-xs"
                   onClick={onSignInAgain}
                 >
                   Sign in again
@@ -180,7 +180,7 @@ export const AccountChooser: React.FC<AccountChooserProps> = ({
       <Button
         type="button"
         variant="outline"
-        className="w-full h-11 justify-center"
+        className="w-full h-10 justify-center text-xs sm:text-sm"
         onClick={onUseAnotherAccount}
       >
         <Plus className="size-4 mr-2" />

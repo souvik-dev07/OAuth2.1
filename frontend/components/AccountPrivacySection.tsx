@@ -4,44 +4,30 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { getOwnerContextHandle } from "@/lib/identityContext";
 import { csrfHeaders } from "@/lib/csrf";
-
-interface PrivacyState {
-  shareEmail: boolean;
-  shareProfile: boolean;
-}
+import { useAccountStore } from "@/lib/accountStore";
 
 export function AccountPrivacySection() {
-  const [privacy, setPrivacy] = useState<PrivacyState>({ shareEmail: true, shareProfile: true });
-  const [loading, setLoading] = useState(true);
+  const storedPrivacy = useAccountStore((s) => s.privacy);
+  const privacyLoading = useAccountStore((s) => s.privacyLoading);
+  const fetchOverview = useAccountStore((s) => s.fetchOverview);
+  const setPrivacyStore = useAccountStore((s) => s.setPrivacy);
+
+  const [shareEmail, setShareEmail] = useState(storedPrivacy?.shareEmail ?? true);
+  const [shareProfile, setShareProfile] = useState(storedPrivacy?.shareProfile ?? true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const handle = getOwnerContextHandle();
-    if (!handle) {
-      setLoading(false);
-      return;
+    void fetchOverview(false);
+  }, [fetchOverview]);
+
+  useEffect(() => {
+    if (storedPrivacy) {
+      setShareEmail(Boolean(storedPrivacy.shareEmail));
+      setShareProfile(Boolean(storedPrivacy.shareProfile));
     }
-    let active = true;
-    fetch("/api/identity/me/privacy", {
-      credentials: "include",
-      headers: { "X-Identity-Context": handle },
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (active && data) {
-          setPrivacy({ shareEmail: Boolean(data.shareEmail), shareProfile: Boolean(data.shareProfile) });
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  }, [storedPrivacy]);
 
   async function handleSave() {
     const handle = getOwnerContextHandle();
@@ -50,13 +36,19 @@ export function AccountPrivacySection() {
     setSaved(false);
     setError(null);
     try {
-      const res = await fetch("/api/identity/me/privacy", {
+      const res = await fetch("/api/identity/privacy", {
         method: "PATCH",
         credentials: "include",
         headers: { "Content-Type": "application/json", "X-Identity-Context": handle, ...csrfHeaders() },
-        body: JSON.stringify(privacy),
+        body: JSON.stringify({ shareEmail, shareProfile }),
       });
       if (!res.ok) throw new Error("Failed to save privacy preferences");
+      const updated = await res.json().catch(() => null);
+      if (updated && typeof updated.shareEmail === "boolean" && typeof updated.shareProfile === "boolean") {
+        setPrivacyStore(updated);
+      } else if (storedPrivacy) {
+        setPrivacyStore({ ...storedPrivacy, shareEmail, shareProfile });
+      }
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } catch (err: unknown) {
@@ -66,7 +58,7 @@ export function AccountPrivacySection() {
     }
   }
 
-  if (loading) {
+  if (privacyLoading && !storedPrivacy) {
     return (
       <div className="space-y-3">
         <div className="h-12 w-full rounded-lg bg-muted animate-pulse" />
@@ -84,8 +76,8 @@ export function AccountPrivacySection() {
       )}
       <label className="flex items-start gap-3 cursor-pointer">
         <Checkbox
-          checked={privacy.shareEmail}
-          onCheckedChange={(checked) => setPrivacy((p) => ({ ...p, shareEmail: checked === true }))}
+          checked={shareEmail}
+          onCheckedChange={(checked) => setShareEmail(checked === true)}
           className="mt-0.5"
         />
         <span className="space-y-0.5">
@@ -95,8 +87,8 @@ export function AccountPrivacySection() {
       </label>
       <label className="flex items-start gap-3 cursor-pointer">
         <Checkbox
-          checked={privacy.shareProfile}
-          onCheckedChange={(checked) => setPrivacy((p) => ({ ...p, shareProfile: checked === true }))}
+          checked={shareProfile}
+          onCheckedChange={(checked) => setShareProfile(checked === true)}
           className="mt-0.5"
         />
         <span className="space-y-0.5">

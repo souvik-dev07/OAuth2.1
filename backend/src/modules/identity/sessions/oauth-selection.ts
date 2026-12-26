@@ -45,9 +45,20 @@ export async function evaluateAuthorizeChooserRedirect(params: {
     return null;
   }
 
+  if (promptTokens.includes("select_account")) {
+    const u = new URL(`${config.frontendUrl}/auth`);
+    for (const k of ["client_id", "redirect_uri", "response_type", "scope", "state", "code_challenge", "code_challenge_method", "nonce", "prompt"]) {
+      if (query[k]) u.searchParams.set(k, query[k]!);
+    }
+    u.searchParams.set("transaction_id", transactionId);
+    u.searchParams.set("selection_revision", "0");
+    if (!client.isPublic) u.searchParams.set("is_public", "false");
+    return u.toString();
+  }
+
   const set = await listBrowserSetEntriesWithLiveStatus(database, rawBrowserProof);
   const activeCount = set?.accounts.filter((a) => a.status === "active").length ?? 0;
-  if (promptTokens.includes("select_account") || (activeCount >= 2 && !promptTokens.includes("login"))) {
+  if (activeCount >= 2 && !promptTokens.includes("login")) {
     const u = new URL(`${config.frontendUrl}/auth`);
     for (const k of ["client_id", "redirect_uri", "response_type", "scope", "state", "code_challenge", "code_challenge_method", "nonce", "prompt"]) {
       if (query[k]) u.searchParams.set(k, query[k]!);

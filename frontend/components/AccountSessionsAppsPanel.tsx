@@ -3,33 +3,12 @@ import { Link } from "react-router-dom";
 import { AppWindow, Globe, Laptop, ShieldCheck, Smartphone } from "lucide-react";
 import { getOwnerContextHandle } from "@/lib/identityContext";
 import { getCsrfToken } from "@/lib/csrf";
+import { useAccountStore } from "@/lib/accountStore";
 import { Button } from "@/components/ui/button";
 
 function contextHeaders(): Record<string, string> {
   const h = getOwnerContextHandle();
   return h ? { "X-Identity-Context": h } : {};
-}
-
-interface OwnerSession {
-  sessionId: string;
-  current: boolean;
-  label: string;
-  createdAt: string | null;
-  expiresAt?: string | null;
-  status: string;
-}
-
-interface ConnectedApp {
-  clientId: string;
-  name: string;
-  scopes: string[];
-  status: string;
-}
-
-interface PrivacySummary {
-  shareEmail: boolean;
-  shareProfile: boolean;
-  privacyVersion: number;
 }
 
 function summarizeDevice(userAgent: string): { title: string; isMobile: boolean } {
@@ -67,42 +46,20 @@ function formatTimestamp(iso: string | null | undefined): string | null {
 }
 
 export function AccountSessionsAppsPanel() {
-  const [sessions, setSessions] = useState<OwnerSession[]>([]);
-  const [apps, setApps] = useState<ConnectedApp[]>([]);
-  const [privacy, setPrivacy] = useState<PrivacySummary | null>(null);
+  const sessions = useAccountStore((s) => s.sessions) ?? [];
+  const apps = useAccountStore((s) => s.apps) ?? [];
+  const privacy = useAccountStore((s) => s.privacy);
+  const fetchOverview = useAccountStore((s) => s.fetchOverview);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (force = false) => {
     setError(null);
-    const headers = contextHeaders();
-    const [sRes, aRes, pRes] = await Promise.all([
-      fetch("/api/identity/sessions", { credentials: "include", headers }),
-      fetch("/api/identity/apps", { credentials: "include", headers }),
-      fetch("/api/identity/privacy", { credentials: "include", headers }),
-    ]);
-    if (sRes.ok) {
-      const sJson = await sRes.json();
-      setSessions(Array.isArray(sJson.sessions) ? sJson.sessions : []);
-    }
-    if (aRes.ok) {
-      const aJson = await aRes.json();
-      setApps(Array.isArray(aJson.apps) ? aJson.apps : []);
-    }
-    if (pRes.ok) {
-      const pJson = await pRes.json();
-      if (typeof pJson.shareEmail === "boolean" && typeof pJson.shareProfile === "boolean") {
-        setPrivacy({
-          shareEmail: pJson.shareEmail,
-          shareProfile: pJson.shareProfile,
-          privacyVersion: typeof pJson.privacyVersion === "number" ? pJson.privacyVersion : 1,
-        });
-      }
-    }
-  }, []);
+    await fetchOverview(force);
+  }, [fetchOverview]);
 
   useEffect(() => {
-    void loadData();
+    void loadData(false);
   }, [loadData]);
 
   async function revokeSession(sessionId: string) {
@@ -120,7 +77,7 @@ export function AccountSessionsAppsPanel() {
         setError(body?.message || "Failed to revoke session");
         return;
       }
-      await loadData();
+      await loadData(true);
     } finally {
       setBusyId(null);
     }
@@ -141,7 +98,7 @@ export function AccountSessionsAppsPanel() {
         setError(body?.message || "Failed to disconnect app");
         return;
       }
-      await loadData();
+      await loadData(true);
     } finally {
       setBusyId(null);
     }
@@ -163,7 +120,7 @@ export function AccountSessionsAppsPanel() {
       {privacy && (
         <section
           aria-labelledby="privacy-posture-heading"
-          className="rounded-xl border border-border bg-card p-5 space-y-3"
+          className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-3"
           data-testid="owner-privacy-summary"
         >
           <div className="flex items-center justify-between gap-2">
@@ -200,7 +157,7 @@ export function AccountSessionsAppsPanel() {
       {/* Signed-in Devices & Sessions */}
       <section
         aria-labelledby="sessions-heading"
-        className="rounded-xl border border-border bg-card p-5 space-y-4"
+        className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4"
         data-testid="owner-sessions-section"
       >
         <div className="flex items-center justify-between gap-2">
@@ -280,7 +237,7 @@ export function AccountSessionsAppsPanel() {
       {/* Connected Apps & Granted Scopes */}
       <section
         aria-labelledby="apps-heading"
-        className="rounded-xl border border-border bg-card p-5 space-y-4"
+        className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4"
         data-testid="owner-apps-section"
       >
         <div className="flex items-center justify-between gap-2">

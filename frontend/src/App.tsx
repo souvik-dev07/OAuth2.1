@@ -4,7 +4,6 @@ import { AdminRoute } from '@/components/AdminRoute';
 import { Layout } from '@/components/Layout';
 import { RouteLoader } from '@/components/RouteLoader';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
-import './index.css';
 
 const SignIn = lazy(() => import('@/src/features/authentication/SignIn').then((module) => ({ default: module.SignIn })));
 const Register = lazy(() => import('@/src/features/registration/Register').then((module) => ({ default: module.Register })));
