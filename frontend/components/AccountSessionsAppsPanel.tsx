@@ -4,33 +4,12 @@ import { AppWindow, Globe, Laptop, ShieldCheck, Smartphone } from "lucide-react"
 import { getOwnerContextHandle } from "@/lib/identityContext";
 import { getCsrfToken } from "@/lib/csrf";
 import { useAccountStore } from "@/lib/accountStore";
+import { summarizeUserAgent } from "@/lib/userAgent";
 import { Button } from "@/components/ui/button";
 
 function contextHeaders(): Record<string, string> {
   const h = getOwnerContextHandle();
   return h ? { "X-Identity-Context": h } : {};
-}
-
-function summarizeDevice(userAgent: string): { title: string; isMobile: boolean } {
-  const ua = userAgent.toLowerCase();
-  const isMobile = /iphone|ipad|android|mobile/.test(ua);
-  let browser = "Browser session";
-  if (ua.includes("edg/")) browser = "Microsoft Edge";
-  else if (ua.includes("chrome/") && !ua.includes("chromium")) browser = "Google Chrome";
-  else if (ua.includes("firefox/")) browser = "Mozilla Firefox";
-  else if (ua.includes("safari/") && !ua.includes("chrome")) browser = "Safari";
-
-  let os = "";
-  if (ua.includes("windows")) os = "Windows";
-  else if (ua.includes("mac os") || ua.includes("macintosh")) os = "macOS";
-  else if (ua.includes("android")) os = "Android";
-  else if (ua.includes("iphone") || ua.includes("ipad")) os = "iOS";
-  else if (ua.includes("linux")) os = "Linux";
-
-  if (browser === "Browser session" && !os) {
-    return { title: userAgent || "Browser session", isMobile };
-  }
-  return { title: os ? `${browser} on ${os}` : browser, isMobile };
 }
 
 function formatTimestamp(iso: string | null | undefined): string | null {
@@ -177,7 +156,7 @@ export function AccountSessionsAppsPanel() {
         ) : (
           <ul className="divide-y divide-border rounded-lg border border-border overflow-hidden">
             {sessions.map((s) => {
-              const device = summarizeDevice(s.label);
+              const device = summarizeUserAgent(s.label) ?? { title: "Browser session", isMobile: false };
               const created = formatTimestamp(s.createdAt);
               const expires = formatTimestamp(s.expiresAt);
               const DeviceIcon = device.isMobile ? Smartphone : Laptop;

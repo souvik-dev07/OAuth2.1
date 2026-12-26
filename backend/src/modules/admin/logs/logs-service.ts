@@ -16,30 +16,52 @@ export interface AdminLogsDeps {
   archiveStore?: ArchiveObjectStore;
 }
 
+const ALLOWED_AUDIT_DETAIL_KEYS = new Set([
+  "method",
+  "provider",
+  "scope",
+  "scopes",
+  "grantType",
+  "clientType",
+  "accessPolicy",
+  "isDev",
+  "mfaVerified",
+  "errorCode",
+  "status",
+  "previousStatus",
+  "targetRole",
+  "riskLevel",
+  "count",
+  "attempt",
+]);
+
 function sanitizeAuditValue(value: unknown, keyHint = ""): unknown {
+  if (value === null || typeof value === "boolean" || typeof value === "number") {
+    return value;
+  }
   if (Array.isArray(value)) {
-    return value.map((item) => sanitizeAuditValue(item, keyHint));
+    return value.slice(0, 20).map((item) => sanitizeAuditValue(item, keyHint));
   }
   if (typeof value === "string") {
-    return keyHint.toLowerCase().includes("email") || value.includes("@")
-      ? toApprovedDisplayLabel(value)
-      : value;
+    const cleaned = value.replace(/[\r\n\t]/g, " ").trim().slice(0, 200);
+    return keyHint.toLowerCase().includes("email") || cleaned.includes("@")
+      ? toApprovedDisplayLabel(cleaned)
+      : cleaned;
   }
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = sanitizeAuditValue(v, k);
-    }
-    return out;
-  }
-  return value;
+  return undefined;
 }
 
 function sanitizeAuditDetails(details: unknown): Record<string, unknown> | null {
   if (!details || typeof details !== "object" || Array.isArray(details)) {
     return null;
   }
-  return sanitizeAuditValue(details) as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(details as Record<string, unknown>)) {
+    if (!ALLOWED_AUDIT_DETAIL_KEYS.has(k)) continue;
+    const safe = sanitizeAuditValue(v, k);
+    if (safe !== undefined) out[k] = safe;
+  }
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 export async function getAggregatedLogs(
@@ -78,7 +100,17 @@ export async function getAggregatedLogs(
 
   const paginated: NormalizedLogEntry[] = docs.map((doc: any) => {
     const rawIp = typeof doc.ipAddress === "string" ? doc.ipAddress.trim() : null;
-    const ipAddress = (rawIp && rawIp.toLowerCase() !== "unknown") ? rawIp : null;
+    const isRedacted = doc.redacted === true || doc.privacyRedacted === true;
+    const ipAddress = !isRedacted && rawIp && rawIp.toLowerCase() !== "unknown" ? rawIp : null;
+    const ipStatus = isRedacted
+      ? "redacted"
+      : ipAddress
+        ? "verified"
+        : rawIp && rawIp.toLowerCase() === "unknown"
+          ? "unverified_proxy"
+          : "not_recorded";
+    const rawUa = typeof doc.userAgent === "string" ? doc.userAgent.replace(/[\r\n\t]/g, " ").trim() : "";
+    const userAgent = !isRedacted && rawUa ? rawUa.slice(0, 256) : null;
     const ts = doc.timestamp;
     const createdAt = ts ? new Date(ts).toISOString() : null;
 
@@ -86,7 +118,7 @@ export async function getAggregatedLogs(
     if (doc.source === "admin_audit") {
       appName = "Platform Console";
     } else if (doc.source === "session") {
-      appName = "Unknown application";
+      appName = "Client not recorded";
     } else {
       appName = doc.clientName || doc.clientId || (doc.clientId === null ? "Platform Console" : null);
     }
@@ -98,6 +130,9 @@ export async function getAggregatedLogs(
       action: doc.eventType || "auth_event",
       outcome: doc.outcome || null,
       ipAddress,
+      ipStatus,
+      userAgent,
+      source: doc.source || "auth_events",
       createdAt,
       appName,
       applicationName: appName,

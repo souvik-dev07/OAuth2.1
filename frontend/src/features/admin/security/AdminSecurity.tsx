@@ -153,7 +153,7 @@ export const AdminSecurity: React.FC = () => {
   return (
     <div className="flex flex-col flex-1 max-w-[800px] w-full">
         <div className="mb-6 sm:mb-8">
-          <h1 className="font-heading text-2xl sm:text-[34px] font-semibold text-foreground tracking-tight leading-tight">
+          <h1 className="font-heading text-2xl sm:text-3xl font-semibold text-foreground tracking-tight leading-tight">
             Security
           </h1>
           <p className="mt-1 font-sans text-sm text-muted-foreground">

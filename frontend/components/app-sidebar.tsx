@@ -11,6 +11,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { Terminal } from "lucide-react"
 import { BrandMark } from "@/components/BrandMark"
 
 const navItems = [
@@ -62,6 +63,12 @@ const navItems = [
         <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
       </svg>
     ),
+  },
+  {
+    to: '/admin/setup',
+    label: 'Setup & docs',
+    end: false,
+    icon: <Terminal className="size-[18px]" strokeWidth={1.75} />,
   },
 ];
 

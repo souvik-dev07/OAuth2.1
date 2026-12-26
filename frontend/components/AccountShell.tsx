@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import { ArrowLeft, ArrowLeftRight } from "lucide-react";
 import { BrandMark } from "./BrandMark";
 import { ThemeToggle } from "./ThemeToggle";
@@ -31,11 +31,7 @@ export function AccountShell({
   return (
     <div className="min-h-dvh w-full bg-background text-foreground flex flex-col">
       <header
-        className={
-          isHome
-            ? "w-full border-b border-border/40 bg-background/95 backdrop-blur-sm sticky top-0 z-30"
-            : "sticky top-0 z-30 w-full border-b border-border bg-card/95 backdrop-blur-sm"
-        }
+        className="sticky top-0 z-30 w-full border-b border-border bg-card/95 backdrop-blur-sm"
       >
         <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -70,6 +66,32 @@ export function AccountShell({
             <ThemeToggle />
           </div>
         </div>
+        <nav
+          aria-label="Account navigation"
+          className="w-full max-w-4xl mx-auto px-4 sm:px-6 flex items-center gap-5 overflow-x-auto"
+        >
+          {([
+            { to: "/account", label: "Overview", end: true },
+            { to: "/account/profile", label: "Personal info", end: false },
+            { to: "/account/privacy", label: "Privacy", end: false },
+            { to: "/account/data", label: "Export & delete", end: false },
+          ] as const).map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) =>
+                `shrink-0 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
+                  isActive
+                    ? "border-primary text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
+                }`
+              }
+            >
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
       </header>
 
       <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8">

@@ -13,12 +13,13 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
 
   const isAuthPage = location.pathname === '/auth';
   const isAccountPage = location.pathname.startsWith('/account');
+  const hasOwnChrome = isAuthPage || isAccountPage || location.pathname === '/consent' || location.pathname === '/two-factor';
 
   if (isAuthPage && !isValid) {
     return <InvalidRequest reason="missing_params" />;
   }
 
-  const showFloatingChrome = !isAuthPage && !isAccountPage;
+  const showFloatingChrome = !hasOwnChrome;
 
   return (
     <TooltipProvider>

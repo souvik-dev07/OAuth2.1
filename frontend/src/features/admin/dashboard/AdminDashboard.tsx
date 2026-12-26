@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
+import { Activity, AppWindow, ArrowRight, RefreshCw, ShieldCheck, Users, CheckCircle2 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useAdminStore } from '@/lib/adminStore';
+import { summarizeUserAgent } from '@/lib/userAgent';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { toast } from 'sonner';
 
@@ -37,26 +39,26 @@ const StatCard = React.memo(
     helperText: string;
     accent?: 'none' | 'motorsport';
   }) => (
-    <Card accent={accent} className="transition-[transform,box-shadow,border-color] duration-160 ease-standard hover:-translate-y-0.5 hover:shadow-xs relative overflow-hidden">
+    <Card accent={accent} className="transition-colors duration-150 hover:border-primary/35 relative overflow-hidden">
       <CardContent className="p-5 sm:p-6">
         <div className="flex items-center justify-between mb-3">
           <span className="font-sans text-xs font-medium text-muted-foreground">
             {label}
           </span>
-          <div className="size-8 rounded-md bg-secondary border border-border flex items-center justify-center text-muted-foreground">
+          <div className="size-8 rounded-lg bg-secondary border border-border flex items-center justify-center text-muted-foreground">
             {icon}
           </div>
         </div>
 
         {loading ? (
-          <div className="h-9 w-20 rounded-md bg-secondary animate-pulse mt-1" />
+          <div className="h-8 w-20 rounded-md bg-secondary animate-pulse mt-1" />
         ) : (
-          <div className="font-heading text-[34px] leading-tight font-semibold text-foreground tracking-tight">
+          <div className="font-heading text-3xl leading-tight font-semibold text-foreground tracking-tight tabular-nums">
             {value ?? '—'}
           </div>
         )}
 
-        <div className="mt-2 font-sans text-xs text-muted-foreground">
+        <div className="mt-2 font-sans text-xs text-muted-foreground tabular-nums">
           {helperText}
         </div>
       </CardContent>
@@ -105,7 +107,7 @@ export const AdminDashboard: React.FC = () => {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-heading text-2xl sm:text-[34px] font-semibold text-foreground tracking-tight leading-tight">
+          <h1 className="font-heading text-2xl sm:text-3xl font-semibold text-foreground tracking-tight leading-tight">
             Overview
           </h1>
           <p className="mt-1 font-sans text-sm text-muted-foreground max-w-2xl">
@@ -114,6 +116,11 @@ export const AdminDashboard: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
+          <NavLink to="/admin/setup">
+            <Button variant="outline" size="sm" className="h-9 px-3.5 text-xs">
+              Setup guide
+            </Button>
+          </NavLink>
           <Button 
             variant="outline" 
             size="sm" 
@@ -124,10 +131,7 @@ export const AdminDashboard: React.FC = () => {
             disabled={statsLoading}
             className="h-9 px-3.5 self-start sm:self-auto shrink-0 gap-1.5"
           >
-            <svg className={`size-3.5 ${statsLoading ? 'animate-spin' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-              <path d="M21 3v5h-5" />
-            </svg>
+            <RefreshCw className={`size-3.5 ${statsLoading ? 'animate-spin' : ''}`} />
             Refresh
           </Button>
         </div>
@@ -136,50 +140,33 @@ export const AdminDashboard: React.FC = () => {
       {/* 4 KPI Metrics Row */}
       <div className="grid gap-4 sm:gap-5 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
-          label="Total Applications"
+          label="Applications"
           value={stats?.totalClients ?? null}
           loading={statsLoading && !stats}
           helperText={`${stats?.activeClients ?? 0} active`}
           accent="motorsport"
-          icon={
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" />
-            </svg>
-          }
+          icon={<AppWindow className="size-4" />}
         />
         <StatCard
-          label="Total Users"
+          label="Users"
           value={stats?.totalUsers ?? null}
           loading={statsLoading && !stats}
-          helperText="Enrolled platform users"
-          icon={
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
-            </svg>
-          }
+          helperText="Enrolled platform accounts"
+          icon={<Users className="size-4" />}
         />
         <StatCard
           label="New sessions (24h)"
           value={stats?.recentLogins ?? null}
           loading={statsLoading && !stats}
-          helperText="Created in last 24h"
-          icon={
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-            </svg>
-          }
+          helperText="Created in the last 24 hours"
+          icon={<Activity className="size-4" />}
         />
         <StatCard
-          label="Active Sessions"
+          label="Active sessions"
           value={stats?.activeSessions ?? null}
           loading={statsLoading && !stats}
-          helperText="Current active sessions"
-          icon={
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="10" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
-          }
+          helperText="Currently valid sessions"
+          icon={<CheckCircle2 className="size-4" />}
         />
       </div>
 
@@ -205,9 +192,10 @@ export const AdminDashboard: React.FC = () => {
                   </span>
                   <NavLink
                     to="/admin/logs"
-                    className="font-sans text-xs text-primary hover:underline font-medium"
+                    className="inline-flex items-center gap-1 font-sans text-xs text-primary hover:underline font-medium"
                   >
-                    View audit log →
+                    View audit logs
+                    <ArrowRight className="size-3" />
                   </NavLink>
                 </div>
               </div>
@@ -215,39 +203,35 @@ export const AdminDashboard: React.FC = () => {
               {recentActivity.length === 0 ? (
                 <div className="py-12 my-auto text-center font-sans text-sm text-muted-foreground flex flex-col items-center justify-center flex-1">
                   <div className="size-10 rounded-full bg-secondary border border-border flex items-center justify-center text-muted-foreground mb-3">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                    </svg>
+                    <ShieldCheck className="size-4" />
                   </div>
-                  <span>No recent sign-ins.</span>
+                  <span>No recent sign-ins recorded.</span>
                 </div>
               ) : (
                 <div className="divide-y divide-border/40 pt-1 flex-1">
                   {recentActivity.map((activity, idx) => {
                     const date = activity.timestamp ? new Date(activity.timestamp) : null;
                     const absoluteTime = date ? `${date.toISOString()} (${date.toUTCString()})` : '';
+                    const device = summarizeUserAgent(activity.userAgent);
                     return (
                       <div key={activity.id || idx} className="py-3 px-2 rounded-md hover:bg-secondary/40 transition-colors duration-120 flex items-center justify-between gap-3 text-xs font-sans">
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="size-2 rounded-full bg-emerald-500/80 shrink-0" />
+                          <div className="size-2 rounded-full bg-success shrink-0" />
                           <div className="min-w-0">
-                            <span className="font-mono font-medium text-foreground block truncate">
-                              {activity.ipAddress || 'Unknown IP'}
+                            <span className="font-mono font-medium text-foreground block truncate tabular-nums">
+                              {activity.ipAddress || 'IP unavailable'}
                             </span>
-                            <span className="text-muted-foreground text-[11px] block truncate">
-                              {activity.userAgent || 'Web Client'}
+                            <span className="text-muted-foreground text-xs block truncate" title={activity.userAgent || undefined}>
+                              {device ? device.title : 'Browser not recorded'}
                             </span>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-3 shrink-0">
-                          <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-sans font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                            session_created
-                          </span>
                           <time 
                             dateTime={activity.timestamp || undefined} 
                             title={absoluteTime}
-                            className="text-muted-foreground font-sans text-xs shrink-0"
+                            className="text-muted-foreground font-mono text-xs shrink-0 tabular-nums"
                           >
                             {formatRelativeTime(activity.timestamp)}
                           </time>
@@ -266,7 +250,7 @@ export const AdminDashboard: React.FC = () => {
               <div className="flex items-center justify-between pb-3.5 border-b border-border/60">
                 <div>
                   <h2 className="font-heading text-base sm:text-lg font-medium text-foreground">
-                    Registered Applications
+                    Registered applications
                   </h2>
                   <p className="font-sans text-xs text-muted-foreground mt-0.5">
                     Active client identity and permission profiles
@@ -274,9 +258,10 @@ export const AdminDashboard: React.FC = () => {
                 </div>
                 <NavLink
                   to="/admin/clients"
-                  className="font-sans text-xs text-primary hover:underline font-medium"
+                  className="inline-flex items-center gap-1 font-sans text-xs text-primary hover:underline font-medium"
                 >
-                  Manage all ({clients?.length ?? 0}) →
+                  Manage all ({clients?.length ?? 0})
+                  <ArrowRight className="size-3" />
                 </NavLink>
               </div>
 

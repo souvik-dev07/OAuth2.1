@@ -1,3 +1,5 @@
+export type AuditIpStatus = "verified" | "unverified_proxy" | "redacted" | "not_recorded";
+
 export interface NormalizedLogEntry {
   eventId?: string | null;
   userId: string;
@@ -5,6 +7,9 @@ export interface NormalizedLogEntry {
   action: string;
   outcome: string | null;
   ipAddress: string | null;
+  ipStatus?: AuditIpStatus;
+  userAgent?: string | null;
+  source?: "auth_events" | "admin_audit" | "session" | string;
   createdAt: string | null;
   appName?: string | null;
   applicationName?: string | null;

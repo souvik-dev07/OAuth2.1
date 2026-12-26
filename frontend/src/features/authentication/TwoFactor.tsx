@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Card, CardContent } from '@/components/ui/card';
 import { toast } from 'sonner';
+import { AlertCircle } from 'lucide-react';
 import { BrandMark } from '@/components/BrandMark';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { ThemeToggle } from '@/components/ThemeToggle';
@@ -211,10 +212,8 @@ export const TwoFactor: React.FC = () => {
             </div>
 
             {error && (
-              <div role="alert" className="mb-4 rounded-lg border border-destructive/20 bg-destructive/10 p-3.5 font-sans text-xs text-destructive flex items-center gap-2.5">
-                <svg className="size-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
+              <div role="alert" className="mb-4 rounded-lg border border-destructive/25 bg-destructive/10 p-3.5 font-sans text-xs text-destructive flex items-center gap-2.5">
+                <AlertCircle className="size-4 shrink-0" />
                 <span>{error}</span>
               </div>
             )}
@@ -266,7 +265,7 @@ export const TwoFactor: React.FC = () => {
 
               <Button
                 type="submit"
-                className="w-full h-11 font-medium rounded-pill mt-2"
+                className="w-full h-10 font-medium rounded-lg mt-2"
                 disabled={loading || !code.trim()}
               >
                 {loading ? 'Verifying...' : 'Verify and continue'}

@@ -13,7 +13,33 @@ import {
 } from '@/components/ui/select';
 import { useAdminStore, type LogEntry, type LogsQuery } from '@/lib/adminStore';
 import { usePageTitle } from '@/hooks/usePageTitle';
-import { AlertCircle, RotateCcw, Search, X } from 'lucide-react';
+import { AlertCircle, Check, ChevronDown, ChevronRight, Copy, RefreshCw, RotateCcw, Search, Settings, X } from 'lucide-react';
+import { summarizeUserAgent } from '@/lib/userAgent';
+import { toast } from 'sonner';
+
+type LogDensity = 'compact' | 'default';
+const LOG_DENSITY_KEY = 'mauth.ui.logs.density';
+
+function readLogDensity(): LogDensity {
+  try {
+    return localStorage.getItem(LOG_DENSITY_KEY) === 'compact' ? 'compact' : 'default';
+  } catch {
+    return 'default';
+  }
+}
+
+function ipStatusBadge(status?: string): { label: string; variant: 'success' | 'warning' | 'secondary' | 'outline' } {
+  switch (status) {
+    case 'verified':
+      return { label: 'Verified IP', variant: 'success' };
+    case 'unverified_proxy':
+      return { label: 'Unverified proxy', variant: 'warning' };
+    case 'redacted':
+      return { label: 'Redacted', variant: 'secondary' };
+    default:
+      return { label: 'Not recorded', variant: 'outline' };
+  }
+}
 
 function formatDate(iso: string | null | undefined): { local: string; utc: string } {
   if (!iso) return { local: 'Unknown', utc: '' };
@@ -124,7 +150,34 @@ export const AdminLogs: React.FC = () => {
   const [pageSize, setPageSize] = useState(20);
   const [actionFilter, setActionFilter] = useState('all');
   const [outcomeFilter, setOutcomeFilter] = useState('all');
+  const [density, setDensity] = useState<LogDensity>(readLogDensity);
+  const [expandedRow, setExpandedRow] = useState<string | null>(null);
+  const [copiedRow, setCopiedRow] = useState<string | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const updateDensity = (next: LogDensity) => {
+    setDensity(next);
+    try { localStorage.setItem(LOG_DENSITY_KEY, next); } catch { /* ignore */ }
+  };
+
+  const copyPayload = async (rowKey: string, log: LogEntry) => {
+    const safePayload = {
+      eventId: log.eventId || null,
+      source: log.source || 'auth_events',
+      action: log.action,
+      outcome: log.outcome || 'unknown',
+      clientId: log.clientId || null,
+      ipStatus: log.ipStatus || 'not_recorded',
+      reason: log.reason || null,
+      details: log.details || null,
+    };
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(JSON.stringify(safePayload, null, 2));
+    } catch { /* ignore */ }
+    setCopiedRow(rowKey);
+    toast.success('Event JSON copied');
+    setTimeout(() => setCopiedRow((prev) => (prev === rowKey ? null : prev)), 1500);
+  };
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -193,7 +246,7 @@ export const AdminLogs: React.FC = () => {
     <div className="flex flex-col flex-1">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
         <div>
-          <h1 className="font-heading text-2xl sm:text-[34px] font-semibold text-foreground tracking-tight leading-tight">
+          <h1 className="font-heading text-2xl sm:text-3xl font-semibold text-foreground tracking-tight leading-tight">
             Audit logs
           </h1>
           <p className="mt-1 font-sans text-sm text-muted-foreground">
@@ -202,7 +255,17 @@ export const AdminLogs: React.FC = () => {
         </div>
         
         <div className="flex items-center gap-2.5 self-start sm:self-auto flex-wrap">
-          <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-sans text-muted-foreground bg-secondary/40 border border-border">
+          <Select value={density} onValueChange={(v) => updateDensity(v as LogDensity)}>
+            <SelectTrigger className="h-9 w-[112px] text-xs" aria-label="Log row density">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="default" className="text-xs">Default</SelectItem>
+              <SelectItem value="compact" className="text-xs">Compact</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-sans text-muted-foreground bg-secondary/40 border border-border">
             <RotateCcw className="size-3 text-muted-foreground" />
             30s auto refresh
           </span>
@@ -215,10 +278,7 @@ export const AdminLogs: React.FC = () => {
             className="h-9 w-9 rounded-md shrink-0"
             aria-label="Refresh logs"
           >
-            <svg className={`size-3.5 ${loading ? 'animate-spin' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-              <path d="M21 3v5h-5" />
-            </svg>
+            <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
           </Button>
         </div>
       </div>
@@ -362,9 +422,9 @@ export const AdminLogs: React.FC = () => {
                       <span className="text-muted-foreground shrink-0">{context}</span>
                     </div>
 
-                    <div className="flex items-center justify-between pt-1 border-t border-border text-[11px] font-mono text-muted-foreground">
-                      <span>IP Address:</span>
-                      <span>{log.ipAddress && log.ipAddress.toLowerCase() !== 'unknown' ? log.ipAddress : 'Unknown'}</span>
+                    <div className="flex items-center justify-between pt-1 border-t border-border text-[11px] font-mono text-muted-foreground tabular-nums">
+                      <span>IP address</span>
+                      <span>{log.ipAddress && log.ipAddress.toLowerCase() !== 'unknown' ? log.ipAddress : 'Not recorded'}</span>
                     </div>
                   </CardContent>
                 </Card>
@@ -372,91 +432,160 @@ export const AdminLogs: React.FC = () => {
             })}
           </div>
 
-          {/* Desktop Table (>= md) */}
+          {/* Desktop Table (>= md) with inline expandable inspector */}
           <div className="hidden md:block border border-border rounded-xl overflow-hidden bg-card">
             <Table>
               <TableHeader className="bg-secondary/40 border-b border-border">
                 <TableRow>
-                  <TableHead className="w-[210px] text-xs font-medium text-muted-foreground">Timestamp</TableHead>
-                  <TableHead className="text-xs font-medium text-muted-foreground">Subject</TableHead>
-                  <TableHead className="w-[180px] text-xs font-medium text-muted-foreground">Event</TableHead>
-                  <TableHead className="w-[110px] text-xs font-medium text-muted-foreground">Outcome</TableHead>
-                  <TableHead className="w-[140px] text-xs font-medium text-muted-foreground">Context</TableHead>
-                  <TableHead className="w-[140px] text-right text-xs font-medium text-muted-foreground">IP address</TableHead>
+                  <TableHead scope="col" className="w-[36px]" />
+                  <TableHead scope="col" className="w-[196px] text-xs font-medium text-muted-foreground">Timestamp</TableHead>
+                  <TableHead scope="col" className="text-xs font-medium text-muted-foreground">Subject</TableHead>
+                  <TableHead scope="col" className="w-[168px] text-xs font-medium text-muted-foreground">Event</TableHead>
+                  <TableHead scope="col" className="w-[144px] text-xs font-medium text-muted-foreground">Browser / OS</TableHead>
+                  <TableHead scope="col" className="w-[100px] text-xs font-medium text-muted-foreground">Outcome</TableHead>
+                  <TableHead scope="col" className="w-[148px] text-right text-xs font-medium text-muted-foreground">Network</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {logs.map((log, index) => {
+                  const rowKey = log.eventId || `${log.action}-${log.createdAt || index}-${index}`;
+                  const isOpen = expandedRow === rowKey;
                   const { local, utc } = formatDate(log.createdAt);
                   const isSystemAccount = !log.userEmail || log.userEmail.toLowerCase().includes('system') || log.userEmail.toLowerCase().includes('engine');
                   const outcome = getEventOutcome(log);
                   const context = getEventContext(log, isSystemAccount);
+                  const device = summarizeUserAgent(log.userAgent);
+                  const ipMeta = ipStatusBadge(log.ipStatus || (log.ipAddress ? 'verified' : 'not_recorded'));
+                  const padY = density === 'compact' ? 'py-2' : 'py-3';
 
                   return (
-                    <TableRow 
-                      key={index} 
-                      className="hover:bg-secondary/30 transition-colors border-b border-border/70"
-                    >
-                      <TableCell className="font-mono text-xs text-muted-foreground py-3" title={utc}>
-                        {local}
-                      </TableCell>
-                      <TableCell className="py-3">
-                        {log.userEmail ? (
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            {isSystemAccount ? (
-                              <div className="size-6 rounded-full bg-secondary border border-border flex items-center justify-center text-muted-foreground shrink-0">
-                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                  <circle cx="12" cy="12" r="3" />
-                                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                                </svg>
-                              </div>
-                            ) : (
-                              <div className="size-6 rounded-full bg-secondary border border-border flex items-center justify-center font-mono text-[10px] font-semibold text-foreground uppercase shrink-0">
-                                {log.userEmail.charAt(0)}
-                              </div>
-                            )}
-                            <span className="font-sans text-sm font-medium text-foreground truncate">{log.userEmail}</span>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-2.5">
-                            <div className="size-6 rounded-full bg-secondary border border-border flex items-center justify-center text-muted-foreground shrink-0">
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <circle cx="12" cy="12" r="3" />
-                                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                              </svg>
+                    <React.Fragment key={rowKey}>
+                      <TableRow
+                        tabIndex={0}
+                        aria-expanded={isOpen}
+                        onClick={() => setExpandedRow((prev) => (prev === rowKey ? null : rowKey))}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setExpandedRow((prev) => (prev === rowKey ? null : rowKey));
+                          }
+                        }}
+                        className={`cursor-pointer transition-colors border-b border-border/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${isOpen ? 'bg-secondary/45' : 'hover:bg-secondary/30'}`}
+                      >
+                        <TableCell className={`${padY} pr-0 text-muted-foreground`}>
+                          {isOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                        </TableCell>
+                        <TableCell className={`font-mono text-xs text-muted-foreground ${padY} tabular-nums`} title={utc}>
+                          {local}
+                        </TableCell>
+                        <TableCell className={padY}>
+                          {log.userEmail ? (
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {isSystemAccount ? (
+                                <div className="size-6 rounded-full bg-secondary border border-border flex items-center justify-center text-muted-foreground shrink-0">
+                                  <Settings className="size-3" />
+                                </div>
+                              ) : (
+                                <div className="size-6 rounded-full bg-secondary border border-border flex items-center justify-center font-mono text-[10px] font-semibold text-foreground uppercase shrink-0">
+                                  {log.userEmail.charAt(0)}
+                                </div>
+                              )}
+                              <span className="font-sans text-sm font-medium text-foreground truncate">{log.userEmail}</span>
                             </div>
-                            <code className="font-mono text-xs bg-secondary px-2 py-0.5 rounded border border-border text-muted-foreground truncate">
-                              {log.userId?.slice(0, 16)}...
-                            </code>
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell className="py-3">
-                        <Badge variant={getActionVariant(log.action)}>
-                          {formatActionLabel(log.action)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="py-3">
-                        <Badge 
-                          variant={outcome.variant === 'success' ? 'success' : outcome.variant === 'destructive' ? 'destructive' : 'outline'}
-                          className="text-[11px]"
-                        >
-                          {outcome.label}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="py-3 font-sans text-xs text-muted-foreground">
-                        {context}
-                      </TableCell>
-                      <TableCell className="text-right py-3">
-                        <code className="font-mono text-xs text-muted-foreground">
-                          {log.ipAddress && log.ipAddress.toLowerCase() !== 'unknown' ? log.ipAddress : 'Unknown'}
-                        </code>
-                      </TableCell>
-                    </TableRow>
+                          ) : (
+                            <div className="flex items-center gap-2.5">
+                              <div className="size-6 rounded-full bg-secondary border border-border flex items-center justify-center text-muted-foreground shrink-0">
+                                <Settings className="size-3" />
+                              </div>
+                              <code className="font-mono text-xs bg-secondary px-2 py-0.5 rounded border border-border text-muted-foreground truncate tabular-nums">
+                                {log.userId ? `${log.userId.slice(0, 16)}…` : 'Redacted'}
+                              </code>
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell className={padY}>
+                          <Badge variant={getActionVariant(log.action)}>
+                            {formatActionLabel(log.action)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className={`${padY} text-xs text-muted-foreground truncate max-w-[144px]`} title={log.userAgent || undefined}>
+                          {device ? device.title : 'Not recorded'}
+                        </TableCell>
+                        <TableCell className={padY}>
+                          <Badge
+                            variant={outcome.variant === 'success' ? 'success' : outcome.variant === 'destructive' ? 'destructive' : 'outline'}
+                            className="text-[11px]"
+                          >
+                            {outcome.label}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className={`text-right ${padY}`}>
+                          {log.ipAddress && log.ipAddress.toLowerCase() !== 'unknown' ? (
+                            <code className="font-mono text-xs text-muted-foreground tabular-nums">{log.ipAddress}</code>
+                          ) : (
+                            <Badge variant={ipMeta.variant} className="text-[10px]">{ipMeta.label}</Badge>
+                          )}
+                        </TableCell>
+                      </TableRow>
+
+                      {isOpen && (
+                        <TableRow className="bg-background/70 hover:bg-background/70 border-b border-border">
+                          <TableCell colSpan={7} className="p-4 sm:p-5">
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                              <div className="rounded-xl border border-border bg-card p-3.5 space-y-2 text-xs">
+                                <p className="font-medium text-foreground pb-1 border-b border-border/60">Event provenance</p>
+                                <div className="flex justify-between gap-3"><span className="text-muted-foreground">Event ID</span><code className="font-mono text-[11px] text-foreground truncate">{log.eventId || 'Not recorded'}</code></div>
+                                <div className="flex justify-between gap-3"><span className="text-muted-foreground">Source</span><code className="font-mono text-[11px] text-foreground">{log.source || 'auth_events'}</code></div>
+                                <div className="flex justify-between gap-3"><span className="text-muted-foreground">Context</span><span className="text-foreground truncate">{context}</span></div>
+                                <div className="flex justify-between gap-3"><span className="text-muted-foreground">Timestamp (UTC)</span><code className="font-mono text-[11px] text-foreground tabular-nums">{utc || 'Not recorded'}</code></div>
+                                <div className="flex justify-between gap-3"><span className="text-muted-foreground">IP provenance</span><Badge variant={ipMeta.variant} className="text-[10px]">{ipMeta.label}</Badge></div>
+                                {log.reason && (
+                                  <div className="flex justify-between gap-3"><span className="text-muted-foreground">Reason</span><code className="font-mono text-[11px] text-warning">{log.reason}</code></div>
+                                )}
+                              </div>
+                              <div className="space-y-2">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-xs font-medium text-foreground">Allowlisted event metadata</span>
+                                  <Button type="button" size="sm" variant="outline" className="h-7 px-2.5 text-[11px] gap-1" onClick={(e) => { e.stopPropagation(); void copyPayload(rowKey, log); }}>
+                                    {copiedRow === rowKey ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+                                    {copiedRow === rowKey ? 'Copied' : 'Copy JSON'}
+                                  </Button>
+                                </div>
+                                <pre className="rounded-xl border border-border bg-card p-3.5 font-mono text-[11px] leading-relaxed text-foreground overflow-x-auto max-h-44">
+                                  {JSON.stringify(
+                                    {
+                                      eventId: log.eventId || null,
+                                      source: log.source || 'auth_events',
+                                      action: log.action,
+                                      outcome: log.outcome || 'unknown',
+                                      clientId: log.clientId || null,
+                                      ipStatus: log.ipStatus || (log.ipAddress ? 'verified' : 'not_recorded'),
+                                      reason: log.reason || null,
+                                      details: log.details || null,
+                                    },
+                                    null,
+                                    2
+                                  )}
+                                </pre>
+                              </div>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </React.Fragment>
                   );
                 })}
               </TableBody>
             </Table>
+          </div>
+
+          {/* Network provenance legend */}
+          <div className="hidden md:flex items-center gap-3 flex-wrap rounded-xl border border-border bg-card px-4 py-2.5 text-[11px] text-muted-foreground">
+            <span>Network legend:</span>
+            <Badge variant="success" className="text-[10px]">Verified IP</Badge>
+            <Badge variant="warning" className="text-[10px]">Unverified proxy (no TRUSTED_PROXY_CIDRS)</Badge>
+            <Badge variant="secondary" className="text-[10px]">Redacted (privacy policy)</Badge>
+            <Badge variant="outline" className="text-[10px]">Not recorded (legacy row)</Badge>
           </div>
 
           {/* Server-Side Pagination */}

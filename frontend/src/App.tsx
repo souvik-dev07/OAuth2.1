@@ -4,8 +4,8 @@ import { AdminRoute } from '@/components/AdminRoute';
 import { Layout } from '@/components/Layout';
 import { RouteLoader } from '@/components/RouteLoader';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { SignIn } from '@/src/features/authentication/SignIn';
 
-const SignIn = lazy(() => import('@/src/features/authentication/SignIn').then((module) => ({ default: module.SignIn })));
 const Register = lazy(() => import('@/src/features/registration/Register').then((module) => ({ default: module.Register })));
 const VerifyEmail = lazy(() => import('@/src/features/registration/VerifyEmail').then((module) => ({ default: module.VerifyEmail })));
 const CompleteRegistration = lazy(() =>
@@ -50,6 +50,9 @@ const AdminTwoFactor = lazy(() =>
 const AdminSecurity = lazy(() =>
   import('@/src/features/admin/security/AdminSecurity').then((module) => ({ default: module.AdminSecurity }))
 );
+const DeveloperSetup = lazy(() =>
+  import('@/src/features/admin/setup/DeveloperSetup').then((module) => ({ default: module.DeveloperSetup }))
+);
 const AdminLayout = lazy(() =>
   import('@/src/features/admin/AdminLayout').then((module) => ({ default: module.AdminLayout }))
 );
@@ -93,6 +96,7 @@ const router = createBrowserRouter([
       { path: 'clients', element: <AdminClients /> },
       { path: 'logs', element: <AdminLogs /> },
       { path: 'security', element: <AdminSecurity /> },
+      { path: 'setup', element: <DeveloperSetup /> },
     ],
   },
   { path: '*', element: withLayout(<NotFound />) },

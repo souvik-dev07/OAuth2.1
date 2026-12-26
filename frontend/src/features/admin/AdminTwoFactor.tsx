@@ -7,6 +7,7 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { toast } from 'sonner';
+import { AlertCircle } from 'lucide-react';
 import { BrandMark } from '@/components/BrandMark';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { ThemeToggle } from '@/components/ThemeToggle';
@@ -175,10 +176,8 @@ export const AdminTwoFactor: React.FC = () => {
             </div>
 
             {error && (
-              <div role="alert" className="mb-4 rounded-lg border border-destructive/20 bg-destructive/10 p-3.5 font-sans text-xs text-destructive flex items-center gap-2.5">
-                <svg className="size-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
+              <div role="alert" className="mb-4 rounded-lg border border-destructive/25 bg-destructive/10 p-3.5 font-sans text-xs text-destructive flex items-center gap-2.5">
+                <AlertCircle className="size-4 shrink-0" />
                 <span>{error}</span>
               </div>
             )}
@@ -236,7 +235,7 @@ export const AdminTwoFactor: React.FC = () => {
                 )}
               </div>
 
-              <Button type="submit" className="w-full h-11 font-medium rounded-pill mt-2" disabled={loading || !code}>
+              <Button type="submit" className="w-full h-10 font-medium rounded-lg mt-2" disabled={loading || !code}>
                 {loading ? 'Verifying...' : 'Verify'}
               </Button>
             </form>
@@ -253,7 +252,7 @@ export const AdminTwoFactor: React.FC = () => {
               type="button"
               variant="outline"
               onClick={toggleMode}
-              className="w-full h-11 text-xs rounded-pill"
+              className="w-full h-10 text-xs rounded-lg"
             >
               {mode === 'totp' ? 'Use a recovery code instead' : 'Use authenticator app'}
             </Button>

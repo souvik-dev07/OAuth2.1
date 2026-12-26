@@ -40,12 +40,14 @@ export async function handleGetStats(c: any): Promise<Response> {
         const ipAddress = (rawIp && rawIp.toLowerCase() !== "unknown") ? rawIp : null;
         const ts = log.createdAt || log.updatedAt;
         const timestamp = ts ? new Date(ts).toISOString() : null;
+        const rawUa = typeof log.userAgent === "string" ? log.userAgent.replace(/[\r\n\t]/g, " ").trim() : "";
+        const userAgent = rawUa ? rawUa.slice(0, 256) : null;
         return {
           id: log.id || log._id?.toString(),
           type: "session_created",
           userId: log.userId,
           ipAddress,
-          userAgent: log.userAgent ? log.userAgent.split(" ")[0] : null,
+          userAgent,
           timestamp,
         };
       }),

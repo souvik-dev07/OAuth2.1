@@ -8,6 +8,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { AppSidebar } from "@/components/app-sidebar"
 import { Separator } from "@/components/ui/separator"
 import { ContentSkeleton } from "@/components/ContentSkeleton"
+import { LogOut } from 'lucide-react';
 import { cn } from "@/lib/utils"
 import {
   SidebarInset,
@@ -37,7 +38,15 @@ export const AdminLayout: React.FC = () => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  const user = (session as { user?: { name?: string; email?: string } } | null)?.user;
+  const user = (session as { user?: { name?: string; email?: string; role?: string } } | null)?.user;
+  const roleLabel =
+    user?.role === 'super-admin' || user?.role === 'super_admin'
+      ? 'Super admin'
+      : user?.role === 'app-admin' || user?.role === 'app_admin'
+        ? 'App admin'
+        : user?.role === 'admin'
+          ? 'Admin'
+          : 'Administrator';
 
   const handleSignOut = useCallback(async () => {
     try {
@@ -53,6 +62,7 @@ export const AdminLayout: React.FC = () => {
     if (path.includes('/clients')) return 'Applications';
     if (path.includes('/logs')) return 'Audit logs';
     if (path.includes('/security')) return 'Security';
+    if (path.includes('/setup')) return 'Setup & docs';
     return 'Overview';
   }, [location.pathname]);
 
@@ -95,8 +105,8 @@ export const AdminLayout: React.FC = () => {
                       <p className="font-sans text-xs font-medium text-foreground leading-none">
                         {user?.name || 'Administrator'}
                       </p>
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-medium tracking-wider uppercase bg-secondary text-foreground border border-border">
-                        SUPER
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-sans font-medium bg-secondary text-muted-foreground border border-border">
+                        {roleLabel}
                       </span>
                     </div>
                     <p className="font-mono text-[11px] text-muted-foreground mt-1 leading-none max-w-[180px] truncate">
@@ -128,11 +138,7 @@ export const AdminLayout: React.FC = () => {
                       onClick={handleSignOut} 
                       aria-label="Sign out"
                     >
-                      <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                        <polyline points="16 17 21 12 16 7" />
-                        <line x1="21" y1="12" x2="9" y2="12" />
-                      </svg>
+                      <LogOut className="size-4" />
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent side="bottom">

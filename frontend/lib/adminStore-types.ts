@@ -56,16 +56,24 @@ export interface OAuthClient {
   updated_at?: string | Date;
 }
 
+export type AuditIpStatus = 'verified' | 'unverified_proxy' | 'redacted' | 'not_recorded';
+
 export interface LogEntry {
+  eventId?: string | null;
   userId: string;
   userEmail: string | null;
   action: string;
   ipAddress: string | null;
+  ipStatus?: AuditIpStatus;
+  userAgent?: string | null;
+  source?: string;
   createdAt: string | null;
   appName?: string | null;
   applicationName?: string | null;
   outcome?: string | null;
   clientId?: string | null;
+  reason?: string | null;
+  details?: Record<string, unknown> | null;
 }
 
 export interface LogsQuery {
