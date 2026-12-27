@@ -80,6 +80,8 @@ export const SignIn: React.FC = () => {
     if (searchParams.get('client_id') && searchParams.get('redirect_uri')) {
       const oauthParams = new URLSearchParams(searchParams);
       oauthParams.delete('prompt');
+      oauthParams.delete('transaction_id');
+      oauthParams.delete('selection_revision');
       return `/api/auth/oauth2/authorize?${oauthParams.toString()}`;
     }
 
@@ -163,23 +165,27 @@ export const SignIn: React.FC = () => {
     return () => { active = false; };
   }, [callbackURL, searchParams, transactionId]);
 
-  const selectEntryAndContinue = async (entryId: string, rev = selectionRevision) => {
+  const selectEntryAndContinue = async (entryId: string, rev = selectionRevision): Promise<boolean> => {
     setSelectingEntryId(entryId);
     setChooserError(null);
     if (!transactionId) {
       try {
         const issued = await issueOwnerContext(entryId);
         if (!issued) {
-          setChooserError('Unable to continue with that account. Please sign in again.');
-          return;
+          const msg = 'Unable to continue with that account. Please sign in again.';
+          setChooserError(msg);
+          setError(msg);
+          return false;
         }
         setRedirecting(true);
         // Preserve in-memory tab-scoped owner context handle via client-side navigation.
         navigate(callbackURL || '/account');
-        return;
+        return true;
       } catch {
-        setChooserError('Network error while selecting account.');
-        return;
+        const msg = 'Network error while selecting account.';
+        setChooserError(msg);
+        setError(msg);
+        return false;
       } finally {
         setSelectingEntryId(null);
       }
@@ -195,18 +201,39 @@ export const SignIn: React.FC = () => {
       if (res.ok && data?.redirectTo) {
         setRedirecting(true);
         window.location.assign(data.redirectTo);
-        return;
+        return true;
       }
       if (data?.requiresReauth) {
-        setChooserError('Fresh authentication is required for this account.');
+        const msg = 'Fresh authentication is required for this account.';
+        setChooserError(msg);
+        setError(msg);
         setShowCredentialForm(true);
-        return;
+        return false;
       }
-      setChooserError(data?.code === 'ERR_PRIVATE_APP_ACCESS_DENIED'
+      if (res.status === 404 && data?.code === 'ERR_TX_NOT_FOUND') {
+        // Stale/expired OAuth transaction (e.g. tab left open past 10m TTL).
+        // If we still have the original validated OAuth authorize params, restart cleanly once.
+        if (callbackURL && callbackURL.startsWith('/api/auth/oauth2/authorize?')) {
+          setRedirecting(true);
+          window.location.assign(callbackURL);
+          return true;
+        }
+        const msg = 'Your sign-in session expired. Please return to your app and start sign-in again.';
+        setChooserError(msg);
+        setError(msg);
+        return false;
+      }
+      const msg = data?.code === 'ERR_PRIVATE_APP_ACCESS_DENIED'
         ? 'Your selected account does not have access to this private application.'
-        : 'Unable to continue with that account. Please choose another or sign in again.');
+        : 'Unable to continue with that account. Please choose another or sign in again.';
+      setChooserError(msg);
+      setError(msg);
+      return false;
     } catch {
-      setChooserError('Network error while selecting account.');
+      const msg = 'Network error while selecting account.';
+      setChooserError(msg);
+      setError(msg);
+      return false;
     } finally {
       setSelectingEntryId(null);
     }
@@ -268,7 +295,9 @@ export const SignIn: React.FC = () => {
         return;
       }
       if (activeList.length > 1 && !target) {
-        setChooserError('Select the account you want to continue with.');
+        const msg = 'Select the account you want to continue with.';
+        setChooserError(msg);
+        setError(msg);
         setShowCredentialForm(false);
         return;
       }
@@ -337,6 +366,7 @@ export const SignIn: React.FC = () => {
       }
 
       await finishAuthenticatedNavigation(res.data as Record<string, unknown> | undefined);
+      setLoading(false);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'A network error occurred.';
       setError(msg);
@@ -367,6 +397,7 @@ export const SignIn: React.FC = () => {
         return;
       }
       await finishAuthenticatedNavigation(data, true);
+      setStepUpBusy(false);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Passkey verification failed.');
       setStepUpBusy(false);
@@ -395,6 +426,7 @@ export const SignIn: React.FC = () => {
         return;
       }
       await finishAuthenticatedNavigation(data, true);
+      setStepUpBusy(false);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Verification failed.');
       setStepUpBusy(false);

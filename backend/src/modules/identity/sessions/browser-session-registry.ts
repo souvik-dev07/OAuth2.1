@@ -127,10 +127,14 @@ export async function registerAuthenticatedSessionInBrowserSet(params: {
     }
 
     const nextEntries = [...setDoc.entries];
-    const entryId = existingIdx >= 0 ? nextEntries[existingIdx].entryId : `ent_${crypto.randomBytes(16).toString("base64url")}`;
+    const existingEntry = existingIdx >= 0 ? nextEntries[existingIdx] : null;
+    const supersededSessionId = existingEntry && existingEntry.sessionId && existingEntry.sessionId !== sessionId
+      ? existingEntry.sessionId
+      : null;
+    const entryId = existingEntry ? existingEntry.entryId : `ent_${crypto.randomBytes(16).toString("base64url")}`;
     const nextEntry: BrowserSessionEntry = {
       entryId, userId, sessionId, sessionVersion, status: "active", label,
-      addedAt: existingIdx >= 0 ? nextEntries[existingIdx].addedAt : now,
+      addedAt: existingEntry ? existingEntry.addedAt : now,
       lastUsedAt: now, signedOutAt: null,
     };
     if (existingIdx >= 0) nextEntries[existingIdx] = nextEntry;
@@ -143,6 +147,27 @@ export async function registerAuthenticatedSessionInBrowserSet(params: {
       { returnDocument: "after" }
     );
     if (updated) {
+      if (supersededSessionId) {
+        // Retire only the superseded engine session for this exact account & browser entry.
+        // Preserves other accounts in this browser and legitimate sessions in other browsers.
+        const oldSessFilters = toIdFilters([supersededSessionId]);
+        const userFilters = toIdFilters([userId]);
+        await Promise.all([
+          database.collection("session").deleteMany({
+            $and: [{ $or: [{ _id: { $in: oldSessFilters } }, { id: supersededSessionId }] }, { userId: { $in: userFilters } }],
+          }),
+          database.collection("identity_contexts").updateMany(
+            { userId, sessionId: supersededSessionId, revokedAt: null },
+            { $set: { revokedAt: now } }
+          ),
+          database.collection("oauth_transactions").updateMany(
+            { selectedUserId: userId, selectedSessionId: supersededSessionId, status: { $ne: "consumed" }, revokedAt: { $exists: false } },
+            { $set: { revokedAt: now, revokedReason: "session_replaced" } }
+          ),
+        ]).catch((err) => {
+          console.error("[SESSION_REGISTRY] Failed retiring superseded session:", err);
+        });
+      }
       return { ok: true, status: existingIdx >= 0 ? "updated" : "added", setId: setDoc.setId, entryId, nextRawProof: rawProof };
     }
     const reloaded: BrowserSessionSetDoc | null = await setsCol.findOne({ setId: setDoc.setId, revokedAt: null, expiresAt: { $gt: now } });
@@ -185,7 +210,8 @@ export async function listBrowserSetEntriesWithLiveStatus(database: Db, rawBrows
     const userDoc = userMap.get(entry.userId);
     const sessDoc = sessMap.get(entry.sessionId);
     const userValid = Boolean(userDoc && !deniedSet.has(entry.userId) && !userDoc.disabled && !userDoc.banned && userDoc.isActive !== false && !["inactive", "deleting", "deleted"].includes(userDoc.status) && !userDoc.deletedAt && (userDoc.tokenVersion ?? 1) === entry.sessionVersion);
-    const sessValid = Boolean(sessDoc && !sessDoc.revokedAt && String(sessDoc.userId) === entry.userId && new Date(sessDoc.expiresAt).getTime() > nowMs);
+    const sessExpMs = sessDoc?.expiresAt ? new Date(sessDoc.expiresAt).getTime() : NaN;
+    const sessValid = Boolean(sessDoc && !sessDoc.revokedAt && String(sessDoc.userId) === entry.userId && Number.isFinite(sessExpMs) && sessExpMs > nowMs);
     const liveStatus = entry.status === "active" && userValid && sessValid ? "active" : "signed_out";
     return { entryId: entry.entryId, status: liveStatus, label: entry.label, addedAt: entry.addedAt, lastUsedAt: entry.lastUsedAt };
   });

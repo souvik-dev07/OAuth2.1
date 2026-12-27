@@ -5,6 +5,7 @@ import { client, getDb } from "../../../infrastructure/database/mongo";
 import { authProvider } from "../../../infrastructure/better-auth/auth";
 import { getBrowserSessionCookieName } from "../sessions/browser-session-registry";
 import { IdentityContextError, resolveOwnerDashboardContext } from "../contexts/owner-contexts";
+import { recordAuthEvent } from "../../../infrastructure/database/state";
 import { computeUsernameLookup, normalizeUsername } from "../../authentication/registration/registration-crypto";
 import { AccountKeyAccessError, type AccountKeyProvider } from "../accounts/account-key-provider";
 import { resolveRuntimeProtectedDeps } from "../accounts/key-provider-factory";
@@ -75,31 +76,47 @@ async function requireRecentAuth(database: any, sessionId: string): Promise<bool
   return refTime > 0 && Date.now() - refTime <= RECENT_AUTH_WINDOW_MS;
 }
 
+export type SessionStatus = "active" | "expired" | "revoked" | "invalid";
+
+export function classifySessionStatus(s: any, nowMs = Date.now()): SessionStatus {
+  if (!s) return "invalid";
+  if (s.revokedAt) return "revoked";
+  if (!s.expiresAt) return "invalid";
+  const expMs = new Date(s.expiresAt).getTime();
+  if (!Number.isFinite(expMs)) return "invalid";
+  return expMs <= nowMs ? "expired" : "active";
+}
+
 export async function handleListOwnerSessions(c: Context) {
   const database = await getDb();
   const owner = await resolveOwner(c, database);
   if (!owner.ok) return owner.response;
 
-  const docs = await database
-    .collection("session")
-    .find({ $or: buildUserIdFilters(owner.userId) })
-    .sort({ createdAt: -1 })
-    .limit(50)
-    .toArray();
+  const userFilter = { $or: buildUserIdFilters(owner.userId) };
+  const [docs, totalCount] = await Promise.all([
+    database.collection("session").find(userFilter).sort({ createdAt: -1 }).limit(100).toArray(),
+    database.collection("session").countDocuments(userFilter),
+  ]);
 
+  const nowMs = Date.now();
   const sessions = docs.map((s: any) => {
     const id = String(s._id || s.id);
+    const createdMs = s.createdAt ? new Date(s.createdAt).getTime() : NaN;
+    const updatedMs = s.updatedAt ? new Date(s.updatedAt).getTime() : NaN;
+    const expiresMs = s.expiresAt ? new Date(s.expiresAt).getTime() : NaN;
     return {
       sessionId: id,
       current: id === owner.sessionId,
-      label: typeof s.userAgent === "string" && s.userAgent.trim() ? s.userAgent.slice(0, 80) : "Browser session",
-      createdAt: s.createdAt ? new Date(s.createdAt).toISOString() : null,
-      expiresAt: s.expiresAt ? new Date(s.expiresAt).toISOString() : null,
-      status: s.expiresAt && new Date(s.expiresAt).getTime() <= Date.now() ? "expired" : "active",
+      label: typeof s.userAgent === "string" && s.userAgent.trim() ? s.userAgent.slice(0, 128) : "Browser session",
+      createdAt: Number.isFinite(createdMs) ? new Date(createdMs).toISOString() : null,
+      lastActiveAt: Number.isFinite(updatedMs) ? new Date(updatedMs).toISOString() : null,
+      expiresAt: Number.isFinite(expiresMs) ? new Date(expiresMs).toISOString() : null,
+      status: classifySessionStatus(s, nowMs),
     };
   });
 
-  return c.json({ sessions }, 200);
+  const activeCount = sessions.filter((s) => s.status === "active").length;
+  return c.json({ sessions, activeCount, totalCount }, 200);
 }
 
 export async function handleRevokeOwnerSession(c: Context) {
@@ -126,9 +143,12 @@ export async function handleRevokeOwnerSession(c: Context) {
   }
 
   const now = new Date();
+  const uFilters = buildUserIdFilters(owner.userId);
+  // Targeted single-session revocation: never increments account-wide tokenVersion,
+  // preserving unrelated sessions, browsers, accounts, and unbound legacy token families.
   await Promise.all([
     database.collection("session").deleteMany({
-      $and: [{ $or: idFilters }, { $or: buildUserIdFilters(owner.userId) }],
+      $and: [{ $or: idFilters }, { $or: uFilters }],
     }),
     database.collection("browser_session_sets").updateMany(
       { entries: { $elemMatch: { userId: owner.userId, sessionId: targetId, status: "active" } } },
@@ -142,9 +162,30 @@ export async function handleRevokeOwnerSession(c: Context) {
       },
       { arrayFilters: [{ "elem.userId": owner.userId, "elem.sessionId": targetId, "elem.status": "active" }] }
     ),
+    database.collection("identity_contexts").updateMany(
+      { userId: owner.userId, sessionId: targetId, revokedAt: null },
+      { $set: { revokedAt: now } }
+    ),
+    database.collection("oauth_transactions").updateMany(
+      { selectedUserId: owner.userId, selectedSessionId: targetId, status: { $ne: "consumed" }, revokedAt: { $exists: false } },
+      { $set: { revokedAt: now, revokedReason: "session_revoked" } }
+    ),
+    // Revoke only refresh families explicitly bound to this exact sessionId.
+    database.collection("oauth_token_families").updateMany(
+      { $and: [{ $or: uFilters }, { sessionId: targetId }, { status: { $ne: "revoked" } }] },
+      { $set: { status: "revoked", revokedAt: now, revokedReason: "session_revoked" } }
+    ),
   ]);
 
-  return c.json({ ok: true, revoked: true, sessionId: targetId }, 200);
+  await recordAuthEvent({
+    eventType: "session_revoked",
+    outcome: "success",
+    userId: owner.userId,
+    sessionId: targetId,
+    reason: targetId === owner.sessionId ? "owner_revoked_current_session" : "owner_revoked_session",
+  }).catch(() => {});
+
+  return c.json({ ok: true, revoked: true, sessionId: targetId, currentSessionRevoked: targetId === owner.sessionId }, 200);
 }
 
 export async function handleListOwnerApps(c: Context) {

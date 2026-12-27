@@ -229,11 +229,17 @@ export async function getAggregatedLogs(
         if (found) {
           entry.userEmail = toApprovedDisplayLabel(found);
         }
-      } else if (entry.userEmail && entry.userEmail.includes("@")) {
-        entry.userEmail = toApprovedDisplayLabel(entry.userEmail);
       }
     });
   }
+
+  // Always enforce approved email masking on every response, even when all rows
+  // already had populated targetIdentifier values (zero unresolvedUserIds).
+  paginated.forEach((entry) => {
+    if (entry.userEmail && entry.userEmail.includes("@")) {
+      entry.userEmail = toApprovedDisplayLabel(entry.userEmail);
+    }
+  });
 
   if (params.includeArchive && (deps.archiveStore || process.env.AUDIT_ARCHIVE_DIR)) {
     const store = deps.archiveStore ?? new LocalFsArchiveStore(process.env.AUDIT_ARCHIVE_DIR!);

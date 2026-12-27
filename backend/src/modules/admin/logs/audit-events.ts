@@ -26,6 +26,7 @@ export type AuthEventType =
   | "two_factor_verify"
   | "recovery_code_verify"
   | "sign_out"
+  | "session_revoked"
   | "password_reset"
   | "account_lockout"
   | "device_risk_elevated"

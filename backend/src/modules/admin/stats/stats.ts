@@ -19,12 +19,16 @@ export async function handleGetStats(c: any): Promise<Response> {
       status: { $nin: ["disabled", "inactive", "revoked", "suspended"] },
     };
 
+    const now = new Date();
     const [totalUsers, totalClients, activeClients, recent24hLogins, activeSessions, recentLogs] = await Promise.all([
       scopedClientId ? 1 : database.collection("user").countDocuments(),
       database.collection("oauthClient").countDocuments(clientQuery),
       database.collection("oauthClient").countDocuments(activeClientFilter),
       database.collection("session").countDocuments({ createdAt: { $gte: oneDayAgo } }),
-      database.collection("session").countDocuments({ expiresAt: { $gt: new Date() } }),
+      database.collection("session").countDocuments({
+        revokedAt: null,
+        expiresAt: { $gt: now, $type: "date" },
+      }),
       database.collection("session").find().sort({ createdAt: -1 }).limit(10).toArray(),
     ]);
 

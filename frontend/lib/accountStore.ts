@@ -31,8 +31,9 @@ export interface OwnerSession {
   current: boolean;
   label: string;
   createdAt: string | null;
+  lastActiveAt?: string | null;
   expiresAt?: string | null;
-  status: string;
+  status: "active" | "expired" | "revoked" | "invalid" | string;
 }
 
 export interface ConnectedApp {
@@ -44,41 +45,41 @@ export interface ConnectedApp {
 
 interface AccountStoreState {
   contextHandle: string | null;
-
   account: AccountSummary | null;
   accountLastFetched: number;
   accountLoading: boolean;
-
   profile: ProfileData | null;
   profileLastFetched: number;
   profileLoading: boolean;
   profileError: string | null;
-
   privacy: PrivacyState | null;
   privacyLastFetched: number;
   privacyLoading: boolean;
   privacyError: string | null;
-
   sessions: OwnerSession[] | null;
+  sessionsActiveCount: number;
+  sessionsTotalCount: number;
   apps: ConnectedApp[] | null;
   overviewLastFetched: number;
   overviewLoading: boolean;
   overviewError: string | null;
-
   syncContext: () => string | null;
   setAccount: (account: AccountSummary | null) => void;
   setProfile: (profile: ProfileData) => void;
   setPrivacy: (privacy: PrivacyState) => void;
   reset: () => void;
-
   fetchAccount: (force?: boolean) => Promise<AccountSummary | null>;
   fetchProfile: (force?: boolean) => Promise<ProfileData | null>;
   fetchOverview: (force?: boolean) => Promise<void>;
 }
 
-let inFlightAccount: Promise<AccountSummary | null> | null = null;
-let inFlightProfile: Promise<ProfileData | null> | null = null;
-let inFlightOverview: Promise<void> | null = null;
+// Monotonic epoch increments on every context change/reset so delayed responses
+// from a previous account can never commit state or clear a newer in-flight ref.
+let contextEpoch = 0;
+let reqSeq = 0;
+let inFlightAccount: { id: number; epoch: number; promise: Promise<AccountSummary | null> } | null = null;
+let inFlightProfile: { id: number; epoch: number; promise: Promise<ProfileData | null> } | null = null;
+let inFlightOverview: { id: number; epoch: number; promise: Promise<void> } | null = null;
 
 function initialSlices() {
   return {
@@ -94,6 +95,8 @@ function initialSlices() {
     privacyLoading: false,
     privacyError: null,
     sessions: null,
+    sessionsActiveCount: 0,
+    sessionsTotalCount: 0,
     apps: null,
     overviewLastFetched: 0,
     overviewLoading: false,
@@ -105,10 +108,13 @@ function isFresh(lastFetched: number, hasData: boolean): boolean {
   return hasData && lastFetched > 0 && Date.now() - lastFetched < ACCOUNT_CACHE_TTL_MS;
 }
 
+function isCurrent(reqEpoch: number, reqHandle: string): boolean {
+  return reqEpoch === contextEpoch && getOwnerContextHandle() === reqHandle;
+}
+
 /**
  * In-memory Zustand store for the active tab-scoped owner account.
- * Bound strictly to the current X-Identity-Context handle: switching accounts,
- * signing out, or deleting clears all cached slices immediately.
+ * Strictly isolated per X-Identity-Context handle and monotonic epoch.
  * Never persisted to localStorage or sessionStorage.
  */
 export const useAccountStore = create<AccountStoreState>((set, get) => ({
@@ -118,6 +124,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
   syncContext: () => {
     const handle = getOwnerContextHandle();
     if (handle !== get().contextHandle) {
+      contextEpoch += 1;
       inFlightAccount = null;
       inFlightProfile = null;
       inFlightOverview = null;
@@ -129,6 +136,10 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
   setAccount: (account) => {
     const handle = getOwnerContextHandle();
     if (handle !== get().contextHandle) {
+      contextEpoch += 1;
+      inFlightAccount = null;
+      inFlightProfile = null;
+      inFlightOverview = null;
       set({ contextHandle: handle, ...initialSlices(), account, accountLastFetched: account ? Date.now() : 0 });
       return;
     }
@@ -147,14 +158,11 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
   },
 
   setPrivacy: (privacy) => {
-    set({
-      privacy,
-      privacyLastFetched: Date.now(),
-      privacyError: null,
-    });
+    set({ privacy, privacyLastFetched: Date.now(), privacyError: null });
   },
 
   reset: () => {
+    contextEpoch += 1;
     inFlightAccount = null;
     inFlightProfile = null;
     inFlightOverview = null;
@@ -169,31 +177,33 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
     if (!force && isFresh(state.accountLastFetched, state.account !== null)) {
       return state.account;
     }
-    if (inFlightAccount) return inFlightAccount;
+    const reqEpoch = contextEpoch;
+    if (!force && inFlightAccount && inFlightAccount.epoch === reqEpoch) {
+      return inFlightAccount.promise;
+    }
 
+    const reqId = ++reqSeq;
     set({ accountLoading: state.account === null });
-    inFlightAccount = (async () => {
+    const promise = (async () => {
       try {
         const me = await fetchOwnerContextMe();
-        if (getOwnerContextHandle() !== handle) return null;
-        set({
-          contextHandle: handle,
-          account: me,
-          accountLastFetched: Date.now(),
-          accountLoading: false,
-        });
+        if (!isCurrent(reqEpoch, handle)) return null;
+        set({ contextHandle: handle, account: me, accountLastFetched: Date.now(), accountLoading: false });
         return me;
       } catch {
-        if (getOwnerContextHandle() === handle) {
+        if (isCurrent(reqEpoch, handle)) {
           set({ account: null, accountLoading: false });
         }
         return null;
       } finally {
-        inFlightAccount = null;
+        if (inFlightAccount && inFlightAccount.id === reqId) {
+          inFlightAccount = null;
+        }
       }
     })();
 
-    return inFlightAccount;
+    inFlightAccount = { id: reqId, epoch: reqEpoch, promise };
+    return promise;
   },
 
   fetchProfile: async (force = false) => {
@@ -204,16 +214,20 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
     if (!force && isFresh(state.profileLastFetched, state.profile !== null)) {
       return state.profile;
     }
-    if (inFlightProfile) return inFlightProfile;
+    const reqEpoch = contextEpoch;
+    if (!force && inFlightProfile && inFlightProfile.epoch === reqEpoch) {
+      return inFlightProfile.promise;
+    }
 
+    const reqId = ++reqSeq;
     set({ profileLoading: state.profile === null, profileError: null });
-    inFlightProfile = (async () => {
+    const promise = (async () => {
       try {
         const res = await fetch("/api/identity/me", {
           credentials: "include",
           headers: { "X-Identity-Context": handle },
         });
-        if (getOwnerContextHandle() !== handle) return null;
+        if (!isCurrent(reqEpoch, handle)) return null;
 
         if (res.status === 401 || res.status === 403) {
           clearOwnerContextHandle();
@@ -229,28 +243,23 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
           return null;
         }
         const data = (await res.json()) as ProfileData;
-        if (getOwnerContextHandle() !== handle) return null;
-        set({
-          profile: data,
-          profileLastFetched: Date.now(),
-          profileLoading: false,
-          profileError: null,
-        });
+        if (!isCurrent(reqEpoch, handle)) return null;
+        set({ profile: data, profileLastFetched: Date.now(), profileLoading: false, profileError: null });
         return data;
       } catch {
-        if (getOwnerContextHandle() === handle) {
-          set({
-            profileLoading: false,
-            profileError: "Profile service is temporarily unreachable. Please retry.",
-          });
+        if (isCurrent(reqEpoch, handle)) {
+          set({ profileLoading: false, profileError: "Profile service is temporarily unreachable. Please retry." });
         }
         return null;
       } finally {
-        inFlightProfile = null;
+        if (inFlightProfile && inFlightProfile.id === reqId) {
+          inFlightProfile = null;
+        }
       }
     })();
 
-    return inFlightProfile;
+    inFlightProfile = { id: reqId, epoch: reqEpoch, promise };
+    return promise;
   },
 
   fetchOverview: async (force = false) => {
@@ -262,8 +271,12 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
     if (!force && isFresh(state.overviewLastFetched, hasOverview)) {
       return;
     }
-    if (inFlightOverview) return inFlightOverview;
+    const reqEpoch = contextEpoch;
+    if (!force && inFlightOverview && inFlightOverview.epoch === reqEpoch) {
+      return inFlightOverview.promise;
+    }
 
+    const reqId = ++reqSeq;
     set({
       overviewLoading: !hasOverview,
       overviewError: null,
@@ -271,7 +284,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
       privacyError: null,
     });
 
-    inFlightOverview = (async () => {
+    const promise = (async () => {
       try {
         const headers = { "X-Identity-Context": handle };
         const [sRes, aRes, pRes] = await Promise.all([
@@ -279,17 +292,29 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
           fetch("/api/identity/apps", { credentials: "include", headers }),
           fetch("/api/identity/privacy", { credentials: "include", headers }),
         ]);
-        if (getOwnerContextHandle() !== handle) return;
+        if (!isCurrent(reqEpoch, handle)) return;
 
+        if ([sRes, aRes, pRes].some((r) => r.status === 401 || r.status === 403)) {
+          clearOwnerContextHandle();
+          get().reset();
+          return;
+        }
+
+        const anyFailed = !sRes.ok || !aRes.ok || !pRes.ok;
         const next: Partial<AccountStoreState> = {
-          overviewLastFetched: Date.now(),
           overviewLoading: false,
           privacyLoading: false,
+          ...(anyFailed ? { overviewError: "Some account activity could not be refreshed right now." } : { overviewLastFetched: Date.now(), overviewError: null }),
         };
 
         if (sRes.ok) {
           const sJson = await sRes.json();
-          next.sessions = Array.isArray(sJson.sessions) ? sJson.sessions : [];
+          const list: OwnerSession[] = Array.isArray(sJson.sessions) ? sJson.sessions : [];
+          next.sessions = list;
+          next.sessionsActiveCount = typeof sJson.activeCount === "number"
+            ? sJson.activeCount
+            : list.filter((s) => s.status === "active").length;
+          next.sessionsTotalCount = typeof sJson.totalCount === "number" ? sJson.totalCount : list.length;
         }
         if (aRes.ok) {
           const aJson = await aRes.json();
@@ -299,7 +324,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
           const pJson = await pRes.json();
           if (typeof pJson.shareEmail === "boolean" && typeof pJson.shareProfile === "boolean") {
             next.privacy = {
-              userId: typeof pJson.userId === "string" ? pJson.userId : state.account?.userId || "",
+              userId: typeof pJson.userId === "string" ? pJson.userId : get().account?.userId || "",
               shareEmail: pJson.shareEmail,
               shareProfile: pJson.shareProfile,
               privacyVersion: typeof pJson.privacyVersion === "number" ? pJson.privacyVersion : 1,
@@ -310,7 +335,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
         }
         set(next);
       } catch {
-        if (getOwnerContextHandle() === handle) {
+        if (isCurrent(reqEpoch, handle)) {
           set({
             overviewLoading: false,
             privacyLoading: false,
@@ -318,10 +343,13 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
           });
         }
       } finally {
-        inFlightOverview = null;
+        if (inFlightOverview && inFlightOverview.id === reqId) {
+          inFlightOverview = null;
+        }
       }
     })();
 
-    return inFlightOverview;
+    inFlightOverview = { id: reqId, epoch: reqEpoch, promise };
+    return promise;
   },
 }));

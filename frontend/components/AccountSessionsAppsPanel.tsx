@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { AppWindow, Globe, Laptop, ShieldCheck, Smartphone } from "lucide-react";
-import { getOwnerContextHandle } from "@/lib/identityContext";
+import { AppWindow, ChevronDown, ChevronRight, Globe, Laptop, RefreshCw, ShieldCheck, Smartphone } from "lucide-react";
+import { clearOwnerContextHandle, getOwnerContextHandle } from "@/lib/identityContext";
 import { getCsrfToken } from "@/lib/csrf";
 import { useAccountStore } from "@/lib/accountStore";
 import { summarizeUserAgent } from "@/lib/userAgent";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 
 function contextHeaders(): Record<string, string> {
   const h = getOwnerContextHandle();
@@ -24,24 +25,45 @@ function formatTimestamp(iso: string | null | undefined): string | null {
   });
 }
 
+function statusLabel(status: string): string {
+  switch (status) {
+    case "active": return "Active";
+    case "expired": return "Expired";
+    case "revoked": return "Revoked";
+    default: return "Invalid";
+  }
+}
+
 export function AccountSessionsAppsPanel() {
   const sessions = useAccountStore((s) => s.sessions) ?? [];
+  const sessionsActiveCount = useAccountStore((s) => s.sessionsActiveCount);
   const apps = useAccountStore((s) => s.apps) ?? [];
   const privacy = useAccountStore((s) => s.privacy);
+  const overviewError = useAccountStore((s) => s.overviewError);
+  const overviewLoading = useAccountStore((s) => s.overviewLoading);
   const fetchOverview = useAccountStore((s) => s.fetchOverview);
+  const resetStore = useAccountStore((s) => s.reset);
+
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const loadData = useCallback(async (force = false) => {
     setError(null);
-    await fetchOverview(force);
+    if (force) setRefreshing(true);
+    try {
+      await fetchOverview(force);
+    } finally {
+      if (force) setRefreshing(false);
+    }
   }, [fetchOverview]);
 
   useEffect(() => {
     void loadData(false);
   }, [loadData]);
 
-  async function revokeSession(sessionId: string) {
+  async function revokeSession(sessionId: string, isCurrent: boolean) {
     setBusyId(sessionId);
     setError(null);
     try {
@@ -53,7 +75,17 @@ export function AccountSessionsAppsPanel() {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
-        setError(body?.message || "Failed to revoke session");
+        if (body?.error === "recent_auth_required") {
+          setError("Recent authentication required. Sign out and sign in again to revoke sessions.");
+        } else {
+          setError(body?.message || "Failed to revoke session");
+        }
+        return;
+      }
+      if (isCurrent) {
+        clearOwnerContextHandle();
+        resetStore();
+        window.location.assign("/account");
         return;
       }
       await loadData(true);
@@ -83,19 +115,23 @@ export function AccountSessionsAppsPanel() {
     }
   }
 
+  const activeSessions = sessions.filter((s) => s.status === "active");
+  const inactiveSessions = sessions.filter((s) => s.status !== "active");
+  const displayError = error || overviewError;
+  const activeCountDisplay = sessions.length > 0 ? activeSessions.length : sessionsActiveCount;
+
   return (
     <div className="space-y-6">
-      {error && (
+      {displayError && (
         <div
           role="alert"
           data-testid="portal-error"
           className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
         >
-          {error}
+          {displayError}
         </div>
       )}
 
-      {/* Privacy & Claim Sharing Posture */}
       {privacy && (
         <section
           aria-labelledby="privacy-posture-heading"
@@ -109,10 +145,7 @@ export function AccountSessionsAppsPanel() {
                 Data sharing privacy
               </h2>
             </div>
-            <Link
-              to="/account/privacy"
-              className="text-xs font-medium text-primary hover:underline"
-            >
+            <Link to="/account/privacy" className="text-xs font-medium text-primary hover:underline">
               Manage privacy
             </Link>
           </div>
@@ -133,31 +166,46 @@ export function AccountSessionsAppsPanel() {
         </section>
       )}
 
-      {/* Signed-in Devices & Sessions */}
+      {/* Active Sessions & Browser History */}
       <section
         aria-labelledby="sessions-heading"
         className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4"
         data-testid="owner-sessions-section"
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             <Globe className="size-4 text-muted-foreground" />
             <h2 id="sessions-heading" className="text-sm font-medium text-foreground">
-              Signed-in devices &amp; sessions
+              Active browser sessions
             </h2>
           </div>
-          <span className="font-mono text-xs text-muted-foreground tabular-nums">
-            {sessions.length} {sessions.length === 1 ? "session" : "sessions"}
-          </span>
+          <div className="flex items-center gap-2.5">
+            <span className="font-mono text-xs text-muted-foreground tabular-nums" data-testid="active-sessions-count">
+              {activeCountDisplay} active
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1"
+              disabled={refreshing || overviewLoading}
+              onClick={() => void loadData(true)}
+              aria-label="Refresh sessions"
+            >
+              <RefreshCw className={`size-3 ${refreshing ? "animate-spin" : ""}`} />
+              Refresh
+            </Button>
+          </div>
         </div>
 
-        {sessions.length === 0 ? (
+        {activeSessions.length === 0 ? (
           <p className="text-sm text-muted-foreground py-2">No active sessions found.</p>
         ) : (
           <ul className="divide-y divide-border rounded-lg border border-border overflow-hidden">
-            {sessions.map((s) => {
+            {activeSessions.map((s) => {
               const device = summarizeUserAgent(s.label) ?? { title: "Browser session", isMobile: false };
               const created = formatTimestamp(s.createdAt);
+              const lastActive = formatTimestamp(s.lastActiveAt);
               const expires = formatTimestamp(s.expiresAt);
               const DeviceIcon = device.isMobile ? Smartphone : Laptop;
 
@@ -174,25 +222,18 @@ export function AccountSessionsAppsPanel() {
                         <span className="text-sm font-medium text-foreground truncate">
                           {device.title}
                         </span>
-                        {s.current ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-foreground">
+                        {s.current && (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-foreground">
                             <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
-                            This device
+                            This session
                           </span>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">({s.status})</span>
                         )}
                       </div>
-                      <p className="text-xs text-muted-foreground truncate" title={s.label}>
-                        {s.label}
+                      <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {created ? `Signed in ${created}` : "Sign-in time not recorded"}
+                        {lastActive ? ` · Last active ${lastActive}` : ""}
+                        {expires ? ` · Expires ${expires}` : ""}
                       </p>
-                      {(created || expires) && (
-                        <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                          {created ? `Signed in ${created}` : ""}
-                          {created && expires ? " · " : ""}
-                          {expires ? `Expires ${expires}` : ""}
-                        </p>
-                      )}
                     </div>
                   </div>
                   <Button
@@ -200,16 +241,57 @@ export function AccountSessionsAppsPanel() {
                     variant="outline"
                     size="sm"
                     disabled={busyId === s.sessionId}
-                    onClick={() => void revokeSession(s.sessionId)}
-                    className="shrink-0 h-9"
+                    onClick={() => void revokeSession(s.sessionId, s.current)}
+                    className="shrink-0 h-8 text-xs"
                     data-testid={`revoke-session-${s.sessionId}`}
                   >
-                    {busyId === s.sessionId ? "Revoking..." : "Revoke"}
+                    {busyId === s.sessionId ? "Revoking..." : s.current ? "Sign out" : "Revoke"}
                   </Button>
                 </li>
               );
             })}
           </ul>
+        )}
+
+        {inactiveSessions.length > 0 && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => setShowHistory((v) => !v)}
+              aria-expanded={showHistory}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            >
+              {showHistory ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+              Inactive sessions ({inactiveSessions.length})
+            </button>
+            {showHistory && (
+              <ul className="mt-2 divide-y divide-border rounded-lg border border-border overflow-hidden opacity-85">
+                {inactiveSessions.map((s) => {
+                  const device = summarizeUserAgent(s.label) ?? { title: "Browser session", isMobile: false };
+                  const created = formatTimestamp(s.createdAt);
+                  const expires = formatTimestamp(s.expiresAt);
+                  return (
+                    <li
+                      key={s.sessionId}
+                      data-testid={`session-history-row-${s.sessionId}`}
+                      className="flex items-center justify-between gap-3 px-4 py-2.5 bg-background/60 text-xs"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="font-medium text-muted-foreground truncate">{device.title}</p>
+                        <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                          {created ? `Signed in ${created}` : "Sign-in time not recorded"}
+                          {expires ? ` · Expired ${expires}` : ""}
+                        </p>
+                      </div>
+                      <Badge variant={s.status === "revoked" ? "destructive" : "outline"} className="text-[10px] shrink-0">
+                        {statusLabel(s.status)}
+                      </Badge>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         )}
       </section>
 
@@ -270,7 +352,7 @@ export function AccountSessionsAppsPanel() {
                   size="sm"
                   disabled={busyId === a.clientId}
                   onClick={() => void disconnectApp(a.clientId)}
-                  className="shrink-0 h-9 hover:text-destructive"
+                  className="shrink-0 h-8 text-xs hover:text-destructive"
                   data-testid={`disconnect-app-${a.clientId}`}
                 >
                   {busyId === a.clientId ? "Disconnecting..." : "Disconnect"}
