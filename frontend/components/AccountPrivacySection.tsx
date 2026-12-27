@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Loader2, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { getOwnerContextHandle } from "@/lib/identityContext";
+import { getContextVersion, getOwnerContextHandle } from "@/lib/identityContext";
 import { csrfHeaders } from "@/lib/csrf";
 import { useAccountStore } from "@/lib/accountStore";
 
@@ -31,6 +31,7 @@ export function AccountPrivacySection() {
 
   async function handleSave() {
     const handle = getOwnerContextHandle();
+    const reqVersion = getContextVersion();
     if (!handle) return;
     setSaving(true);
     setSaved(false);
@@ -42,19 +43,27 @@ export function AccountPrivacySection() {
         headers: { "Content-Type": "application/json", "X-Identity-Context": handle, ...csrfHeaders() },
         body: JSON.stringify({ shareEmail, shareProfile }),
       });
+      if (getContextVersion() !== reqVersion || getOwnerContextHandle() !== handle) return;
       if (!res.ok) throw new Error("Failed to save privacy preferences");
       const updated = await res.json().catch(() => null);
+      if (getContextVersion() !== reqVersion || getOwnerContextHandle() !== handle) return;
       if (updated && typeof updated.shareEmail === "boolean" && typeof updated.shareProfile === "boolean") {
         setPrivacyStore(updated);
       } else if (storedPrivacy) {
         setPrivacyStore({ ...storedPrivacy, shareEmail, shareProfile });
       }
       setSaved(true);
-      setTimeout(() => setSaved(false), 2500);
+      setTimeout(() => {
+        if (getContextVersion() === reqVersion) setSaved(false);
+      }, 2500);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to save privacy preferences");
+      if (getContextVersion() === reqVersion) {
+        setError(err instanceof Error ? err.message : "Failed to save privacy preferences");
+      }
     } finally {
-      setSaving(false);
+      if (getContextVersion() === reqVersion) {
+        setSaving(false);
+      }
     }
   }
 

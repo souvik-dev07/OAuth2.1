@@ -227,6 +227,7 @@ export async function selectAccountForOAuthTransaction(params: {
       codeChallengeMethod: tx.codeChallengeMethod || "S256", userId: verified.userId,
       tokenVersion: typeof userDoc?.tokenVersion === "number" ? userDoc.tokenVersion : verified.tokenVersion,
       transactionId: bound.transactionId,
+      sessionId: verified.sessionId,
     }, {
       transactionId: bound.transactionId,
       expectedSelectionRevision: bound.selectionRevision,

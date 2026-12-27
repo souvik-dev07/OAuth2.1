@@ -8,6 +8,10 @@ export function getOwnerContextHandle(): string | null {
   return activeOwnerContextHandle;
 }
 
+export function getContextVersion(): number {
+  return contextVersion;
+}
+
 export function clearOwnerContextHandle(): void {
   contextVersion += 1;
   activeOwnerContextHandle = null;
@@ -18,6 +22,7 @@ export async function issueOwnerContext(entryId: string): Promise<{
   expiresAt: string;
   purpose: string;
   account: { entryId: string; label: string };
+  applied: boolean;
 }> {
   const issueVersion = ++contextVersion;
   const res = await fetch("/api/identity/contexts", {
@@ -31,10 +36,38 @@ export async function issueOwnerContext(entryId: string): Promise<{
     throw new Error(data.message || data.code || "Failed to issue owner dashboard context");
   }
   // Never let an older in-flight issuance overwrite a newer context or undo a clear.
-  if (issueVersion === contextVersion) {
+  const applied = issueVersion === contextVersion;
+  if (applied) {
     activeOwnerContextHandle = data.contextHandle;
   }
-  return data;
+  return { ...data, applied };
+}
+
+export async function renewOwnerContext(): Promise<{
+  expiresAt: string;
+  purpose: string;
+  renewed: boolean;
+}> {
+  const reqHandle = activeOwnerContextHandle;
+  const reqVersion = contextVersion;
+  if (!reqHandle) {
+    throw new Error("NO_ACTIVE_CONTEXT");
+  }
+  const res = await fetch("/api/identity/contexts/renew", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", "X-Identity-Context": reqHandle, ...csrfHeaders() },
+    body: JSON.stringify({}),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && reqVersion === contextVersion && activeOwnerContextHandle === reqHandle) {
+      contextVersion += 1;
+      activeOwnerContextHandle = null;
+    }
+    throw new Error(data.code || "ERR_CONTEXT_RENEW_FAILED");
+  }
+  return { ...data, renewed: reqVersion === contextVersion && activeOwnerContextHandle === reqHandle };
 }
 
 export async function fetchOwnerContextMe(): Promise<{

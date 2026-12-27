@@ -4,7 +4,7 @@ import { AccountShell, AccountCenteredFrame } from "@/components/AccountShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { getOwnerContextHandle, issueOwnerContext } from "@/lib/identityContext";
+import { getContextVersion, getOwnerContextHandle, issueOwnerContext } from "@/lib/identityContext";
 import { getCsrfToken } from "@/lib/csrf";
 import { useAccountStore } from "@/lib/accountStore";
 
@@ -64,17 +64,19 @@ export default function AccountProfile() {
       setError("Failed to select account");
       return;
     }
+    if (!issued.applied) return;
     resetStore();
     await init(true);
   }
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
+    const handle = getOwnerContextHandle();
+    const reqVersion = getContextVersion();
     setSaving(true);
     setSaved(false);
     setError(null);
     try {
-      const handle = getOwnerContextHandle();
       const csrf = await getCsrfToken();
       const res = await fetch("/api/identity/me", {
         method: "PATCH",
@@ -86,7 +88,9 @@ export default function AccountProfile() {
         },
         body: JSON.stringify({ name, username }),
       });
+      if (getContextVersion() !== reqVersion || getOwnerContextHandle() !== handle) return;
       const body = await res.json().catch(() => null);
+      if (getContextVersion() !== reqVersion || getOwnerContextHandle() !== handle) return;
       if (!res.ok) {
         setError(body?.message || "Failed to update profile");
         return;
@@ -96,7 +100,9 @@ export default function AccountProfile() {
       setUsername(body.username || "");
       setSaved(true);
     } finally {
-      setSaving(false);
+      if (getContextVersion() === reqVersion) {
+        setSaving(false);
+      }
     }
   }
 

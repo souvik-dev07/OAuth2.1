@@ -96,7 +96,8 @@ export default function AccountDashboard() {
     setError(null);
     setSelectingEntryId(entryId);
     try {
-      await issueOwnerContext(entryId);
+      const issued = await issueOwnerContext(entryId);
+      if (!issued.applied) return;
       resetStore();
       const me = await fetchAccount(true);
       if (me) void fetchOverview(true);

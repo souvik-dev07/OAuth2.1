@@ -10,29 +10,52 @@ export interface SelectedSessionIssuanceFence {
   expectedUserId?: string;
 }
 
-export async function resolveSessionFenceFromTransaction(
+export type SessionFenceResolution =
+  | { status: "bound"; fence: SelectedSessionIssuanceFence }
+  | { status: "unbound_pending" }
+  | { status: "missing_or_revoked" };
+
+/**
+ * Resolves the session issuance fence state for an OAuth transaction.
+ * Distinguishes valid bound flows, explicitly pending unbound flows, and
+ * missing/expired/revoked transactions. Database errors propagate so callers
+ * fail closed instead of downgrading to an unbound flow.
+ */
+export async function resolveSessionFenceState(
   database: any,
   transactionId: string
-): Promise<SelectedSessionIssuanceFence | undefined> {
-  try {
-    const tx = await database.collection("oauth_transactions").findOne({
-      transactionId,
-      status: "pending",
-      expiresAt: { $gt: new Date() },
-      $or: [{ revokedAt: null }, { revokedAt: { $exists: false } }],
-    });
-    if (tx?.selectedSessionId && tx.selectedEntryId) {
-      return {
+): Promise<SessionFenceResolution> {
+  const tx = await database.collection("oauth_transactions").findOne({
+    transactionId,
+    status: "pending",
+    expiresAt: { $gt: new Date() },
+    $or: [{ revokedAt: null }, { revokedAt: { $exists: false } }],
+  });
+  if (!tx) {
+    return { status: "missing_or_revoked" };
+  }
+  if (tx.selectedSessionId && tx.selectedEntryId) {
+    return {
+      status: "bound",
+      fence: {
         transactionId: tx.transactionId,
         expectedSelectionRevision: typeof tx.selectionRevision === "number" ? tx.selectionRevision : 1,
         expectedSessionId: tx.selectedSessionId,
         expectedEntryId: tx.selectedEntryId,
         expectedBrowserSetId: tx.browserSetId || undefined,
         expectedUserId: tx.selectedUserId || tx.userId || undefined,
-      };
-    }
-  } catch {}
-  return undefined;
+      },
+    };
+  }
+  return { status: "unbound_pending" };
+}
+
+export async function resolveSessionFenceFromTransaction(
+  database: any,
+  transactionId: string
+): Promise<SelectedSessionIssuanceFence | undefined> {
+  const state = await resolveSessionFenceState(database, transactionId);
+  return state.status === "bound" ? state.fence : undefined;
 }
 
 export async function commitSelectedSessionLinearization(
@@ -73,18 +96,16 @@ export async function commitSelectedSessionLinearization(
     const sessMatch: Record<string, any> = {
       $or: sessFilters,
       expiresAt: { $gt: now },
-      revokedAt: { $exists: false },
+      $and: [{ $or: [{ revokedAt: null }, { revokedAt: { $exists: false } }] }],
     };
     if (fence.expectedUserId) {
       const uid = fence.expectedUserId;
-      sessMatch.$and = [
-        {
-          $or: [
-            { userId: uid },
-            ...(ObjectId.isValid(uid) && uid.length === 24 ? [{ userId: new ObjectId(uid) }] : []),
-          ],
-        },
-      ];
+      sessMatch.$and.push({
+        $or: [
+          { userId: uid },
+          ...(ObjectId.isValid(uid) && uid.length === 24 ? [{ userId: new ObjectId(uid) }] : []),
+        ],
+      });
     }
     const sessUpdated = await database.collection("session").findOneAndUpdate(
       sessMatch,
@@ -116,20 +137,21 @@ export async function commitSelectedSessionLinearization(
     return true;
   };
 
-  if (mongoClient && typeof mongoClient.startSession === "function") {
-    const session = mongoClient.startSession();
-    try {
-      let ok = false;
-      await session.withTransaction(async () => {
-        ok = await runAtomicGuard(session);
-        if (!ok) await session.abortTransaction();
-      });
-      return ok;
-    } catch {
-      return false;
-    } finally {
-      await session.endSession().catch(() => {});
-    }
+  if (!mongoClient || typeof mongoClient.startSession !== "function") {
+    // Fail closed: never perform multi-collection session linearization without a transaction.
+    return false;
   }
-  return runAtomicGuard(undefined);
+  const session = mongoClient.startSession();
+  try {
+    let ok = false;
+    await session.withTransaction(async () => {
+      ok = await runAtomicGuard(session);
+      if (!ok) await session.abortTransaction();
+    });
+    return ok;
+  } catch {
+    return false;
+  } finally {
+    await session.endSession().catch(() => {});
+  }
 }

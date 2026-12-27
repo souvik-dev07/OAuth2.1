@@ -109,6 +109,7 @@ export async function handleOAuthAuthorize(c: any): Promise<Response> {
 
     // E. Determine authenticated user from session & MongoDB
     let sessionUser: any = null;
+    let ambientSessionId: string | undefined;
     const isPromptLogin = c.req.query("prompt") === "login";
     if (!isPromptLogin) {
         try {
@@ -156,6 +157,7 @@ export async function handleOAuthAuthorize(c: any): Promise<Response> {
                 }
 
                 sessionUser = { ...sessionResult.user, ...userDoc };
+                ambientSessionId = sessionResult?.session?.id ? String(sessionResult.session.id) : undefined;
             }
         } catch {
             sessionUser = null;
@@ -214,7 +216,8 @@ export async function handleOAuthAuthorize(c: any): Promise<Response> {
                     const currentVersion = sessionUser && typeof sessionUser.tokenVersion === "number" ? sessionUser.tokenVersion : 1;
                     const ok = await finalizeAuthorizeCodeWithFence(database, clientFence, {
                         code, clientId: canonicalClientId, redirectUri, codeChallenge: pkceValidation.challenge,
-                        codeChallengeMethod: pkceValidation.method, userId: sessionUserId, tokenVersion: currentVersion, transactionId,
+                        codeChallengeMethod: pkceValidation.method, userId: sessionUserId, tokenVersion: currentVersion,
+                        transactionId, sessionId: ambientSessionId,
                     });
                     if (!ok) blockedByTransition = true;
                 }

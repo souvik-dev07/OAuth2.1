@@ -328,7 +328,11 @@ export async function handleAuthorizationCodeGrant(
                     resolvedUserId,
                     expectedTokenVersion,
                     codeIssuedAtMs,
-                    clientFence
+                    clientFence,
+                    {
+                        sessionId: codeDoc?.sessionId ? String(codeDoc.sessionId) : undefined,
+                        transactionId: codeDoc?.transactionId ? String(codeDoc.transactionId) : undefined,
+                    }
                 );
 
                 if (!commitSuccess) {

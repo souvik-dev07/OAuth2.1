@@ -95,7 +95,8 @@ export default function AccountData() {
   async function handleSelectAccount(entryId: string) {
     setError(null);
     try {
-      await issueOwnerContext(entryId);
+      const issued = await issueOwnerContext(entryId);
+      if (!issued.applied) return;
       resetStore();
       await fetchAccount(true);
     } catch (err: unknown) {

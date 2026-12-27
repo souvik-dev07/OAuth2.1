@@ -69,20 +69,58 @@ export async function resolveTokenSubjectUserId(
     return undefined;
 }
 
+export interface TokenCommitSessionGuard {
+    sessionId?: string;
+    transactionId?: string;
+    familyId?: string;
+}
+
 /**
  * Exact Issuance/Revocation Linearization Point:
- * Durable Conditional State Transition coordinated with user and optional client revocation fences.
+ * Durable Conditional State Transition coordinated with user, client,
+ * and optional session/transaction/token-family revocation fences.
  */
 export async function commitTokenIssuanceLinearization(
     database: any,
     resolvedUserId: string,
     expectedTokenVersion: number,
     issuedAtMs?: number,
-    clientFence?: ClientIssuanceFence
+    clientFence?: ClientIssuanceFence,
+    sessionGuard?: TokenCommitSessionGuard
 ): Promise<boolean> {
     if (clientFence) {
         const clientOk = await commitClientIssuanceLinearization(database, clientFence);
         if (!clientOk) return false;
+    }
+    if (sessionGuard?.transactionId) {
+        const txRevoked = await database.collection("oauth_transactions").findOne({
+            transactionId: sessionGuard.transactionId,
+            revokedAt: { $exists: true, $ne: null },
+        });
+        if (txRevoked) return false;
+    }
+    if (sessionGuard?.familyId) {
+        const famDoc = await database.collection("oauth_token_families").findOne({
+            familyId: sessionGuard.familyId,
+            status: "active",
+        });
+        if (!famDoc) return false;
+    }
+    if (sessionGuard?.sessionId) {
+        const sid = String(sessionGuard.sessionId);
+        const sessFilters: any[] = [{ id: sid }];
+        if (ObjectId.isValid(sid) && sid.length === 24) sessFilters.push({ _id: new ObjectId(sid) });
+        const sessStamp = await database.collection("session").findOneAndUpdate(
+            {
+                $or: sessFilters,
+                expiresAt: { $gt: new Date(), $type: "date" },
+                $and: [{ $or: [{ revokedAt: null }, { revokedAt: { $exists: false } }] }],
+            },
+            { $set: { lastTokenIssuedAt: new Date() } },
+            { returnDocument: "after" }
+        );
+        const stamped = sessStamp && (sessStamp.value !== undefined ? sessStamp.value : sessStamp);
+        if (!stamped) return false;
     }
     return commitUserIssuanceLinearization(database, resolvedUserId, expectedTokenVersion, issuedAtMs);
 }

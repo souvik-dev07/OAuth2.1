@@ -283,10 +283,14 @@ async function captureAndBindCode(
                         userId: sessionUserId,
                         tokenVersion: currentVersion,
                         transactionId: tx?.transactionId,
+                        sessionId: tx?.selectedSessionId || undefined,
                     }, sessionFence);
                 }
             }
         }
-    } catch {}
+    } catch {
+        // Fail closed: never return success if authorization-code fencing throws.
+        return false;
+    }
     return true;
 }

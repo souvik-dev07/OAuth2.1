@@ -93,9 +93,14 @@ export async function handleListOwnerSessions(c: Context) {
   if (!owner.ok) return owner.response;
 
   const userFilter = { $or: buildUserIdFilters(owner.userId) };
+  const rawPage = Number(c.req.query("page") || "1");
+  const rawLimit = Number(c.req.query("limit") || "100");
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+  const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(Math.floor(rawLimit), 100) : 100;
+  const skip = (page - 1) * limit;
   const now = new Date();
   const [docs, totalCount, activeCount] = await Promise.all([
-    database.collection("session").find(userFilter).sort({ createdAt: -1 }).limit(100).toArray(),
+    database.collection("session").find(userFilter).sort({ createdAt: -1 }).skip(skip).limit(limit).toArray(),
     database.collection("session").countDocuments(userFilter),
     database.collection("session").countDocuments({
       $and: [userFilter, { revokedAt: null, expiresAt: { $gt: now, $type: "date" } }],
@@ -120,7 +125,7 @@ export async function handleListOwnerSessions(c: Context) {
     };
   });
 
-  return c.json({ sessions, activeCount, totalCount }, 200);
+  return c.json({ sessions, activeCount, totalCount, page, limit, totalPages: Math.max(1, Math.ceil(totalCount / limit)) }, 200);
 }
 
 export async function handleRevokeOwnerSession(c: Context) {

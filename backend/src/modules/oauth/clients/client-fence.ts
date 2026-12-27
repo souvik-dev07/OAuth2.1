@@ -7,12 +7,14 @@ import {
     type SelectedSessionIssuanceFence,
     commitSelectedSessionLinearization,
     resolveSessionFenceFromTransaction,
+    resolveSessionFenceState,
 } from "../../identity/sessions/session-issuance-fence";
 
 export {
     type SelectedSessionIssuanceFence,
     commitSelectedSessionLinearization,
     resolveSessionFenceFromTransaction,
+    resolveSessionFenceState,
 };
 
 import { isSupportedSigningAlgorithm, type SupportedSigningAlgorithm } from "../../../security/crypto/signing-key-envelope";
@@ -236,7 +238,23 @@ export async function finalizeAuthorizeCodeWithFence(
             return false;
         }
     }
-    const effectiveSessionFence = sessionFence || (bindParams.transactionId ? await resolveSessionFenceFromTransaction(database, bindParams.transactionId) : undefined);
+    let effectiveSessionFence = sessionFence;
+    if (!effectiveSessionFence && bindParams.transactionId) {
+        try {
+            const fenceState = await resolveSessionFenceState(database, bindParams.transactionId);
+            if (fenceState.status === "missing_or_revoked") {
+                await purgeAuthorizationCodeOnCommitFailure(database, bindParams.code);
+                return false;
+            }
+            if (fenceState.status === "bound") {
+                effectiveSessionFence = fenceState.fence;
+            }
+        } catch {
+            // Fail closed on DB failures during transaction fence verification.
+            await purgeAuthorizationCodeOnCommitFailure(database, bindParams.code);
+            return false;
+        }
+    }
     if (effectiveSessionFence) {
         const sessionCommitted = await commitSelectedSessionLinearization(database, effectiveSessionFence, bindParams.code);
         if (!sessionCommitted) {

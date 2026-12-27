@@ -171,7 +171,8 @@ export const SignIn: React.FC = () => {
     if (!transactionId) {
       try {
         const issued = await issueOwnerContext(entryId);
-        if (!issued) {
+        if (!issued || !issued.applied) {
+          if (issued && !issued.applied) return false;
           const msg = 'Unable to continue with that account. Please sign in again.';
           setChooserError(msg);
           setError(msg);

@@ -183,6 +183,9 @@ export async function registerAuthenticatedSessionInBrowserSet(params: {
       } finally {
         await dbSession.endSession().catch(() => {});
       }
+    } else if (supersededSessionId) {
+      // Security-sensitive session replacement must run inside a MongoDB transaction.
+      throw new Error("MongoDB transactions are required for atomic session replacement");
     } else {
       didUpdate = await runReplace(undefined);
     }

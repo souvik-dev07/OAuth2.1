@@ -293,7 +293,11 @@ export async function handleRefreshTokenGrant(
                         resolvedUserId,
                         expectedRefreshTokenVersion,
                         preRefreshIssuedAtMs,
-                        clientFence
+                        clientFence,
+                        {
+                            sessionId: existingFamily?.sessionId ? String(existingFamily.sessionId) : undefined,
+                            familyId: currentFamilyId || undefined,
+                        }
                     );
 
                     if (!commitSuccess) {

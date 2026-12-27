@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AppWindow, ChevronDown, ChevronRight, Globe, Laptop, RefreshCw, ShieldCheck, Smartphone } from "lucide-react";
-import { clearOwnerContextHandle, getOwnerContextHandle } from "@/lib/identityContext";
+import { clearOwnerContextHandle, getContextVersion, getOwnerContextHandle } from "@/lib/identityContext";
 import { getCsrfToken } from "@/lib/csrf";
 import { useAccountStore } from "@/lib/accountStore";
 import { summarizeUserAgent } from "@/lib/userAgent";
@@ -64,6 +64,8 @@ export function AccountSessionsAppsPanel() {
   }, [loadData]);
 
   async function revokeSession(sessionId: string, isCurrent: boolean) {
+    const reqHandle = getOwnerContextHandle();
+    const reqVersion = getContextVersion();
     setBusyId(sessionId);
     setError(null);
     try {
@@ -73,10 +75,12 @@ export function AccountSessionsAppsPanel() {
         credentials: "include",
         headers: { "Content-Type": "application/json", "x-csrf-token": csrf || "", ...contextHeaders() },
       });
+      if (getContextVersion() !== reqVersion || getOwnerContextHandle() !== reqHandle) return;
       if (!res.ok) {
         const body = await res.json().catch(() => null);
+        if (getContextVersion() !== reqVersion || getOwnerContextHandle() !== reqHandle) return;
         if (body?.error === "recent_auth_required") {
-          setError("Recent authentication required. Sign out and sign in again to revoke sessions.");
+          setError("Please confirm your identity to revoke sessions. Re-authenticate via /auth?callbackURL=/account and retry.");
         } else {
           setError(body?.message || "Failed to revoke session");
         }
@@ -90,11 +94,15 @@ export function AccountSessionsAppsPanel() {
       }
       await loadData(true);
     } finally {
-      setBusyId(null);
+      if (getContextVersion() === reqVersion) {
+        setBusyId(null);
+      }
     }
   }
 
   async function disconnectApp(clientId: string) {
+    const reqHandle = getOwnerContextHandle();
+    const reqVersion = getContextVersion();
     setBusyId(clientId);
     setError(null);
     try {
@@ -104,21 +112,25 @@ export function AccountSessionsAppsPanel() {
         credentials: "include",
         headers: { "Content-Type": "application/json", "x-csrf-token": csrf || "", ...contextHeaders() },
       });
+      if (getContextVersion() !== reqVersion || getOwnerContextHandle() !== reqHandle) return;
       if (!res.ok) {
         const body = await res.json().catch(() => null);
+        if (getContextVersion() !== reqVersion || getOwnerContextHandle() !== reqHandle) return;
         setError(body?.message || "Failed to disconnect app");
         return;
       }
       await loadData(true);
     } finally {
-      setBusyId(null);
+      if (getContextVersion() === reqVersion) {
+        setBusyId(null);
+      }
     }
   }
 
   const activeSessions = sessions.filter((s) => s.status === "active");
   const inactiveSessions = sessions.filter((s) => s.status !== "active");
   const displayError = error || overviewError;
-  const activeCountDisplay = sessions.length > 0 ? activeSessions.length : sessionsActiveCount;
+  const activeCountDisplay = sessionsActiveCount ?? activeSessions.length;
 
   return (
     <div className="space-y-6">
