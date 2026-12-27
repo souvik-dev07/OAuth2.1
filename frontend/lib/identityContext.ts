@@ -3,12 +3,14 @@ import { csrfHeaders } from "./csrf";
 // Tab-scoped in-memory handle only; never persisted to localStorage or sessionStorage.
 let activeOwnerContextHandle: string | null = null;
 let contextVersion = 0;
-let meReqSeq = 0;
-let latestSucceededMeSeq = 0;
+let contextReqSeq = 0;
+let latestSucceededContextSeq = 0;
+let inFlightRenew: { version: number; handle: string; promise: Promise<{ expiresAt: string; purpose: string; renewed: boolean }> } | null = null;
 
 function bumpContextVersion(): number {
   contextVersion += 1;
-  latestSucceededMeSeq = 0;
+  latestSucceededContextSeq = 0;
+  inFlightRenew = null;
   return contextVersion;
 }
 
@@ -61,21 +63,45 @@ export async function renewOwnerContext(): Promise<{
   if (!reqHandle) {
     throw new Error("NO_ACTIVE_CONTEXT");
   }
-  const res = await fetch("/api/identity/contexts/renew", {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json", "X-Identity-Context": reqHandle, ...csrfHeaders() },
-    body: JSON.stringify({}),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    if (res.status === 401 && reqVersion === contextVersion && activeOwnerContextHandle === reqHandle) {
-      bumpContextVersion();
-      activeOwnerContextHandle = null;
-    }
-    throw new Error(data.code || "ERR_CONTEXT_RENEW_FAILED");
+  // Deduplicate overlapping timer and focus renewals on the same active context.
+  if (inFlightRenew && inFlightRenew.version === reqVersion && inFlightRenew.handle === reqHandle) {
+    return inFlightRenew.promise;
   }
-  return { ...data, renewed: reqVersion === contextVersion && activeOwnerContextHandle === reqHandle };
+  const reqSeq = ++contextReqSeq;
+  const promise = (async () => {
+    try {
+      const res = await fetch("/api/identity/contexts/renew", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", "X-Identity-Context": reqHandle, ...csrfHeaders() },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (
+          res.status === 401 &&
+          reqVersion === contextVersion &&
+          activeOwnerContextHandle === reqHandle &&
+          reqSeq > latestSucceededContextSeq
+        ) {
+          bumpContextVersion();
+          activeOwnerContextHandle = null;
+        }
+        throw new Error(data.code || "ERR_CONTEXT_RENEW_FAILED");
+      }
+      const isCurrent = reqVersion === contextVersion && activeOwnerContextHandle === reqHandle;
+      if (isCurrent && reqSeq > latestSucceededContextSeq) {
+        latestSucceededContextSeq = reqSeq;
+      }
+      return { ...data, renewed: isCurrent };
+    } finally {
+      if (inFlightRenew && inFlightRenew.version === reqVersion && inFlightRenew.handle === reqHandle) {
+        inFlightRenew = null;
+      }
+    }
+  })();
+  inFlightRenew = { version: reqVersion, handle: reqHandle, promise };
+  return promise;
 }
 
 export async function fetchOwnerContextMe(): Promise<{
@@ -87,7 +113,7 @@ export async function fetchOwnerContextMe(): Promise<{
 }> {
   const reqHandle = activeOwnerContextHandle;
   const reqVersion = contextVersion;
-  const reqSeq = ++meReqSeq;
+  const reqSeq = ++contextReqSeq;
   if (!reqHandle) {
     throw new Error("NO_ACTIVE_CONTEXT");
   }
@@ -99,20 +125,20 @@ export async function fetchOwnerContextMe(): Promise<{
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     // Only clear if this response belongs to the active context AND no newer
-    // request sharing the same handle has already succeeded.
+    // request (me or renew) sharing the same handle has already succeeded.
     if (
       res.status === 401 &&
       reqVersion === contextVersion &&
       activeOwnerContextHandle === reqHandle &&
-      reqSeq > latestSucceededMeSeq
+      reqSeq > latestSucceededContextSeq
     ) {
       bumpContextVersion();
       activeOwnerContextHandle = null;
     }
     throw new Error(data.code || "ERR_CONTEXT_INVALID");
   }
-  if (reqVersion === contextVersion && activeOwnerContextHandle === reqHandle && reqSeq > latestSucceededMeSeq) {
-    latestSucceededMeSeq = reqSeq;
+  if (reqVersion === contextVersion && activeOwnerContextHandle === reqHandle && reqSeq > latestSucceededContextSeq) {
+    latestSucceededContextSeq = reqSeq;
   }
   return data;
 }

@@ -15,7 +15,7 @@ import {
 import { checkAccountEligibilityWithLedger } from "../../../security/policies/account-eligibility";
 import { createOAuthTransaction, recordAuthEvent } from "../../../infrastructure/database/state";
 import { validatePkceAuthorizationParams } from "../../../security/validation/pkce";
-import { finalizeAuthorizeCodeWithFence } from "../tokens/token-linearize";
+import { finalizeAuthorizeCodeWithFence, purgeAuthorizationCodeOnCommitFailure } from "../tokens/token-linearize";
 import { getBrowserSessionCookieName } from "../../identity/sessions/browser-session-registry";
 import { evaluateAuthorizeChooserRedirect } from "../../identity/sessions/oauth-selection";
 
@@ -208,9 +208,11 @@ export async function handleOAuthAuthorize(c: any): Promise<Response> {
 
         if (location) {
             let blockedByTransition = false;
+            let issuedCode: string | null = null;
             try {
                 const locUrl = new URL(location, config.auth.baseURL);
                 const code = locUrl.searchParams.get("code");
+                issuedCode = code;
                 if (code) {
                     const sessionUserId = sessionUser ? String(sessionUser.id || sessionUser._id) : undefined;
                     const currentVersion = sessionUser && typeof sessionUser.tokenVersion === "number" ? sessionUser.tokenVersion : 1;
@@ -232,9 +234,15 @@ export async function handleOAuthAuthorize(c: any): Promise<Response> {
                     location = locUrl.toString();
                     headers.set("location", location);
                 }
-            } catch {}
+            } catch {
+                // Fail closed: purge any minted code and never redirect when fencing throws.
+                if (issuedCode) {
+                    await purgeAuthorizationCodeOnCommitFailure(database, issuedCode).catch(() => {});
+                }
+                blockedByTransition = true;
+            }
             if (blockedByTransition) {
-                return c.json({ error: "invalid_client", error_description: "Client credentials transitioned during authorization" }, 401);
+                return c.json({ error: "invalid_client", error_description: "Authorization could not be finalized safely" }, 401);
             }
             return new Response(null, {
                 status: 302,

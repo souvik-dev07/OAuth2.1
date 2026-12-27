@@ -51,6 +51,9 @@ export function AccountSessionsAppsPanel() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [stepUpTarget, setStepUpTarget] = useState<{ sessionId: string; isCurrent: boolean } | null>(null);
+  const [stepUpPassword, setStepUpPassword] = useState("");
+  const [stepUpBusy, setStepUpBusy] = useState(false);
 
   const loadData = useCallback(async (force = false) => {
     setError(null);
@@ -84,12 +87,15 @@ export function AccountSessionsAppsPanel() {
         const body = await res.json().catch(() => null);
         if (getContextVersion() !== reqVersion || getOwnerContextHandle() !== reqHandle) return;
         if (body?.error === "recent_auth_required") {
-          setError("Please confirm your identity to revoke sessions. Re-authenticate via /auth?callbackURL=/account and retry.");
+          setStepUpTarget({ sessionId, isCurrent });
+          setStepUpPassword("");
+          setError("Confirm your current password to continue revoking this session.");
         } else {
           setError(body?.message || "Failed to revoke session");
         }
         return;
       }
+      setStepUpTarget(null);
       if (isCurrent) {
         clearOwnerContextHandle();
         resetStore();
@@ -100,6 +106,39 @@ export function AccountSessionsAppsPanel() {
     } finally {
       if (getContextVersion() === reqVersion) {
         setBusyId(null);
+      }
+    }
+  }
+
+  async function submitStepUpConfirm(e: React.FormEvent) {
+    e.preventDefault();
+    if (!stepUpTarget || !stepUpPassword) return;
+    const reqHandle = getOwnerContextHandle();
+    const reqVersion = getContextVersion();
+    const target = stepUpTarget;
+    setStepUpBusy(true);
+    setError(null);
+    try {
+      const csrf = await getCsrfToken();
+      if (getContextVersion() !== reqVersion || getOwnerContextHandle() !== reqHandle) return;
+      const res = await fetch("/api/identity/sessions/confirm-auth", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", "x-csrf-token": csrf || "", ...headersForHandle(reqHandle) },
+        body: JSON.stringify({ password: stepUpPassword }),
+      });
+      if (getContextVersion() !== reqVersion || getOwnerContextHandle() !== reqHandle) return;
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setError(body?.message || "Password confirmation failed.");
+        return;
+      }
+      setStepUpPassword("");
+      setStepUpTarget(null);
+      await revokeSession(target.sessionId, target.isCurrent);
+    } finally {
+      if (getContextVersion() === reqVersion) {
+        setStepUpBusy(false);
       }
     }
   }
@@ -147,6 +186,39 @@ export function AccountSessionsAppsPanel() {
         >
           {displayError}
         </div>
+      )}
+
+      {stepUpTarget && (
+        <form
+          onSubmit={(e) => void submitStepUpConfirm(e)}
+          data-testid="session-step-up-form"
+          className="rounded-lg border border-border bg-card px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-2.5"
+        >
+          <input
+            type="password"
+            value={stepUpPassword}
+            onChange={(e) => setStepUpPassword(e.target.value)}
+            placeholder="Current password"
+            autoComplete="current-password"
+            required
+            className="h-8 flex-1 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+          />
+          <div className="flex items-center gap-2">
+            <Button type="submit" size="sm" className="h-8 text-xs" disabled={stepUpBusy}>
+              {stepUpBusy ? "Verifying..." : "Confirm & revoke"}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 text-xs"
+              disabled={stepUpBusy}
+              onClick={() => { setStepUpTarget(null); setStepUpPassword(""); setError(null); }}
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
       )}
 
       {privacy && (

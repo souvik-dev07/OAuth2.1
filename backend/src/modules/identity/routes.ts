@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { handleEmailChangeRequest, handleEmailChangeConfirm } from "../authentication/recovery/email-change";
-import { handleListOwnerSessions, handleRevokeOwnerSession, handleListOwnerApps, handleDisconnectOwnerApp, handleGetOwnerMe, handlePatchOwnerMe, handleGetOwnerPrivacy, handlePatchOwnerPrivacy } from "./profile/owner-portal";
+import { handleConfirmRecentAuth, handleListOwnerSessions, handleRevokeOwnerSession, handleListOwnerApps, handleDisconnectOwnerApp, handleGetOwnerMe, handlePatchOwnerMe, handleGetOwnerPrivacy, handlePatchOwnerPrivacy } from "./profile/owner-portal";
 import { handleCreateOwnerExport, handleDownloadOwnerExport, handleGetOwnerExportStatus } from "./privacy/export-route";
 import { handleGetDeletionStatus, handleRequestOwnerDeletion } from "./privacy/deletion-route";
 import { csrfProtection } from "../../middleware/csrf";
@@ -98,6 +98,7 @@ identity.post("/totp/disable", totpIpRateLimit, totpSubjectRateLimit, handleOwne
 identity.post("/email-change/request", totpIpRateLimit, handleEmailChangeRequest);
 identity.post("/email-change/confirm", totpIpRateLimit, handleEmailChangeConfirm);
 identity.get("/sessions", handleListOwnerSessions);
+identity.post("/sessions/confirm-auth", totpIpRateLimit, totpSubjectRateLimit, handleConfirmRecentAuth);
 identity.post("/sessions/:sessionId/revoke", totpIpRateLimit, handleRevokeOwnerSession);
 identity.get("/apps", handleListOwnerApps);
 identity.post("/apps/:clientId/disconnect", totpIpRateLimit, handleDisconnectOwnerApp);

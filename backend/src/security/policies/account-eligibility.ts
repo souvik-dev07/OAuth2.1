@@ -167,11 +167,16 @@ export function checkAccountEligibility(
   return { eligible: true };
 }
 
-export async function isAccountDeniedInLedger(database: any, userId: string): Promise<boolean> {
+export async function isAccountDeniedInLedger(
+  database: any,
+  userId: string,
+  dbSession?: any
+): Promise<boolean> {
   if (!userId || typeof database?.collection !== "function") return false;
   const col = database.collection("deletion_ledger");
   if (!col || typeof col.findOne !== "function") return false;
-  const entry = await col.findOne({ userId });
+  const opt = dbSession ? { session: dbSession } : undefined;
+  const entry = await col.findOne({ userId }, opt);
   return Boolean(entry);
 }
 

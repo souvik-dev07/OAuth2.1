@@ -2,10 +2,14 @@ import assert from "node:assert/strict";
 import { resolveSessionFenceFromTransaction, commitSelectedSessionLinearization } from "../../src/modules/identity/sessions/session-issuance-fence";
 import { finalizeAuthorizeCodeWithFence } from "../../src/modules/oauth/clients/client-fence";
 import { registerAuthenticatedSessionInBrowserSet } from "../../src/modules/identity/sessions/browser-session-registry";
-import { purgeTokensOnCommitFailure } from "../../src/modules/oauth/tokens/token-linearize";
+import {
+  commitTokenIssuanceLinearization,
+  purgeTokensOnCommitFailure,
+} from "../../src/modules/oauth/tokens/token-linearize";
 import {
   issueOwnerContext,
   fetchOwnerContextMe,
+  renewOwnerContext,
   clearOwnerContextHandle,
   getOwnerContextHandle,
 } from "../../../frontend/lib/identityContext";
@@ -286,6 +290,175 @@ async function main() {
         "exact-same-handle-0123456789",
         "Older 401 sharing the same handle must NOT clear context after a newer 200 succeeded"
       );
+    } finally {
+      globalThis.fetch = origFetch;
+      (globalThis as any).document = origDoc;
+      clearOwnerContextHandle();
+    }
+  });
+
+  // P0-6: MongoDB ClientSession propagated into every guard operation inside commitTokenIssuanceLinearization
+  await check("P0-6 commitTokenIssuanceLinearization propagates ClientSession to all guards", async () => {
+    const fakeSession = {
+      id: "tx-sess-1",
+      withTransaction: async (fn: () => Promise<void>) => { await fn(); },
+      abortTransaction: async () => {},
+      endSession: async () => {},
+    };
+    const seenSessions: Record<string, any> = {};
+    const mockDb = {
+      client: { startSession: () => fakeSession },
+      collection: (name: string) => ({
+        findOneAndUpdate: async (_q: any, _u: any, opts: any) => {
+          seenSessions[name] = opts?.session;
+          return { value: { ok: true } };
+        },
+        findOne: async (_q: any, opts: any) => {
+          seenSessions[name] = opts?.session;
+          return null; // deletion_ledger returns null (not denied)
+        },
+      }),
+    };
+    const ok = await commitTokenIssuanceLinearization(
+      mockDb,
+      "user-1",
+      1,
+      Date.now(),
+      { clientId: "c1", expectedClientType: "public", expectedCredentialVersion: 1 },
+      { sessionId: "s-1", transactionId: "tx-1", familyId: "fam-1" }
+    );
+    assert.equal(ok, true);
+    for (const col of ["oauthClient", "oauth_transactions", "oauth_token_families", "session", "deletion_ledger", "user"]) {
+      assert.equal(seenSessions[col], fakeSession, `Expected ClientSession propagated to ${col}`);
+    }
+  });
+
+  // P0-7: commitTokenIssuanceLinearization fails closed when sessionGuard requires a transaction
+  await check("P0-7 commitTokenIssuanceLinearization fails closed without transaction support", async () => {
+    const noTxDb = {
+      collection: () => ({
+        findOneAndUpdate: async () => ({ value: { ok: true } }),
+        findOne: async () => null,
+      }),
+    };
+    const ok = await commitTokenIssuanceLinearization(
+      noTxDb,
+      "user-1",
+      1,
+      Date.now(),
+      { clientId: "c1", expectedClientType: "public", expectedCredentialVersion: 1 },
+      { sessionId: "s-1" }
+    );
+    assert.equal(ok, false);
+  });
+
+  // P0-8: Targeted purge without familyId MUST NOT delete/revoke all families for client+user
+  await check("P0-8 purgeTokensOnCommitFailure targeted without familyId preserves all families", async () => {
+    let familyTouched = false;
+    const queries: Record<string, any> = {};
+    const mockDb = {
+      collection: (name: string) => ({
+        deleteMany: async (q: any) => {
+          if (name === "oauth_token_families") familyTouched = true;
+          queries[name] = q;
+          return { deletedCount: 1 };
+        },
+        updateMany: async (q: any) => {
+          if (name === "oauth_token_families") familyTouched = true;
+          queries[name] = q;
+          return { modifiedCount: 1 };
+        },
+      }),
+    };
+    await purgeTokensOnCommitFailure(
+      mockDb,
+      "client-A",
+      "user-1",
+      "jwt-only",
+      { access_token: "at-only", refresh_token: "rt-only" },
+      null,
+      true,
+      "targeted"
+    );
+    assert.equal(familyTouched, false, "Targeted purge without familyId must NOT touch oauth_token_families");
+    const accessOr: any[] = queries.oauthAccessToken?.$or || [];
+    const refreshOr: any[] = queries.oauthRefreshToken?.$or || [];
+    assert.equal(accessOr.some((c) => c.clientId === "client-A" && c.userId === "user-1"), false);
+    assert.equal(refreshOr.some((c) => c.clientId === "client-A" && c.userId === "user-1"), false);
+  });
+
+  // P1-3: Overlapping renewOwnerContext calls deduplicate to a single HTTP request
+  await check("P1-3 renewOwnerContext deduplicates overlapping calls", async () => {
+    const origFetch = globalThis.fetch;
+    const origDoc = (globalThis as any).document;
+    (globalThis as any).document = { cookie: "csrf_token=test" };
+    try {
+      clearOwnerContextHandle();
+      const renewDef = deferred<Response>();
+      let renewCalls = 0;
+      globalThis.fetch = (async (url: any) => {
+        if (String(url).includes("/api/identity/contexts/renew")) {
+          renewCalls += 1;
+          return renewDef.promise;
+        }
+        return new Response(JSON.stringify({
+          contextHandle: "renew-dedup-handle-0123456789",
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          purpose: "owner_dashboard",
+          account: { entryId: "e-1", label: "one" },
+        }), { status: 200 });
+      }) as any;
+
+      await issueOwnerContext("e-1");
+      const r1 = renewOwnerContext();
+      const r2 = renewOwnerContext();
+      renewDef.resolve(new Response(JSON.stringify({
+        expiresAt: new Date(Date.now() + 120_000).toISOString(),
+        purpose: "owner_dashboard",
+      }), { status: 200 }));
+      const [res1, res2] = await Promise.all([r1, r2]);
+      assert.equal(renewCalls, 1, "Overlapping renewals must share one HTTP request");
+      assert.equal(res1.renewed, true);
+      assert.equal(res2.renewed, true);
+    } finally {
+      globalThis.fetch = origFetch;
+      (globalThis as any).document = origDoc;
+      clearOwnerContextHandle();
+    }
+  });
+
+  // P1-4: Delayed older 401 from fetchOwnerContextMe must not clear context after newer renewOwnerContext 200
+  await check("P1-4 older me 401 does not clear context after newer renew 200", async () => {
+    const origFetch = globalThis.fetch;
+    const origDoc = (globalThis as any).document;
+    (globalThis as any).document = { cookie: "csrf_token=test" };
+    try {
+      clearOwnerContextHandle();
+      const oldMeDef = deferred<Response>();
+      const newRenewDef = deferred<Response>();
+      globalThis.fetch = (async (url: any) => {
+        const u = String(url);
+        if (u.includes("/api/identity/contexts/me")) return oldMeDef.promise;
+        if (u.includes("/api/identity/contexts/renew")) return newRenewDef.promise;
+        return new Response(JSON.stringify({
+          contextHandle: "shared-handle-renew-0123456789",
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          purpose: "owner_dashboard",
+          account: { entryId: "e-1", label: "one" },
+        }), { status: 200 });
+      }) as any;
+
+      await issueOwnerContext("e-1");
+      const pOldMe = fetchOwnerContextMe().catch((e) => e);
+      const pRenew = renewOwnerContext();
+      newRenewDef.resolve(new Response(JSON.stringify({
+        expiresAt: new Date(Date.now() + 120_000).toISOString(),
+        purpose: "owner_dashboard",
+      }), { status: 200 }));
+      await pRenew;
+      oldMeDef.resolve(new Response(JSON.stringify({ code: "ERR_CONTEXT_INVALID" }), { status: 401 }));
+      await pOldMe;
+      assert.equal(getOwnerContextHandle(), "shared-handle-renew-0123456789");
     } finally {
       globalThis.fetch = origFetch;
       (globalThis as any).document = origDoc;

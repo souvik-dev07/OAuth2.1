@@ -128,6 +128,55 @@ export async function handleListOwnerSessions(c: Context) {
   return c.json({ sessions, activeCount, totalCount, page, limit, totalPages: Math.max(1, Math.ceil(totalCount / limit)) }, 200);
 }
 
+/**
+ * Genuine in-place step-up authentication for the active authenticated session.
+ * Verifies the account's current password and stamps mfaVerifiedAt without
+ * signing out or replacing unrelated sessions.
+ */
+export async function handleConfirmRecentAuth(c: Context) {
+  const database = await getDb();
+  const owner = await resolveOwner(c, database);
+  if (!owner.ok) return owner.response;
+
+  const body = await c.req.json().catch(() => null);
+  const password = typeof body?.password === "string" ? body.password : "";
+  if (!password) {
+    return c.json({ error: "invalid_request", message: "Current password is required" }, 400);
+  }
+
+  const uFilters = buildUserIdFilters(owner.userId);
+  const cred = await database.collection("account").findOne({
+    $or: uFilters,
+    providerId: "credential",
+  });
+  if (!cred?.password) {
+    return c.json({ error: "password_unavailable", message: "Password verification is not available for this account" }, 400);
+  }
+
+  const ctx = await authProvider.$context;
+  const valid = await ctx.password.verify({ hash: cred.password, password }).catch(() => false);
+  if (!valid) {
+    return c.json({ error: "invalid_password", message: "Incorrect password. Please try again." }, 401);
+  }
+
+  const confirmedAt = new Date();
+  const idFilters: any[] = [{ id: owner.sessionId }];
+  if (ObjectId.isValid(owner.sessionId) && owner.sessionId.length === 24) {
+    idFilters.push({ _id: new ObjectId(owner.sessionId) });
+  }
+  const updated = await database.collection("session").findOneAndUpdate(
+    { $and: [{ $or: idFilters }, { $or: uFilters }, { $or: [{ revokedAt: null }, { revokedAt: { $exists: false } }] }] },
+    { $set: { mfaVerifiedAt: confirmedAt } },
+    { returnDocument: "after" }
+  );
+  const sessDoc = updated && (updated.value !== undefined ? updated.value : updated);
+  if (!sessDoc) {
+    return c.json({ error: "session_not_found", message: "Active session is no longer available" }, 401);
+  }
+
+  return c.json({ ok: true, confirmedAt: confirmedAt.toISOString() }, 200);
+}
+
 export async function handleRevokeOwnerSession(c: Context) {
   const database = await getDb();
   const owner = await resolveOwner(c, database);

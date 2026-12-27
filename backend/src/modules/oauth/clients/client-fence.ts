@@ -86,7 +86,8 @@ function buildExpectedClientTypeFilter(expectedClientType?: string): Record<stri
  */
 export async function commitClientIssuanceLinearization(
     database: any,
-    fence: ClientIssuanceFence
+    fence: ClientIssuanceFence,
+    dbSession?: any
 ): Promise<boolean> {
     const version = typeof fence.expectedCredentialVersion === "number" ? fence.expectedCredentialVersion : 1;
     const andClauses: Record<string, any>[] = [
@@ -120,10 +121,11 @@ export async function commitClientIssuanceLinearization(
         $and: andClauses,
     };
 
+    const opt = dbSession ? { session: dbSession } : {};
     const result: any = await database.collection("oauthClient").findOneAndUpdate(
         condition,
         { $set: { lastTokenIssuedAt: new Date() } },
-        { returnDocument: "after" }
+        { ...opt, returnDocument: "after" }
     );
     const updated = result && (result.value !== undefined ? result.value : result);
     return Boolean(updated);
@@ -148,9 +150,10 @@ export async function commitUserIssuanceLinearization(
     database: any,
     resolvedUserId: string,
     expectedTokenVersion: number,
-    issuedAtMs?: number
+    issuedAtMs?: number,
+    dbSession?: any
 ): Promise<boolean> {
-    if (await isAccountDeniedInLedger(database, resolvedUserId)) {
+    if (await isAccountDeniedInLedger(database, resolvedUserId, dbSession)) {
         return false;
     }
     const commitCondition: Record<string, any> = {
@@ -193,6 +196,7 @@ export async function commitUserIssuanceLinearization(
         ],
     };
 
+    const opt = dbSession ? { session: dbSession } : {};
     const commitResult: any = await database.collection("user").findOneAndUpdate(
         commitCondition,
         {
@@ -201,7 +205,7 @@ export async function commitUserIssuanceLinearization(
                 lastTokenIssuedAt: new Date(),
             },
         },
-        { returnDocument: "after" }
+        { ...opt, returnDocument: "after" }
     );
 
     const updatedDoc = commitResult && (commitResult.value !== undefined ? commitResult.value : commitResult);

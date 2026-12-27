@@ -91,21 +91,31 @@ export async function commitTokenIssuanceLinearization(
     const runCommit = async (dbSession?: any): Promise<boolean> => {
         const opt = dbSession ? { session: dbSession } : {};
         if (clientFence) {
-            const clientOk = await commitClientIssuanceLinearization(database, clientFence);
+            const clientOk = await commitClientIssuanceLinearization(database, clientFence, dbSession);
             if (!clientOk) return false;
         }
         if (sessionGuard?.transactionId) {
-            const txRevoked = await database.collection("oauth_transactions").findOne(
-                { transactionId: sessionGuard.transactionId, revokedAt: { $exists: true, $ne: null } },
-                opt
+            // Conditional write on pending, unrevoked transaction so concurrent revocation
+            // cannot interleave with issuance inside the transaction.
+            const txStamp = await database.collection("oauth_transactions").findOneAndUpdate(
+                {
+                    transactionId: sessionGuard.transactionId,
+                    $or: [{ revokedAt: null }, { revokedAt: { $exists: false } }],
+                },
+                { $set: { lastTokenIssuedAt: new Date() } },
+                { ...opt, returnDocument: "after" }
             );
-            if (txRevoked) return false;
+            const txDoc = txStamp && (txStamp.value !== undefined ? txStamp.value : txStamp);
+            if (!txDoc) return false;
         }
         if (sessionGuard?.familyId) {
-            const famDoc = await database.collection("oauth_token_families").findOne(
+            // Conditional write on active status so concurrent family revocation conflicts atomically.
+            const famStamp = await database.collection("oauth_token_families").findOneAndUpdate(
                 { familyId: sessionGuard.familyId, status: "active" },
-                opt
+                { $set: { lastTokenIssuedAt: new Date() } },
+                { ...opt, returnDocument: "after" }
             );
+            const famDoc = famStamp && (famStamp.value !== undefined ? famStamp.value : famStamp);
             if (!famDoc) return false;
         }
         if (sessionGuard?.sessionId) {
@@ -124,12 +134,16 @@ export async function commitTokenIssuanceLinearization(
             const stamped = sessStamp && (sessStamp.value !== undefined ? sessStamp.value : sessStamp);
             if (!stamped) return false;
         }
-        return commitUserIssuanceLinearization(database, resolvedUserId, expectedTokenVersion, issuedAtMs);
+        return commitUserIssuanceLinearization(database, resolvedUserId, expectedTokenVersion, issuedAtMs, dbSession);
     };
 
+    const requiresTx = Boolean(sessionGuard && (sessionGuard.sessionId || sessionGuard.familyId || sessionGuard.transactionId));
     const mongoClient = (database as any).client;
-    if (sessionGuard && (sessionGuard.sessionId || sessionGuard.familyId || sessionGuard.transactionId)
-        && mongoClient && typeof mongoClient.startSession === "function") {
+    if (requiresTx) {
+        if (!mongoClient || typeof mongoClient.startSession !== "function") {
+            // Fail closed: never run multi-collection issuance/revocation fencing without a transaction.
+            return false;
+        }
         const dbSession = mongoClient.startSession();
         try {
             let ok = false;
@@ -190,7 +204,11 @@ export async function purgeTokensOnCommitFailure(
     revokeFamilyInsteadOfDelete?: boolean,
     scope: "targeted" | "account" = "targeted"
 ): Promise<void> {
-    const familyQuery = familyId ? { familyId } : { clientId: canonicalClientId, userId: resolvedUserId };
+    const familyQuery = familyId
+        ? { familyId }
+        : scope === "account"
+            ? { clientId: canonicalClientId, userId: resolvedUserId }
+            : null;
     const atHashes = tokenData?.access_token
         ? [tokenData.access_token, hashToken(tokenData.access_token, "base64url"), hashToken(tokenData.access_token, "hex")]
         : [];
@@ -199,7 +217,8 @@ export async function purgeTokensOnCommitFailure(
         : [];
 
     // Targeted cleanup preserves legitimate tokens belonging to unrelated sessions
-    // of the same user and client. Use scope="account" only for account-wide revocation.
+    // of the same user and client. Never fall back to deleting all families for
+    // client+user when scope="targeted" and familyId is absent.
     const accessOr: Record<string, any>[] = [
         { token: jwtAt },
         ...atHashes.map((t) => ({ token: t })),
@@ -221,10 +240,12 @@ export async function purgeTokensOnCommitFailure(
         refreshOr.length > 0
             ? database.collection("oauthRefreshToken").deleteMany({ $or: refreshOr })
             : Promise.resolve(),
-        revokeFamilyInsteadOfDelete
-            ? database.collection("oauth_token_families").updateMany(familyQuery, {
-                $set: { status: "revoked", revokedAt: new Date(), rotating: false },
-            })
-            : database.collection("oauth_token_families").deleteMany(familyQuery),
+        familyQuery
+            ? (revokeFamilyInsteadOfDelete
+                ? database.collection("oauth_token_families").updateMany(familyQuery, {
+                    $set: { status: "revoked", revokedAt: new Date(), rotating: false },
+                })
+                : database.collection("oauth_token_families").deleteMany(familyQuery))
+            : Promise.resolve(),
     ]);
 }
