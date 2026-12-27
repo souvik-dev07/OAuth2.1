@@ -216,6 +216,12 @@ export async function attachOrdinaryBrowserSessionToResponse(params: {
   const headers = new Headers(res.headers);
   headers.append("set-cookie", serializeBrowserProofSetCookie(enrolled.nextRawProof));
   headers.set("x-browser-entry-id", enrolled.entryId);
+  const existingExpose = headers.get("access-control-expose-headers");
+  const exposeSet = new Set(
+    (existingExpose ? existingExpose.split(",") : []).map((s) => s.trim().toLowerCase()).filter(Boolean)
+  );
+  exposeSet.add("x-browser-entry-id");
+  headers.set("access-control-expose-headers", Array.from(exposeSet).join(", "));
   return {
     response: new Response(res.body, { status: res.status, headers }),
     sessionId,

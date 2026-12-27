@@ -66,7 +66,9 @@ try {
 
   await page.waitForURL("**/register/verify**", { timeout: 15000 });
   await page.waitForSelector('text=Verification code sent', { timeout: 10000 });
-  await page.waitForSelector('text=Resend available in', { timeout: 10000 });
+  const resendBtn = page.locator('button:has-text("Resend in")');
+  await resendBtn.waitFor({ state: "visible", timeout: 10000 });
+  assert.equal(await resendBtn.isDisabled(), true, "Resend button must be disabled during countdown");
 
   // Wait for sink message
   for (let i = 0; i < 40 && delivered.length === 0; i++) {
@@ -84,9 +86,18 @@ try {
   }
 
   // Correct code succeeds & stops at email verification
-  await page.fill('input[name="code"]', code);
+  const otpInput = page.locator('input[name="code"]');
+  await otpInput.click();
+  await otpInput.fill("");
+  await otpInput.pressSequentially(code);
   await page.click('button[type="submit"]:has-text("Verify code")');
-  await page.waitForSelector('text=Email verified', { timeout: 10000 });
+  try {
+    await page.waitForSelector('text=Email verified', { timeout: 10000 });
+  } catch (e) {
+    console.error("P2A VERIFY URL:", page.url());
+    console.error("P2A VERIFY ALERT:", await page.locator('[role="alert"]').allInnerTexts().catch(() => []));
+    throw e;
+  }
   for (const col of ["user", "account", "session", "oauthAccessToken", "user_app_registrations"]) {
     assert.equal(await db.collection(col).countDocuments(), 0, `Successful P2a OTP must still create 0 ${col}`);
   }

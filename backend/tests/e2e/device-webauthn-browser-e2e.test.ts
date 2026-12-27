@@ -223,8 +223,11 @@ try {
     await chooserCard.click();
   }
 
+  const passkeysBtn = page.locator('button:has-text("Passkeys")');
+  await passkeysBtn.waitFor({ state: "visible", timeout: 15000 });
+  await passkeysBtn.click();
   await page.waitForSelector('[data-testid="enroll-passkey-btn"]', { timeout: 15000 });
-  await page.fill('input[placeholder*="Device label"]', "Playwright Virtual Key");
+  await page.fill('input[placeholder="Work laptop"]', "Playwright Virtual Key");
   await page.click('[data-testid="enroll-passkey-btn"]');
   try {
     await page.waitForSelector("text=enrolled and bound to your account", { timeout: 10000 });
@@ -294,6 +297,9 @@ try {
   if (await freshChooser.isVisible({ timeout: 5000 }).catch(() => false)) {
     await freshChooser.click();
   }
+  const freshPasskeysBtn = freshPage.locator('button:has-text("Passkeys")');
+  await freshPasskeysBtn.waitFor({ state: "visible", timeout: 15000 });
+  await freshPasskeysBtn.click();
   const revokeBtn = freshPage.locator('[data-testid^="revoke-device-"]').first();
   await revokeBtn.waitFor({ state: "visible", timeout: 15000 });
   await revokeBtn.click();

@@ -67,8 +67,9 @@ try {
   await page.getByText("P4 TOTP User").click();
   await page.waitForSelector('[data-testid="dashboard-user-id"]', { timeout: 10_000 });
 
-  // 2. Enroll TOTP from /account
-  await page.fill('input[placeholder*="password" i], input[type="password"]', password);
+  // 2. Enroll TOTP from /account (open Enable 2FA dialog first)
+  await page.click('button:has-text("Enable 2FA")');
+  await page.fill('[data-testid="totp-password-input"]', password);
   await page.click('[data-testid="totp-enable-btn"], button:has-text("Enable TOTP")');
 
   const secretEl = page.locator('[data-testid="totp-manual-secret"], code').first();
@@ -85,6 +86,7 @@ try {
   await doneBtn.click();
   await page.reload({ waitUntil: "networkidle" });
   await page.getByText("P4 TOTP User").click();
+  await page.click('button:has-text("Manage 2FA")');
   await page.locator('[data-testid="totp-start-disable-btn"], button:has-text("Disable TOTP")').waitFor({ state: "visible", timeout: 15_000 });
 
   // 3. Sign out and start OAuth sign-in with TOTP challenge
@@ -130,16 +132,18 @@ try {
   await page.goto(`${frontendUrl}/account`, { waitUntil: "networkidle" });
   await page.getByText("P4 TOTP User").click();
   await page.waitForSelector('[data-testid="dashboard-user-id"]', { timeout: 10_000 });
+  await page.click('button:has-text("Manage 2FA")');
   await page.click('button:has-text("Disable TOTP")');
   await page.fill('input[type="password"]', password);
   const disableCode = await createOTP(rawSecret, { digits: 6, period: 30 }).hotp(Math.floor(Date.now() / 30000) + 1);
-  await page.fill('[data-testid="totp-code-input"], input[placeholder*="6-digit"]', disableCode);
+  await page.fill('[data-testid="totp-disable-code"]', disableCode);
   await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/identity/totp/disable") && r.status() === 200),
     page.click('button:has-text("Confirm Disable")'),
   ]);
   await page.reload({ waitUntil: "networkidle" });
   await page.getByText("P4 TOTP User").click();
+  await page.click('button:has-text("Enable 2FA")');
   await page.locator('[data-testid="totp-enable-btn"], button:has-text("Enable TOTP")').waitFor({ state: "visible", timeout: 10_000 });
 
   console.log("[PASS] P4 Ordinary-User TOTP Browser E2E (enroll, sign-out, TOTP sign-in, OAuth, disable)");

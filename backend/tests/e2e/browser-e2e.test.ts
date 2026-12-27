@@ -313,7 +313,7 @@ try {
         CLIENT_ID: EXPRESS_CLIENT_ID,
         CLIENT_SECRET: EXPRESS_CLIENT_SECRET,
         AUTH_CALLBACK_URL: EXPRESS_CALLBACK_URL,
-        CLIENT_ORIGIN: EXPRESS_URL,
+        CLIENT_ORIGIN: `${EXPRESS_URL}/auth/me`,
       },
       stdio: "pipe",
     }
@@ -620,9 +620,12 @@ try {
   // Submit User 2 credentials to complete authorization for Express consumer
   await submitSignInForm(USER2_EMAIL, USER2_PASS);
 
-  // Express callback exchanges code, sets app_session cookie, and redirects to CLIENT_ORIGIN
-  await page.waitForURL(`${EXPRESS_URL}/**`, { timeout: 20000 });
+  // Express callback exchanges code, sets app_session cookie, and redirects to authenticated /auth/me
+  await page.waitForURL(`${EXPRESS_URL}/auth/me`, { timeout: 20000 });
   console.log("Express consumer redirected successfully to:", page.url());
+  const expressMeText = (await page.locator("body").innerText()).trim();
+  const expressMeJson = JSON.parse(expressMeText);
+  assert.equal(expressMeJson?.user?.email, USER2_EMAIL, "Express /auth/me must render authenticated User 2");
 
   const expressCookies = await context.cookies();
   const expressSessionCookie = expressCookies.find((c) => c.name === "app_session" && c.domain === "127.0.0.1");

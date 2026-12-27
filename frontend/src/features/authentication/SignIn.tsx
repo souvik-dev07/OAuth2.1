@@ -259,7 +259,11 @@ export const SignIn: React.FC = () => {
     }
   };
 
-  const finishAuthenticatedNavigation = async (resData?: Record<string, unknown>, fromCustomStepUp = false) => {
+  const finishAuthenticatedNavigation = async (
+    resData?: Record<string, unknown>,
+    fromCustomStepUp = false,
+    headerEntryId?: string | null
+  ) => {
     if (resData?.twoFactorRedirect) {
       const twoFactorUrl = `/two-factor?${searchParams.toString()}`;
       window.location.assign(twoFactorUrl);
@@ -278,7 +282,12 @@ export const SignIn: React.FC = () => {
     }
 
     if (transactionId && !resData?.url) {
-      const authedEntryId = typeof resData?.entryId === 'string' ? resData.entryId : null;
+      // Authoritative enrolled entry ID comes from the x-browser-entry-id response header,
+      // with JSON body entryId only as fallback for custom step-up responses.
+      const authedEntryId =
+        (typeof headerEntryId === 'string' && headerEntryId.trim()) ||
+        (typeof resData?.entryId === 'string' && resData.entryId.trim()) ||
+        null;
       const listRes = await apiFetch('/api/identity/accounts');
       const listJson = listRes.ok ? await listRes.json() : null;
       const activeList: BrowserAccountEntry[] = Array.isArray(listJson?.accounts)
@@ -318,6 +327,7 @@ export const SignIn: React.FC = () => {
 
     try {
       let stepUpPayload: { challengeId: string; reasons: string[] } | null = null;
+      let headerEntryId: string | null = null;
       const res = await authClient.signIn.email(
         {
           email: values.email,
@@ -325,6 +335,9 @@ export const SignIn: React.FC = () => {
           rememberMe: false,
         },
         {
+          onSuccess: (ctx) => {
+            headerEntryId = ctx.response?.headers?.get('x-browser-entry-id') ?? null;
+          },
           onError: async (ctx) => {
             if (ctx.response?.status === 403) {
               const errBody = (ctx.error && typeof ctx.error === 'object' ? ctx.error : null) as Record<string, unknown> | null;
@@ -366,7 +379,7 @@ export const SignIn: React.FC = () => {
         return;
       }
 
-      await finishAuthenticatedNavigation(res.data as Record<string, unknown> | undefined);
+      await finishAuthenticatedNavigation(res.data as Record<string, unknown> | undefined, false, headerEntryId);
       setLoading(false);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'A network error occurred.';
