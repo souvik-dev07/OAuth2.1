@@ -3,6 +3,14 @@ import { csrfHeaders } from "./csrf";
 // Tab-scoped in-memory handle only; never persisted to localStorage or sessionStorage.
 let activeOwnerContextHandle: string | null = null;
 let contextVersion = 0;
+let meReqSeq = 0;
+let latestSucceededMeSeq = 0;
+
+function bumpContextVersion(): number {
+  contextVersion += 1;
+  latestSucceededMeSeq = 0;
+  return contextVersion;
+}
 
 export function getOwnerContextHandle(): string | null {
   return activeOwnerContextHandle;
@@ -13,7 +21,7 @@ export function getContextVersion(): number {
 }
 
 export function clearOwnerContextHandle(): void {
-  contextVersion += 1;
+  bumpContextVersion();
   activeOwnerContextHandle = null;
 }
 
@@ -24,7 +32,7 @@ export async function issueOwnerContext(entryId: string): Promise<{
   account: { entryId: string; label: string };
   applied: boolean;
 }> {
-  const issueVersion = ++contextVersion;
+  const issueVersion = bumpContextVersion();
   const res = await fetch("/api/identity/contexts", {
     method: "POST",
     credentials: "include",
@@ -62,7 +70,7 @@ export async function renewOwnerContext(): Promise<{
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && reqVersion === contextVersion && activeOwnerContextHandle === reqHandle) {
-      contextVersion += 1;
+      bumpContextVersion();
       activeOwnerContextHandle = null;
     }
     throw new Error(data.code || "ERR_CONTEXT_RENEW_FAILED");
@@ -79,6 +87,7 @@ export async function fetchOwnerContextMe(): Promise<{
 }> {
   const reqHandle = activeOwnerContextHandle;
   const reqVersion = contextVersion;
+  const reqSeq = ++meReqSeq;
   if (!reqHandle) {
     throw new Error("NO_ACTIVE_CONTEXT");
   }
@@ -89,12 +98,21 @@ export async function fetchOwnerContextMe(): Promise<{
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    // Only clear the handle if this response still belongs to the active context.
-    if (res.status === 401 && reqVersion === contextVersion && activeOwnerContextHandle === reqHandle) {
-      contextVersion += 1;
+    // Only clear if this response belongs to the active context AND no newer
+    // request sharing the same handle has already succeeded.
+    if (
+      res.status === 401 &&
+      reqVersion === contextVersion &&
+      activeOwnerContextHandle === reqHandle &&
+      reqSeq > latestSucceededMeSeq
+    ) {
+      bumpContextVersion();
       activeOwnerContextHandle = null;
     }
     throw new Error(data.code || "ERR_CONTEXT_INVALID");
+  }
+  if (reqVersion === contextVersion && activeOwnerContextHandle === reqHandle && reqSeq > latestSucceededMeSeq) {
+    latestSucceededMeSeq = reqSeq;
   }
   return data;
 }

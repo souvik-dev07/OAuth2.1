@@ -88,41 +88,61 @@ export async function commitTokenIssuanceLinearization(
     clientFence?: ClientIssuanceFence,
     sessionGuard?: TokenCommitSessionGuard
 ): Promise<boolean> {
-    if (clientFence) {
-        const clientOk = await commitClientIssuanceLinearization(database, clientFence);
-        if (!clientOk) return false;
+    const runCommit = async (dbSession?: any): Promise<boolean> => {
+        const opt = dbSession ? { session: dbSession } : {};
+        if (clientFence) {
+            const clientOk = await commitClientIssuanceLinearization(database, clientFence);
+            if (!clientOk) return false;
+        }
+        if (sessionGuard?.transactionId) {
+            const txRevoked = await database.collection("oauth_transactions").findOne(
+                { transactionId: sessionGuard.transactionId, revokedAt: { $exists: true, $ne: null } },
+                opt
+            );
+            if (txRevoked) return false;
+        }
+        if (sessionGuard?.familyId) {
+            const famDoc = await database.collection("oauth_token_families").findOne(
+                { familyId: sessionGuard.familyId, status: "active" },
+                opt
+            );
+            if (!famDoc) return false;
+        }
+        if (sessionGuard?.sessionId) {
+            const sid = String(sessionGuard.sessionId);
+            const sessFilters: any[] = [{ id: sid }];
+            if (ObjectId.isValid(sid) && sid.length === 24) sessFilters.push({ _id: new ObjectId(sid) });
+            const sessStamp = await database.collection("session").findOneAndUpdate(
+                {
+                    $or: sessFilters,
+                    expiresAt: { $gt: new Date(), $type: "date" },
+                    $and: [{ $or: [{ revokedAt: null }, { revokedAt: { $exists: false } }] }],
+                },
+                { $set: { lastTokenIssuedAt: new Date() } },
+                { ...opt, returnDocument: "after" }
+            );
+            const stamped = sessStamp && (sessStamp.value !== undefined ? sessStamp.value : sessStamp);
+            if (!stamped) return false;
+        }
+        return commitUserIssuanceLinearization(database, resolvedUserId, expectedTokenVersion, issuedAtMs);
+    };
+
+    const mongoClient = (database as any).client;
+    if (sessionGuard && (sessionGuard.sessionId || sessionGuard.familyId || sessionGuard.transactionId)
+        && mongoClient && typeof mongoClient.startSession === "function") {
+        const dbSession = mongoClient.startSession();
+        try {
+            let ok = false;
+            await dbSession.withTransaction(async () => {
+                ok = await runCommit(dbSession);
+                if (!ok) await dbSession.abortTransaction();
+            });
+            return ok;
+        } finally {
+            await dbSession.endSession().catch(() => {});
+        }
     }
-    if (sessionGuard?.transactionId) {
-        const txRevoked = await database.collection("oauth_transactions").findOne({
-            transactionId: sessionGuard.transactionId,
-            revokedAt: { $exists: true, $ne: null },
-        });
-        if (txRevoked) return false;
-    }
-    if (sessionGuard?.familyId) {
-        const famDoc = await database.collection("oauth_token_families").findOne({
-            familyId: sessionGuard.familyId,
-            status: "active",
-        });
-        if (!famDoc) return false;
-    }
-    if (sessionGuard?.sessionId) {
-        const sid = String(sessionGuard.sessionId);
-        const sessFilters: any[] = [{ id: sid }];
-        if (ObjectId.isValid(sid) && sid.length === 24) sessFilters.push({ _id: new ObjectId(sid) });
-        const sessStamp = await database.collection("session").findOneAndUpdate(
-            {
-                $or: sessFilters,
-                expiresAt: { $gt: new Date(), $type: "date" },
-                $and: [{ $or: [{ revokedAt: null }, { revokedAt: { $exists: false } }] }],
-            },
-            { $set: { lastTokenIssuedAt: new Date() } },
-            { returnDocument: "after" }
-        );
-        const stamped = sessStamp && (sessStamp.value !== undefined ? sessStamp.value : sessStamp);
-        if (!stamped) return false;
-    }
-    return commitUserIssuanceLinearization(database, resolvedUserId, expectedTokenVersion, issuedAtMs);
+    return runCommit(undefined);
 }
 
 /**
@@ -167,7 +187,8 @@ export async function purgeTokensOnCommitFailure(
     jwtAt: string,
     tokenData: any,
     familyId?: string | null,
-    revokeFamilyInsteadOfDelete?: boolean
+    revokeFamilyInsteadOfDelete?: boolean,
+    scope: "targeted" | "account" = "targeted"
 ): Promise<void> {
     const familyQuery = familyId ? { familyId } : { clientId: canonicalClientId, userId: resolvedUserId };
     const atHashes = tokenData?.access_token
@@ -177,20 +198,29 @@ export async function purgeTokensOnCommitFailure(
         ? [tokenData.refresh_token, hashToken(tokenData.refresh_token, "base64url"), hashToken(tokenData.refresh_token, "hex")]
         : [];
 
+    // Targeted cleanup preserves legitimate tokens belonging to unrelated sessions
+    // of the same user and client. Use scope="account" only for account-wide revocation.
+    const accessOr: Record<string, any>[] = [
+        { token: jwtAt },
+        ...atHashes.map((t) => ({ token: t })),
+        ...(familyId ? [{ familyId }] : []),
+    ];
+    const refreshOr: Record<string, any>[] = [
+        ...rtHashes.map((t) => ({ token: t })),
+        ...(familyId ? [{ familyId }] : []),
+    ];
+    if (scope === "account") {
+        accessOr.push({ clientId: canonicalClientId, userId: resolvedUserId });
+        refreshOr.push({ clientId: canonicalClientId, userId: resolvedUserId });
+    }
+
     await Promise.all([
-        database.collection("oauthAccessToken").deleteMany({
-            $or: [
-                { clientId: canonicalClientId, userId: resolvedUserId },
-                { token: jwtAt },
-                ...atHashes.map((t) => ({ token: t })),
-            ],
-        }),
-        database.collection("oauthRefreshToken").deleteMany({
-            $or: [
-                { clientId: canonicalClientId, userId: resolvedUserId },
-                ...rtHashes.map((t) => ({ token: t })),
-            ],
-        }),
+        accessOr.length > 0
+            ? database.collection("oauthAccessToken").deleteMany({ $or: accessOr })
+            : Promise.resolve(),
+        refreshOr.length > 0
+            ? database.collection("oauthRefreshToken").deleteMany({ $or: refreshOr })
+            : Promise.resolve(),
         revokeFamilyInsteadOfDelete
             ? database.collection("oauth_token_families").updateMany(familyQuery, {
                 $set: { status: "revoked", revokedAt: new Date(), rotating: false },

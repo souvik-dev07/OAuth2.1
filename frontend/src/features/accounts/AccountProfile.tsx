@@ -78,6 +78,7 @@ export default function AccountProfile() {
     setError(null);
     try {
       const csrf = await getCsrfToken();
+      if (getContextVersion() !== reqVersion || getOwnerContextHandle() !== handle) return;
       const res = await fetch("/api/identity/me", {
         method: "PATCH",
         credentials: "include",

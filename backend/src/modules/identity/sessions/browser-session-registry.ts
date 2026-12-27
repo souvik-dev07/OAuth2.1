@@ -169,6 +169,13 @@ export async function registerAuthenticatedSessionInBrowserSet(params: {
           { $set: { revokedAt: now, revokedReason: "session_replaced" } },
           opt
         );
+        // Revoke refresh families explicitly bound to the superseded session.
+        // Unbound legacy families (without sessionId) and unrelated sessions are preserved.
+        await database.collection("oauth_token_families").updateMany(
+          { userId: { $in: userFilters }, sessionId: supersededSessionId, status: { $ne: "revoked" } },
+          { $set: { status: "revoked", revokedAt: now, revokedReason: "session_replaced" } },
+          opt
+        );
       }
       return true;
     };

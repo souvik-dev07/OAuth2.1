@@ -59,6 +59,8 @@ interface AccountStoreState {
   sessions: OwnerSession[] | null;
   sessionsActiveCount: number;
   sessionsTotalCount: number;
+  sessionsPage: number;
+  sessionsTotalPages: number;
   apps: ConnectedApp[] | null;
   overviewLastFetched: number;
   overviewLoading: boolean;
@@ -71,6 +73,7 @@ interface AccountStoreState {
   fetchAccount: (force?: boolean) => Promise<AccountSummary | null>;
   fetchProfile: (force?: boolean) => Promise<ProfileData | null>;
   fetchOverview: (force?: boolean) => Promise<void>;
+  fetchSessionsPage: (page: number) => Promise<void>;
 }
 
 // Monotonic epoch increments on every context change/reset; per-slice latestReqId
@@ -100,6 +103,8 @@ function initialSlices() {
     sessions: null,
     sessionsActiveCount: 0,
     sessionsTotalCount: 0,
+    sessionsPage: 1,
+    sessionsTotalPages: 1,
     apps: null,
     overviewLastFetched: 0,
     overviewLoading: false,
@@ -321,6 +326,8 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
             ? sJson.activeCount
             : list.filter((s) => s.status === "active").length;
           next.sessionsTotalCount = typeof sJson.totalCount === "number" ? sJson.totalCount : list.length;
+          next.sessionsPage = typeof sJson.page === "number" ? sJson.page : 1;
+          next.sessionsTotalPages = typeof sJson.totalPages === "number" ? sJson.totalPages : 1;
         }
         if (aRes.ok) {
           const aJson = await aRes.json();
@@ -358,5 +365,47 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
 
     inFlightOverview = { id: reqId, epoch: reqEpoch, promise };
     return promise;
+  },
+
+  fetchSessionsPage: async (page: number) => {
+    const handle = get().syncContext();
+    if (!handle) return;
+    const reqEpoch = contextEpoch;
+    const reqId = ++reqSeq;
+    latestOverviewReqId = reqId;
+    const safePage = Math.max(1, Math.floor(page));
+    set({ overviewLoading: true, overviewError: null });
+    try {
+      const res = await fetch(`/api/identity/sessions?page=${safePage}&limit=100`, {
+        credentials: "include",
+        headers: { "X-Identity-Context": handle },
+      });
+      if (!isCurrent(reqEpoch, handle) || reqId !== latestOverviewReqId) return;
+      if (res.status === 401 || res.status === 403) {
+        clearOwnerContextHandle();
+        get().reset();
+        return;
+      }
+      if (!res.ok) {
+        set({ overviewLoading: false, overviewError: "Failed to load sessions page." });
+        return;
+      }
+      const sJson = await res.json();
+      if (!isCurrent(reqEpoch, handle) || reqId !== latestOverviewReqId) return;
+      const list: OwnerSession[] = Array.isArray(sJson.sessions) ? sJson.sessions : [];
+      set({
+        sessions: list,
+        sessionsActiveCount: typeof sJson.activeCount === "number" ? sJson.activeCount : list.filter((s) => s.status === "active").length,
+        sessionsTotalCount: typeof sJson.totalCount === "number" ? sJson.totalCount : list.length,
+        sessionsPage: typeof sJson.page === "number" ? sJson.page : safePage,
+        sessionsTotalPages: typeof sJson.totalPages === "number" ? sJson.totalPages : 1,
+        overviewLoading: false,
+        overviewError: null,
+      });
+    } catch {
+      if (isCurrent(reqEpoch, handle) && reqId === latestOverviewReqId) {
+        set({ overviewLoading: false, overviewError: "Failed to load sessions page." });
+      }
+    }
   },
 }));

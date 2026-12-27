@@ -19,7 +19,7 @@ async function resolveConsentOrContinueSession(
     database: any,
     tx: any,
     rawBrowserProof: string | undefined
-): Promise<{ sessionUser: any; useSelectedAdapter: boolean; errorRes?: Response }> {
+): Promise<{ sessionUser: any; ambientSessionId?: string; useSelectedAdapter: boolean; errorRes?: Response }> {
     if (tx?.selectedEntryId && tx.browserSetId) {
         try {
             const verified = await resolveVerifiedBrowserEntry(authProvider as any, database, rawBrowserProof, tx.selectedEntryId);
@@ -27,7 +27,7 @@ async function resolveConsentOrContinueSession(
                 return { sessionUser: null, useSelectedAdapter: true, errorRes: c.json({ error: "unauthorized", code: "ERR_SELECTION_MISMATCH" }, 401) };
             }
             const userDoc = await database.collection("user").findOne({ $or: [{ id: verified.userId }, { username: verified.label }] });
-            return { sessionUser: { id: verified.userId, role: verified.role, ...userDoc }, useSelectedAdapter: true };
+            return { sessionUser: { id: verified.userId, role: verified.role, ...userDoc }, ambientSessionId: verified.sessionId, useSelectedAdapter: true };
         } catch {
             return { sessionUser: null, useSelectedAdapter: true, errorRes: c.json({ error: "unauthorized", code: "ERR_SESSION_REVOKED", message: "Selected session is no longer active" }, 401) };
         }
@@ -38,7 +38,8 @@ async function resolveConsentOrContinueSession(
             const userDoc = await database.collection("user").findOne({
                 $or: [{ id: sessionResult.user.id }, { _id: (sessionResult.user as any)._id }, { email: sessionResult.user.email }],
             });
-            return { sessionUser: { ...sessionResult.user, ...userDoc }, useSelectedAdapter: false };
+            const ambientSessionId = sessionResult?.session?.id ? String(sessionResult.session.id) : undefined;
+            return { sessionUser: { ...sessionResult.user, ...userDoc }, ambientSessionId, useSelectedAdapter: false };
         }
     } catch {}
     return { sessionUser: null, useSelectedAdapter: false };
@@ -59,10 +60,16 @@ export async function handleOAuthConsent(c: Context) {
 
     const txIdParam = (typeof body?.transaction_id === "string" && body.transaction_id.trim()) || c.req.query("transaction_id") || getCookie(c, "oauth_transaction_id");
     const tx = await getOAuthTransaction({ transactionId: txIdParam || undefined, state: state || undefined });
+    if (txIdParam && !tx) {
+        return c.json(
+            { error: "invalid_grant", code: "ERR_TX_INVALID_OR_REVOKED", error_description: "OAuth transaction is missing, expired, or revoked" },
+            401
+        );
+    }
 
     const rawBrowserProof = getCookie(c, getBrowserSessionCookieName());
     const database = await getDb();
-    const { sessionUser, useSelectedAdapter, errorRes } = await resolveConsentOrContinueSession(c, database, tx, rawBrowserProof);
+    const { sessionUser, ambientSessionId, useSelectedAdapter, errorRes } = await resolveConsentOrContinueSession(c, database, tx, rawBrowserProof);
     if (errorRes) return errorRes;
 
     if (!sessionUser) {
@@ -128,7 +135,7 @@ export async function handleOAuthConsent(c: Context) {
             return c.json({ error: "unauthorized", code: "ERR_SESSION_REVOKED" }, 401);
         }
     }
-    const committed = await captureAndBindCode(res, tx, sessionUser, clientId, resolvedClientDoc);
+    const committed = await captureAndBindCode(res, tx, sessionUser, clientId, resolvedClientDoc, ambientSessionId);
     if (!committed) {
         return c.json({
             error: "unauthorized",
@@ -158,10 +165,16 @@ export async function handleOAuthContinue(c: Context) {
 
     const txIdParam = (typeof body?.transaction_id === "string" && body.transaction_id.trim()) || c.req.query("transaction_id") || getCookie(c, "oauth_transaction_id");
     const tx = await getOAuthTransaction({ transactionId: txIdParam || undefined, state: state || undefined });
+    if (txIdParam && !tx) {
+        return c.json(
+            { error: "invalid_grant", code: "ERR_TX_INVALID_OR_REVOKED", error_description: "OAuth transaction is missing, expired, or revoked" },
+            401
+        );
+    }
 
     const rawBrowserProof = getCookie(c, getBrowserSessionCookieName());
     const database = await getDb();
-    const { sessionUser, useSelectedAdapter, errorRes } = await resolveConsentOrContinueSession(c, database, tx, rawBrowserProof);
+    const { sessionUser, ambientSessionId, useSelectedAdapter, errorRes } = await resolveConsentOrContinueSession(c, database, tx, rawBrowserProof);
     if (errorRes) return errorRes;
 
     let resolvedClientDoc: any = null;
@@ -223,7 +236,7 @@ export async function handleOAuthContinue(c: Context) {
             return c.json({ error: "unauthorized", code: "ERR_SESSION_REVOKED" }, 401);
         }
     }
-    const committed = await captureAndBindCode(res, tx, sessionUser, clientId, resolvedClientDoc);
+    const committed = await captureAndBindCode(res, tx, sessionUser, clientId, resolvedClientDoc, ambientSessionId);
     if (!committed) {
         return c.json(
             useSelectedAdapter
@@ -240,7 +253,8 @@ async function captureAndBindCode(
     tx: any,
     sessionUser: any,
     clientId: string | null,
-    clientDoc: any
+    clientDoc: any,
+    ambientSessionId?: string
 ): Promise<boolean> {
     try {
         let redirectTarget: string | null = res.headers.get("location");
@@ -283,7 +297,7 @@ async function captureAndBindCode(
                         userId: sessionUserId,
                         tokenVersion: currentVersion,
                         transactionId: tx?.transactionId,
-                        sessionId: tx?.selectedSessionId || undefined,
+                        sessionId: tx?.selectedSessionId || ambientSessionId || undefined,
                     }, sessionFence);
                 }
             }

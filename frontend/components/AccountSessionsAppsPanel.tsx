@@ -8,9 +8,8 @@ import { summarizeUserAgent } from "@/lib/userAgent";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
-function contextHeaders(): Record<string, string> {
-  const h = getOwnerContextHandle();
-  return h ? { "X-Identity-Context": h } : {};
+function headersForHandle(handle: string | null): Record<string, string> {
+  return handle ? { "X-Identity-Context": handle } : {};
 }
 
 function formatTimestamp(iso: string | null | undefined): string | null {
@@ -37,11 +36,15 @@ function statusLabel(status: string): string {
 export function AccountSessionsAppsPanel() {
   const sessions = useAccountStore((s) => s.sessions) ?? [];
   const sessionsActiveCount = useAccountStore((s) => s.sessionsActiveCount);
+  const sessionsTotalCount = useAccountStore((s) => s.sessionsTotalCount);
   const apps = useAccountStore((s) => s.apps) ?? [];
   const privacy = useAccountStore((s) => s.privacy);
   const overviewError = useAccountStore((s) => s.overviewError);
   const overviewLoading = useAccountStore((s) => s.overviewLoading);
   const fetchOverview = useAccountStore((s) => s.fetchOverview);
+  const fetchSessionsPage = useAccountStore((s) => s.fetchSessionsPage);
+  const sessionsPage = useAccountStore((s) => s.sessionsPage);
+  const sessionsTotalPages = useAccountStore((s) => s.sessionsTotalPages);
   const resetStore = useAccountStore((s) => s.reset);
 
   const [error, setError] = useState<string | null>(null);
@@ -70,10 +73,11 @@ export function AccountSessionsAppsPanel() {
     setError(null);
     try {
       const csrf = await getCsrfToken();
+      if (getContextVersion() !== reqVersion || getOwnerContextHandle() !== reqHandle) return;
       const res = await fetch(`/api/identity/sessions/${encodeURIComponent(sessionId)}/revoke`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json", "x-csrf-token": csrf || "", ...contextHeaders() },
+        headers: { "Content-Type": "application/json", "x-csrf-token": csrf || "", ...headersForHandle(reqHandle) },
       });
       if (getContextVersion() !== reqVersion || getOwnerContextHandle() !== reqHandle) return;
       if (!res.ok) {
@@ -107,10 +111,11 @@ export function AccountSessionsAppsPanel() {
     setError(null);
     try {
       const csrf = await getCsrfToken();
+      if (getContextVersion() !== reqVersion || getOwnerContextHandle() !== reqHandle) return;
       const res = await fetch(`/api/identity/apps/${encodeURIComponent(clientId)}/disconnect`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json", "x-csrf-token": csrf || "", ...contextHeaders() },
+        headers: { "Content-Type": "application/json", "x-csrf-token": csrf || "", ...headersForHandle(reqHandle) },
       });
       if (getContextVersion() !== reqVersion || getOwnerContextHandle() !== reqHandle) return;
       if (!res.ok) {
@@ -193,8 +198,35 @@ export function AccountSessionsAppsPanel() {
           </div>
           <div className="flex items-center gap-2.5">
             <span className="font-mono text-xs text-muted-foreground tabular-nums" data-testid="active-sessions-count">
-              {activeCountDisplay} active
+              {activeCountDisplay} active{sessionsTotalCount > sessions.length ? ` · ${sessionsTotalCount} total` : ""}
             </span>
+            {sessionsTotalPages > 1 && (
+              <div className="inline-flex items-center gap-1" data-testid="sessions-pagination">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  disabled={sessionsPage <= 1 || overviewLoading}
+                  onClick={() => void fetchSessionsPage(sessionsPage - 1)}
+                >
+                  Prev
+                </Button>
+                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {sessionsPage}/{sessionsTotalPages}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  disabled={sessionsPage >= sessionsTotalPages || overviewLoading}
+                  onClick={() => void fetchSessionsPage(sessionsPage + 1)}
+                >
+                  Next
+                </Button>
+              </div>
+            )}
             <Button
               type="button"
               variant="ghost"

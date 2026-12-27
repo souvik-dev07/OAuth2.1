@@ -288,17 +288,32 @@ export async function handleRefreshTokenGrant(
                         await tokenBarrierHook("before_fence_refresh", resolvedUserId);
                     }
 
-                    const commitSuccess = await commitTokenIssuanceLinearization(
-                        database,
-                        resolvedUserId,
-                        expectedRefreshTokenVersion,
-                        preRefreshIssuedAtMs,
-                        clientFence,
-                        {
-                            sessionId: existingFamily?.sessionId ? String(existingFamily.sessionId) : undefined,
-                            familyId: currentFamilyId || undefined,
-                        }
-                    );
+                    let commitSuccess = false;
+                    try {
+                        commitSuccess = await commitTokenIssuanceLinearization(
+                            database,
+                            resolvedUserId,
+                            expectedRefreshTokenVersion,
+                            preRefreshIssuedAtMs,
+                            clientFence,
+                            {
+                                sessionId: existingFamily?.sessionId ? String(existingFamily.sessionId) : undefined,
+                                familyId: currentFamilyId || undefined,
+                            }
+                        );
+                    } catch (commitErr) {
+                        await purgeTokensOnCommitFailure(
+                            database,
+                            canonicalClientId,
+                            resolvedUserId,
+                            jwtAt,
+                            tokenData,
+                            currentFamilyId,
+                            true,
+                            "targeted"
+                        ).catch(() => {});
+                        throw commitErr;
+                    }
 
                     if (!commitSuccess) {
                         await purgeTokensOnCommitFailure(
@@ -308,7 +323,8 @@ export async function handleRefreshTokenGrant(
                             jwtAt,
                             tokenData,
                             currentFamilyId,
-                            true
+                            true,
+                            "targeted"
                         );
                         return c.json({
                             error: "invalid_grant",

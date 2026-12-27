@@ -11,7 +11,7 @@ import { AccountPrivacySection } from "@/components/AccountPrivacySection";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { csrfHeaders } from "@/lib/csrf";
-import { clearOwnerContextHandle, issueOwnerContext } from "@/lib/identityContext";
+import { clearOwnerContextHandle, issueOwnerContext, renewOwnerContext } from "@/lib/identityContext";
 import { useAccountStore } from "@/lib/accountStore";
 
 function getInitials(label: string): string {
@@ -91,6 +91,23 @@ export default function AccountDashboard() {
       active = false;
     };
   }, [fetchAccount, fetchOverview, loadAccounts]);
+
+  // Keep the tab-scoped owner context renewed while the portal is open and focused.
+  useEffect(() => {
+    if (!account) return;
+    let active = true;
+    const renew = () => {
+      if (!active) return;
+      renewOwnerContext().catch(() => {});
+    };
+    const timer = window.setInterval(renew, 10 * 60 * 1000);
+    window.addEventListener("focus", renew);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", renew);
+    };
+  }, [account]);
 
   async function handleSelect(entryId: string) {
     setError(null);

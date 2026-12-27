@@ -323,17 +323,32 @@ export async function handleAuthorizationCodeGrant(
                     await tokenBarrierHook("before_fence_code", resolvedUserId);
                 }
 
-                const commitSuccess = await commitTokenIssuanceLinearization(
-                    database,
-                    resolvedUserId,
-                    expectedTokenVersion,
-                    codeIssuedAtMs,
-                    clientFence,
-                    {
-                        sessionId: codeDoc?.sessionId ? String(codeDoc.sessionId) : undefined,
-                        transactionId: codeDoc?.transactionId ? String(codeDoc.transactionId) : undefined,
-                    }
-                );
+                let commitSuccess = false;
+                try {
+                    commitSuccess = await commitTokenIssuanceLinearization(
+                        database,
+                        resolvedUserId,
+                        expectedTokenVersion,
+                        codeIssuedAtMs,
+                        clientFence,
+                        {
+                            sessionId: codeDoc?.sessionId ? String(codeDoc.sessionId) : undefined,
+                            transactionId: codeDoc?.transactionId ? String(codeDoc.transactionId) : undefined,
+                        }
+                    );
+                } catch (commitErr) {
+                    await purgeTokensOnCommitFailure(
+                        database,
+                        canonicalClientId,
+                        resolvedUserId,
+                        jwtAt,
+                        tokenData,
+                        familyId,
+                        false,
+                        "targeted"
+                    ).catch(() => {});
+                    throw commitErr;
+                }
 
                 if (!commitSuccess) {
                     await purgeTokensOnCommitFailure(
@@ -342,7 +357,9 @@ export async function handleAuthorizationCodeGrant(
                         resolvedUserId,
                         jwtAt,
                         tokenData,
-                        familyId
+                        familyId,
+                        false,
+                        "targeted"
                     );
                     return c.json({
                         error: "invalid_grant",
