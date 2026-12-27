@@ -73,10 +73,13 @@ interface AccountStoreState {
   fetchOverview: (force?: boolean) => Promise<void>;
 }
 
-// Monotonic epoch increments on every context change/reset so delayed responses
-// from a previous account can never commit state or clear a newer in-flight ref.
+// Monotonic epoch increments on every context change/reset; per-slice latestReqId
+// prevents older requests from overwriting newer results even within the same account.
 let contextEpoch = 0;
 let reqSeq = 0;
+let latestAccountReqId = 0;
+let latestProfileReqId = 0;
+let latestOverviewReqId = 0;
 let inFlightAccount: { id: number; epoch: number; promise: Promise<AccountSummary | null> } | null = null;
 let inFlightProfile: { id: number; epoch: number; promise: Promise<ProfileData | null> } | null = null;
 let inFlightOverview: { id: number; epoch: number; promise: Promise<void> } | null = null;
@@ -183,15 +186,16 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
     }
 
     const reqId = ++reqSeq;
+    latestAccountReqId = reqId;
     set({ accountLoading: state.account === null });
     const promise = (async () => {
       try {
         const me = await fetchOwnerContextMe();
-        if (!isCurrent(reqEpoch, handle)) return null;
+        if (!isCurrent(reqEpoch, handle) || reqId !== latestAccountReqId) return null;
         set({ contextHandle: handle, account: me, accountLastFetched: Date.now(), accountLoading: false });
         return me;
       } catch {
-        if (isCurrent(reqEpoch, handle)) {
+        if (isCurrent(reqEpoch, handle) && reqId === latestAccountReqId) {
           set({ account: null, accountLoading: false });
         }
         return null;
@@ -220,6 +224,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
     }
 
     const reqId = ++reqSeq;
+    latestProfileReqId = reqId;
     set({ profileLoading: state.profile === null, profileError: null });
     const promise = (async () => {
       try {
@@ -227,7 +232,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
           credentials: "include",
           headers: { "X-Identity-Context": handle },
         });
-        if (!isCurrent(reqEpoch, handle)) return null;
+        if (!isCurrent(reqEpoch, handle) || reqId !== latestProfileReqId) return null;
 
         if (res.status === 401 || res.status === 403) {
           clearOwnerContextHandle();
@@ -243,11 +248,11 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
           return null;
         }
         const data = (await res.json()) as ProfileData;
-        if (!isCurrent(reqEpoch, handle)) return null;
+        if (!isCurrent(reqEpoch, handle) || reqId !== latestProfileReqId) return null;
         set({ profile: data, profileLastFetched: Date.now(), profileLoading: false, profileError: null });
         return data;
       } catch {
-        if (isCurrent(reqEpoch, handle)) {
+        if (isCurrent(reqEpoch, handle) && reqId === latestProfileReqId) {
           set({ profileLoading: false, profileError: "Profile service is temporarily unreachable. Please retry." });
         }
         return null;
@@ -277,6 +282,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
     }
 
     const reqId = ++reqSeq;
+    latestOverviewReqId = reqId;
     set({
       overviewLoading: !hasOverview,
       overviewError: null,
@@ -292,7 +298,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
           fetch("/api/identity/apps", { credentials: "include", headers }),
           fetch("/api/identity/privacy", { credentials: "include", headers }),
         ]);
-        if (!isCurrent(reqEpoch, handle)) return;
+        if (!isCurrent(reqEpoch, handle) || reqId !== latestOverviewReqId) return;
 
         if ([sRes, aRes, pRes].some((r) => r.status === 401 || r.status === 403)) {
           clearOwnerContextHandle();
@@ -333,9 +339,10 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
             next.privacyError = null;
           }
         }
+        if (!isCurrent(reqEpoch, handle) || reqId !== latestOverviewReqId) return;
         set(next);
       } catch {
-        if (isCurrent(reqEpoch, handle)) {
+        if (isCurrent(reqEpoch, handle) && reqId === latestOverviewReqId) {
           set({
             overviewLoading: false,
             privacyLoading: false,

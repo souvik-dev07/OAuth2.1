@@ -66,6 +66,28 @@ export async function handleRefreshTokenGrant(
             await tokenBarrierHook("after_lease_claim", leaseOwner);
         }
 
+        if (existingFamily?.sessionId) {
+            const sid = String(existingFamily.sessionId);
+            const { ObjectId } = await import("mongodb");
+            const sessFilters: any[] = [{ id: sid }];
+            if (ObjectId.isValid(sid) && sid.length === 24) sessFilters.push({ _id: new ObjectId(sid) });
+            const sessDoc = await database.collection("session").findOne({
+                $or: sessFilters,
+                revokedAt: null,
+                expiresAt: { $gt: new Date(), $type: "date" },
+            });
+            if (!sessDoc) {
+                await database.collection("oauth_token_families").updateOne(
+                    { familyId: existingFamily.familyId, clientId: canonicalClientId },
+                    { $set: { status: "revoked", revokedAt: new Date(), revokedReason: "session_revoked", rotating: false } }
+                );
+                return c.json(
+                    { error: "invalid_grant", error_description: "Bound session is missing, expired, or revoked" },
+                    400
+                );
+            }
+        }
+
         const {
             preRefreshIssuedAtSec,
             preRefreshIssuedAtMs,

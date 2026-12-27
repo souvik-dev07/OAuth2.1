@@ -19,6 +19,7 @@ export async function resolveSessionFenceFromTransaction(
       transactionId,
       status: "pending",
       expiresAt: { $gt: new Date() },
+      $or: [{ revokedAt: null }, { revokedAt: { $exists: false } }],
     });
     if (tx?.selectedSessionId && tx.selectedEntryId) {
       return {
@@ -48,6 +49,7 @@ export async function commitSelectedSessionLinearization(
       transactionId: fence.transactionId,
       status: "pending",
       expiresAt: { $gt: now },
+      $or: [{ revokedAt: null }, { revokedAt: { $exists: false } }],
       selectionRevision: fence.expectedSelectionRevision,
       selectedSessionId: fence.expectedSessionId,
       selectedEntryId: fence.expectedEntryId,

@@ -125,7 +125,7 @@ export async function getAggregatedLogs(
 
     return {
       eventId: doc.eventId ? String(doc.eventId) : (doc._id ? String(doc._id) : null),
-      userId: doc.userId ? String(doc.userId) : (doc.targetIdentifier || "unknown"),
+      userId: doc.userId ? String(doc.userId) : "unknown",
       userEmail: doc.targetIdentifier || (doc.userId ? String(doc.userId) : null),
       action: doc.eventType || "auth_event",
       outcome: doc.outcome || null,
@@ -233,11 +233,14 @@ export async function getAggregatedLogs(
     });
   }
 
-  // Always enforce approved email masking on every response, even when all rows
-  // already had populated targetIdentifier values (zero unresolvedUserIds).
+  // Always enforce approved email masking on every response (both userEmail and any
+  // email-like userId), even when all rows already had populated targetIdentifier values.
   paginated.forEach((entry) => {
     if (entry.userEmail && entry.userEmail.includes("@")) {
       entry.userEmail = toApprovedDisplayLabel(entry.userEmail);
+    }
+    if (entry.userId && entry.userId.includes("@")) {
+      entry.userId = toApprovedDisplayLabel(entry.userId);
     }
   });
 
@@ -276,6 +279,16 @@ export async function getAggregatedLogs(
     deduped.sort((a, b) => {
       const cmp = (b.createdAt || "").localeCompare(a.createdAt || "");
       return cmp !== 0 ? cmp : (b.eventId || "").localeCompare(a.eventId || "");
+    });
+
+    // Enforce approved email masking on archived + merged rows as well.
+    deduped.forEach((entry) => {
+      if (entry.userEmail && entry.userEmail.includes("@")) {
+        entry.userEmail = toApprovedDisplayLabel(entry.userEmail);
+      }
+      if (entry.userId && entry.userId.includes("@")) {
+        entry.userId = toApprovedDisplayLabel(entry.userId);
+      }
     });
 
     const archivedHotCount = await database

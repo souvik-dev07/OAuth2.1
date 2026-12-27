@@ -2,12 +2,14 @@ import { csrfHeaders } from "./csrf";
 
 // Tab-scoped in-memory handle only; never persisted to localStorage or sessionStorage.
 let activeOwnerContextHandle: string | null = null;
+let contextVersion = 0;
 
 export function getOwnerContextHandle(): string | null {
   return activeOwnerContextHandle;
 }
 
 export function clearOwnerContextHandle(): void {
+  contextVersion += 1;
   activeOwnerContextHandle = null;
 }
 
@@ -17,6 +19,7 @@ export async function issueOwnerContext(entryId: string): Promise<{
   purpose: string;
   account: { entryId: string; label: string };
 }> {
+  const issueVersion = ++contextVersion;
   const res = await fetch("/api/identity/contexts", {
     method: "POST",
     credentials: "include",
@@ -27,7 +30,10 @@ export async function issueOwnerContext(entryId: string): Promise<{
   if (!res.ok || !data.contextHandle) {
     throw new Error(data.message || data.code || "Failed to issue owner dashboard context");
   }
-  activeOwnerContextHandle = data.contextHandle;
+  // Never let an older in-flight issuance overwrite a newer context or undo a clear.
+  if (issueVersion === contextVersion) {
+    activeOwnerContextHandle = data.contextHandle;
+  }
   return data;
 }
 
@@ -38,17 +44,23 @@ export async function fetchOwnerContextMe(): Promise<{
   purpose: string;
   expiresAt: string;
 }> {
-  if (!activeOwnerContextHandle) {
+  const reqHandle = activeOwnerContextHandle;
+  const reqVersion = contextVersion;
+  if (!reqHandle) {
     throw new Error("NO_ACTIVE_CONTEXT");
   }
   const res = await fetch("/api/identity/contexts/me", {
     method: "GET",
     credentials: "include",
-    headers: { "X-Identity-Context": activeOwnerContextHandle },
+    headers: { "X-Identity-Context": reqHandle },
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401) activeOwnerContextHandle = null;
+    // Only clear the handle if this response still belongs to the active context.
+    if (res.status === 401 && reqVersion === contextVersion && activeOwnerContextHandle === reqHandle) {
+      contextVersion += 1;
+      activeOwnerContextHandle = null;
+    }
     throw new Error(data.code || "ERR_CONTEXT_INVALID");
   }
   return data;

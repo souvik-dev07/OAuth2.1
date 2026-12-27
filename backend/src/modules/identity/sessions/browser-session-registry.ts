@@ -141,33 +141,53 @@ export async function registerAuthenticatedSessionInBrowserSet(params: {
     else nextEntries.push(nextEntry);
 
     const { rawProof, digest } = generateProofPair();
-    const updated = await setsCol.findOneAndUpdate(
-      { setId: setDoc.setId, handleDigest: setDoc.handleDigest, version: setDoc.version, revokedAt: null },
-      { $set: { entries: nextEntries, handleDigest: digest, expiresAt, updatedAt: now }, $inc: { version: 1 } },
-      { returnDocument: "after" }
-    );
-    if (updated) {
+    const mongoClient = (database as any).client;
+    const runReplace = async (dbSession?: any) => {
+      const opt = dbSession ? { session: dbSession } : {};
+      const updated = await setsCol.findOneAndUpdate(
+        { setId: setDoc.setId, handleDigest: setDoc.handleDigest, version: setDoc.version, revokedAt: null },
+        { $set: { entries: nextEntries, handleDigest: digest, expiresAt, updatedAt: now }, $inc: { version: 1 } },
+        { ...opt, returnDocument: "after" }
+      );
+      if (!updated) return false;
       if (supersededSessionId) {
-        // Retire only the superseded engine session for this exact account & browser entry.
-        // Preserves other accounts in this browser and legitimate sessions in other browsers.
+        // Retire only the superseded engine session for this exact account & browser entry
+        // inside the same transaction boundary so partial commits cannot occur.
         const oldSessFilters = toIdFilters([supersededSessionId]);
         const userFilters = toIdFilters([userId]);
-        await Promise.all([
-          database.collection("session").deleteMany({
-            $and: [{ $or: [{ _id: { $in: oldSessFilters } }, { id: supersededSessionId }] }, { userId: { $in: userFilters } }],
-          }),
-          database.collection("identity_contexts").updateMany(
-            { userId, sessionId: supersededSessionId, revokedAt: null },
-            { $set: { revokedAt: now } }
-          ),
-          database.collection("oauth_transactions").updateMany(
-            { selectedUserId: userId, selectedSessionId: supersededSessionId, status: { $ne: "consumed" }, revokedAt: { $exists: false } },
-            { $set: { revokedAt: now, revokedReason: "session_replaced" } }
-          ),
-        ]).catch((err) => {
-          console.error("[SESSION_REGISTRY] Failed retiring superseded session:", err);
-        });
+        await database.collection("session").deleteMany(
+          { $and: [{ $or: [{ _id: { $in: oldSessFilters } }, { id: supersededSessionId }] }, { userId: { $in: userFilters } }] },
+          opt
+        );
+        await database.collection("identity_contexts").updateMany(
+          { userId, sessionId: supersededSessionId, revokedAt: null },
+          { $set: { revokedAt: now } },
+          opt
+        );
+        await database.collection("oauth_transactions").updateMany(
+          { selectedUserId: userId, selectedSessionId: supersededSessionId, status: { $ne: "consumed" }, revokedAt: { $exists: false } },
+          { $set: { revokedAt: now, revokedReason: "session_replaced" } },
+          opt
+        );
       }
+      return true;
+    };
+
+    let didUpdate = false;
+    if (mongoClient && typeof mongoClient.startSession === "function") {
+      const dbSession = mongoClient.startSession();
+      try {
+        await dbSession.withTransaction(async () => {
+          didUpdate = await runReplace(dbSession);
+        });
+      } finally {
+        await dbSession.endSession().catch(() => {});
+      }
+    } else {
+      didUpdate = await runReplace(undefined);
+    }
+
+    if (didUpdate) {
       return { ok: true, status: existingIdx >= 0 ? "updated" : "added", setId: setDoc.setId, entryId, nextRawProof: rawProof };
     }
     const reloaded: BrowserSessionSetDoc | null = await setsCol.findOne({ setId: setDoc.setId, revokedAt: null, expiresAt: { $gt: now } });

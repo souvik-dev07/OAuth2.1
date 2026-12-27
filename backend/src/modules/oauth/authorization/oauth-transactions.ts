@@ -24,6 +24,8 @@ export interface OAuthTransactionDoc {
   authTime?: number | null;
   mfaTime?: number | null;
   selectedAt?: Date | null;
+  revokedAt?: Date | null;
+  revokedReason?: string | null;
   status: "pending" | "consumed" | "expired";
   createdAt: Date;
   expiresAt: Date;
@@ -74,7 +76,11 @@ export async function getOAuthTransaction(criteria: {
 }): Promise<OAuthTransactionDoc | null> {
   await ensureTtlIndexes();
   const db = await getDb();
-  const query: any = { status: "pending", expiresAt: { $gt: new Date() } };
+  const query: any = {
+    status: "pending",
+    expiresAt: { $gt: new Date() },
+    $or: [{ revokedAt: null }, { revokedAt: { $exists: false } }],
+  };
   if (criteria.transactionId) query.transactionId = criteria.transactionId;
   else if (criteria.state) query.state = criteria.state;
   else return null;
@@ -99,7 +105,12 @@ export async function bindOAuthTransactionSelection(params: {
     ? { $or: [{ selectionRevision: 0 }, { selectionRevision: { $exists: false } }] }
     : { selectionRevision: params.expectedRevision };
   return db.collection<OAuthTransactionDoc>("oauth_transactions").findOneAndUpdate(
-    { transactionId: params.transactionId, status: "pending", expiresAt: { $gt: now }, ...revMatch },
+    {
+      transactionId: params.transactionId,
+      status: "pending",
+      expiresAt: { $gt: now },
+      $and: [revMatch, { $or: [{ revokedAt: null }, { revokedAt: { $exists: false } }] }],
+    },
     {
       $set: {
         browserSetId: params.browserSetId,
@@ -123,7 +134,11 @@ export async function consumeOAuthTransaction(transactionId: string): Promise<bo
   await ensureTtlIndexes();
   const db = await getDb();
   const res = await db.collection<OAuthTransactionDoc>("oauth_transactions").updateOne(
-    { transactionId, status: "pending" },
+    {
+      transactionId,
+      status: "pending",
+      $or: [{ revokedAt: null }, { revokedAt: { $exists: false } }],
+    },
     { $set: { status: "consumed", consumedAt: new Date() } as any }
   );
   return res.modifiedCount > 0;

@@ -89,6 +89,28 @@ export async function handleAuthorizationCodeGrant(
         if (isArtifactInvalidatedByClientTransition(clientDoc, codeDoc)) {
             return c.json({ error: "invalid_grant", error_description: "Client credentials transitioned since authorization code was issued" }, 400);
         }
+        if (codeDoc.transactionId) {
+            const txDoc = await database.collection("oauth_transactions").findOne({
+                transactionId: String(codeDoc.transactionId),
+                revokedAt: { $exists: true, $ne: null },
+            });
+            if (txDoc) {
+                return c.json({ error: "invalid_grant", error_description: "OAuth transaction has been revoked" }, 400);
+            }
+        }
+        if (codeDoc.sessionId) {
+            const sid = String(codeDoc.sessionId);
+            const sessFilters: any[] = [{ id: sid }];
+            if (ObjectId.isValid(sid) && sid.length === 24) sessFilters.push({ _id: new ObjectId(sid) });
+            const sessDoc = await database.collection("session").findOne({
+                $or: sessFilters,
+                revokedAt: null,
+                expiresAt: { $gt: new Date(), $type: "date" },
+            });
+            if (!sessDoc) {
+                return c.json({ error: "invalid_grant", error_description: "Bound session is missing, expired, or revoked" }, 400);
+            }
+        }
         if (codeDoc.userId) {
             preCodeUserId = String(codeDoc.userId);
         }
@@ -177,7 +199,14 @@ export async function handleAuthorizationCodeGrant(
                 familyId = crypto.randomUUID();
 
                 try {
-                    await registerTokenFamily(familyId, canonicalClientId, resolvedUserId, initialHash, expectedTokenVersion);
+                    await registerTokenFamily(
+                        familyId,
+                        canonicalClientId,
+                        resolvedUserId,
+                        initialHash,
+                        expectedTokenVersion,
+                        codeDoc?.sessionId ? String(codeDoc.sessionId) : undefined
+                    );
                 } catch (regErr) {
                     console.error("[TOKEN_FAMILY] Critical failure registering initial family; failing closed:", regErr);
                     await database.collection("oauthRefreshToken").deleteMany({ token: tokenData.refresh_token }).catch(() => {});

@@ -7,6 +7,7 @@ export interface TokenFamilyDoc {
   familyId: string;
   clientId: string;
   userId?: string;
+  sessionId?: string;
   activeTokenHash: string;
   consumedTokenHashes: string[];
   status: "active" | "revoked";
@@ -24,7 +25,8 @@ export async function registerTokenFamily(
   clientId: string,
   userId: string | undefined,
   initialTokenHash: string,
-  tokenVersion?: number
+  tokenVersion?: number,
+  sessionId?: string
 ): Promise<void> {
   const trimmedClientId = clientId?.trim();
   if (!trimmedClientId) {
@@ -37,6 +39,7 @@ export async function registerTokenFamily(
     familyId,
     clientId: trimmedClientId,
     userId,
+    ...(sessionId ? { sessionId } : {}),
     activeTokenHash: initialTokenHash,
     consumedTokenHashes: [],
     status: "active",

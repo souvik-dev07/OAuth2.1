@@ -246,6 +246,7 @@ export async function finalizeAuthorizeCodeWithFence(
     }
     await bindAuthorizationCode(database, {
         ...bindParams,
+        sessionId: bindParams.sessionId || effectiveSessionFence?.expectedSessionId || undefined,
         clientType: fence.expectedClientType,
         clientCredentialVersion: fence.expectedCredentialVersion,
     });
