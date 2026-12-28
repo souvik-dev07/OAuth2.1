@@ -1,10 +1,9 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import dotenv from "dotenv";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const backendDir = path.resolve(__dirname, "..");
-dotenv.config({ path: path.resolve(backendDir, ".env") });
+// Never inherit developer backend/.env into the reproducible security test harness.
 delete process.env.MONGO_URI;
 
 import { isolateTestEnvironment, REDIS_ALIAS_ENV_VARS } from "../tests/fixtures/test-env-isolation";
@@ -188,6 +187,13 @@ for (const testFile of securityTestFiles) {
   childEnv.GOOGLE_CLIENT_SECRET = "test-google-secret";
   childEnv.IDENTITY_REGISTRATION_MODE = "disabled";
   childEnv.IDENTITY_MAIL_TRANSPORT = "test_sink";
+  childEnv.ACCOUNT_KEY_PROVIDER = "disabled";
+  delete childEnv.ACCOUNT_KEY_MASTER_SECRET;
+  for (const k of Object.keys(childEnv)) {
+    if (k.startsWith("OPENBAO_") || k.startsWith("AWS_KMS_")) {
+      delete childEnv[k];
+    }
+  }
   delete childEnv.SMTP_HOST;
   delete childEnv.SMTP_PORT;
   delete childEnv.SMTP_SECURE;
@@ -195,6 +201,26 @@ for (const testFile of securityTestFiles) {
   delete childEnv.SMTP_PASS;
 
   let timeoutFired = false;
+  let cleanupError: Error | null = null;
+  let cleanupPromise: Promise<void> | null = null;
+  const runCleanupOnce = (childRef: ChildProcess | null, graceMs: number): Promise<void> => {
+    if (!cleanupPromise) {
+      cleanupPromise = coordinateSuiteCleanup({
+        child: childRef,
+        uri: suiteUri,
+        dbName: suiteDbName,
+        gracePeriodMs: graceMs,
+        deadlineMs: 5000,
+      })
+        .catch((err: any) => { cleanupError = err; })
+        .finally(() => {
+          currentChild = null;
+          currentSuiteDbName = null;
+          currentSuiteUri = null;
+        });
+    }
+    return cleanupPromise;
+  };
 
   const exitCode = await new Promise<number>((resolve) => {
     const extraFlags = process.env.NODE_TEST_FLAGS ? process.env.NODE_TEST_FLAGS.trim().split(/\s+/) : [];
@@ -218,20 +244,7 @@ for (const testFile of securityTestFiles) {
     const timer = setTimeout(async () => {
       timeoutFired = true;
       console.error(`\n[TIMEOUT] ${testFile} exceeded ${timeoutMs}ms timeout. Terminating process tree.`);
-      try {
-        await coordinateSuiteCleanup({
-          child,
-          uri: suiteUri,
-          dbName: suiteDbName,
-          gracePeriodMs: 3000,
-          deadlineMs: 5000,
-        });
-      } catch (err: any) {
-        cleanupError = err;
-      }
-      currentChild = null;
-      currentSuiteDbName = null;
-      currentSuiteUri = null;
+      await runCleanupOnce(child, 3000);
       resolve(1);
     }, timeoutMs);
 
@@ -247,22 +260,8 @@ for (const testFile of securityTestFiles) {
     });
   });
 
-  let cleanupError: Error | null = null;
-  if (currentChild || currentSuiteDbName) {
-    try {
-      await coordinateSuiteCleanup({
-        child: currentChild,
-        uri: currentSuiteUri,
-        dbName: currentSuiteDbName,
-        gracePeriodMs: 1000,
-        deadlineMs: 5000,
-      });
-    } catch (err: any) {
-      cleanupError = err;
-    }
-    currentChild = null;
-    currentSuiteDbName = null;
-    currentSuiteUri = null;
+  if (currentChild || currentSuiteDbName || cleanupPromise) {
+    await runCleanupOnce(currentChild, 1000);
   }
 
   const durationMs = Date.now() - startTime;

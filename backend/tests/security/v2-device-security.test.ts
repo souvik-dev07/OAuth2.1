@@ -534,6 +534,10 @@ describe("V2 Trusted-Device, WebAuthn Possession & Compromised Credential Suite"
     try {
       const breachedPass = "Breached!Pass#2026";
       const breachedSha1 = crypto.createHash("sha1").update(breachedPass).digest("hex").toUpperCase();
+      const cleanSha1 = crypto.createHash("sha1").update(pass).digest("hex").toUpperCase();
+      const nonMatchingSuffix = cleanSha1.slice(5) === "00000000000000000000000000000000000"
+        ? "11111111111111111111111111111111111"
+        : "00000000000000000000000000000000000";
       globalThis.fetch = (async (input: any, init?: any) => {
         const url = typeof input === "string" ? input : input?.url || "";
         if (url.startsWith("https://api.pwnedpasswords.com/range/")) {
@@ -541,7 +545,8 @@ describe("V2 Trusted-Device, WebAuthn Possession & Compromised Credential Suite"
           if (url.endsWith(breachedSha1.slice(0, 5))) {
             return new Response(`${breachedSha1.slice(5)}:42\r\n`, { status: 200 });
           }
-          return new Response("", { status: 200 });
+          // Syntactically valid nonmatching HIBP k-anonymity range line
+          return new Response(`${nonMatchingSuffix}:1\r\n`, { status: 200 });
         }
         return origFetch(input, init);
       }) as typeof fetch;

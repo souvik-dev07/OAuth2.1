@@ -52,6 +52,13 @@ export async function handleRegistrationVerify(c: Context): Promise<Response> {
   }
 
   const maxAttempts = config.identity.otpMaxAttempts;
+  if (intent.status === "verified") {
+    return c.json({
+      error: "conflict",
+      code: "ERR_OTP_ALREADY_CONSUMED",
+      requestId,
+    }, 409);
+  }
   if (intent.status !== "pending" || (intent.attemptCount ?? 0) >= maxAttempts) {
     return c.json({
       error: "invalid_code",
