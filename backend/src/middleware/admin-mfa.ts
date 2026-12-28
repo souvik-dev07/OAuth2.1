@@ -63,11 +63,22 @@ export const requireRecentMfa = createMiddleware(async (c, next) => {
     const auth = await getAuthenticatedUser(c);
     session = auth?.session;
   }
-  const mfaVerifiedAt = session?.mfaVerifiedAt ? new Date(session.mfaVerifiedAt).getTime() : 0;
+  const rawMfa = session?.mfaVerifiedAt;
+  const mfaVerifiedAt =
+    rawMfa instanceof Date
+      ? rawMfa.getTime()
+      : typeof rawMfa === "string" || typeof rawMfa === "number"
+        ? new Date(rawMfa).getTime()
+        : NaN;
   const now = Date.now();
   const MAX_MFA_AGE_MS = 5 * 60 * 1000; // 5 minutes
 
-  if (!mfaVerifiedAt || now - mfaVerifiedAt > MAX_MFA_AGE_MS) {
+  if (
+    !Number.isFinite(mfaVerifiedAt) ||
+    mfaVerifiedAt <= 0 ||
+    mfaVerifiedAt > now ||
+    now - mfaVerifiedAt > MAX_MFA_AGE_MS
+  ) {
     return c.json(
       {
         error: "mfa_step_up_required",

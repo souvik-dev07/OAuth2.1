@@ -123,8 +123,16 @@ export const authProvider = betterAuth({
             partitioned: false,
         },
         ipAddress: {
-            trustedProxies: config.trustedProxyCidrs,
-            ipAddressHeaders: ["x-forwarded-for", "x-real-ip"],
+            trustedProxies:
+                config.trustedIngressMode === "direct" || config.trustedIngressMode === "aws_http_api"
+                    ? []
+                    : config.trustedProxyCidrs,
+            ipAddressHeaders:
+                config.trustedIngressMode === "cloudflare"
+                    ? ["cf-connecting-ip", "true-client-ip"]
+                    : config.trustedIngressMode === "reverse_proxy" || config.trustedIngressMode === "auto"
+                        ? ["x-forwarded-for", "x-real-ip"]
+                        : [],
         },
     },
 

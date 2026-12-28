@@ -9,6 +9,8 @@ import {
   requireRecentMfa,
 } from "../../middleware/admin-auth";
 import { adminProvisionRateLimit } from "../../middleware/rate-limit";
+import { totpIpRateLimit } from "../authentication/mfa/totp";
+import { handleAdminMfaStepUp } from "./mfa-step-up";
 
 import { handleGetStats } from "./stats/stats";
 import { handleGetLogs, handleGetV2Logs } from "./logs/logs";
@@ -89,6 +91,9 @@ admin.get("/me", requireAdmin, async (c) => {
   });
 });
 
+// 0b. Interactive Admin MFA Step-Up (refreshes mfaVerifiedAt on active session with replay protection)
+admin.post("/mfa/step-up", totpIpRateLimit, requireAdmin, handleAdminMfaStepUp);
+
 // 1. OAuth Clients List (Super-Admin only)
 admin.get("/clients", requireSuperAdmin, handleGetClients);
 
@@ -139,8 +144,8 @@ admin.delete("/clients/:clientId/app-admins/:adminId", requireScopedAdmin, requi
 // 14. List Users Assigned to a Client
 admin.get("/clients/:clientId/users", requireScopedAdmin, handleGetAppUsers);
 
-// 15. Assign a User to a Client (for Private Applications)
-admin.post("/clients/:clientId/users", requireScopedAdmin, handlePostAppUsers);
+// 15. Assign a User to a Client (for Private Applications; requires recent MFA)
+admin.post("/clients/:clientId/users", requireScopedAdmin, requireRecentMfa, handlePostAppUsers);
 
 // 16. Remove a User from a Client
 admin.delete("/clients/:clientId/users/:userId", requireScopedAdmin, requireRecentMfa, handleDeleteAppUser);

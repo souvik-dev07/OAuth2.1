@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { csrfHeaders } from '@/lib/csrf';
 import { validateClientRedirectUri, validateUri, deriveOrigins } from '@/lib/security';
 import { apiFetch } from '@/lib/api';
+import { useAdminMfaStepUp } from '../AdminMfaStepUpDialog';
 import { useSession } from '@/lib/auth-client';
 import { isSuperAdminUser } from '@/lib/role-predicates';
 import type { OAuthClient } from '@/lib/adminStore-types';
@@ -22,6 +23,7 @@ interface EditAppModalProps {
 
 export const EditAppModal: React.FC<EditAppModalProps> = ({ client, onClose, onSuccess }) => {
   const { data: session } = useSession();
+  const { adminMutationFetch } = useAdminMfaStepUp();
   const canEditPolicy = isSuperAdminUser((session as { user?: { role?: string; scopedClientId?: string | null } } | null)?.user);
   const initialPolicy = resolveDisplayPolicy(client);
 
@@ -112,11 +114,11 @@ export const EditAppModal: React.FC<EditAppModalProps> = ({ client, onClose, onS
         payload.is_public = accessPolicy === 'open';
       }
 
-      const res = await apiFetch(`/api/admin/clients/${client.client_id}`, {
+      const res = await adminMutationFetch(`/api/admin/clients/${client.client_id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
         body: JSON.stringify(payload),
-      });
+      }, 'save changes to this application');
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (Array.isArray((body as { reasonCodes?: string[] }).reasonCodes)) {

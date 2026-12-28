@@ -48,7 +48,7 @@ export async function handleRegistrationStart(c: Context): Promise<Response> {
   const browserBindingHash = computeBrowserBindingHash(rawBrowser);
   const emailLookup = computeEmailLookup(email);
   const idempotencyHeader = c.req.header("idempotency-key")?.trim();
-  const clientIp = getTrustedClientIp(c.req.raw.headers, config.trustedProxyCidrs);
+  const clientIp = getTrustedClientIp(c, config.trustedProxyCidrs);
 
   await ensureTtlIndexes();
   const database = await getDb();
@@ -145,7 +145,7 @@ export async function handleRegistrationResend(c: Context): Promise<Response> {
   }
 
   const browserBindingHash = computeBrowserBindingHash(rawBrowser);
-  const clientIp = getTrustedClientIp(c.req.raw.headers, config.trustedProxyCidrs);
+  const clientIp = getTrustedClientIp(c, config.trustedProxyCidrs);
   await ensureTtlIndexes();
   const database = await getDb();
   const nowMs = Date.now();

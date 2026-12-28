@@ -45,7 +45,7 @@ async function findUserById(database: any, userId: string) {
  * Handle TOTP verification endpoint (/two-factor/verify-totp).
  */
 export async function handleVerifyTotp(c: Context) {
-    const rawIp = getTrustedClientIp(c.req.raw.headers, config.trustedProxyCidrs);
+    const rawIp = getTrustedClientIp(c, config.trustedProxyCidrs);
     const safeIp = rawIp && rawIp !== "unknown" ? rawIp : null;
     const userAgent = c.req.header("user-agent");
     const safeUserAgent = userAgent ? userAgent.slice(0, 128) : null;
@@ -164,7 +164,7 @@ export async function handleVerifyTotp(c: Context) {
  * Handle recovery/backup code verification endpoint (/two-factor/verify-backup-code).
  */
 export async function handleVerifyBackupCode(c: Context) {
-    const rawIp = getTrustedClientIp(c.req.raw.headers, config.trustedProxyCidrs);
+    const rawIp = getTrustedClientIp(c, config.trustedProxyCidrs);
     const safeIp = rawIp && rawIp !== "unknown" ? rawIp : null;
     const userAgent = c.req.header("user-agent");
     const safeUserAgent = userAgent ? userAgent.slice(0, 128) : null;

@@ -25,7 +25,7 @@ export async function handleRegistrationComplete(c: Context): Promise<Response> 
     return c.json({ error: "invalid_request", code: "ERR_INVALID_BODY", requestId }, 400);
   }
 
-  const rawIp = getTrustedClientIp(c.req.raw.headers, config.trustedProxyCidrs);
+  const rawIp = getTrustedClientIp(c, config.trustedProxyCidrs);
   const clientIp = rawIp && rawIp !== "unknown" ? rawIp : null;
   const ua = c.req.header("user-agent");
   const userAgent = ua ? ua.slice(0, 128) : null;

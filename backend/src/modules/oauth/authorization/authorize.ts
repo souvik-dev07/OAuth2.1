@@ -137,7 +137,7 @@ export async function handleOAuthAuthorize(c: any): Promise<Response> {
                     tokenVersion: userDoc?.tokenVersion,
                 });
                 if (!eligibility.eligible) {
-                    const rawIp = getTrustedClientIp(c.req.raw.headers, config.trustedProxyCidrs);
+                    const rawIp = getTrustedClientIp(c, config.trustedProxyCidrs);
                     const safeIp = rawIp && rawIp !== "unknown" ? rawIp : null;
                     await recordAuthEvent({
                         eventType: "oauth_authorize",
@@ -281,7 +281,7 @@ export async function handleOAuthAuthorize(c: any): Promise<Response> {
     const isPrivate = client.accessPolicy === "private" || (client.accessPolicy !== "open" && client.isPublic === false);
     if (isPrivate) {
         if (sessionUser && !(await checkUserHasAppAccess(database, sessionUser, canonicalClientId))) {
-            const rawIp = getTrustedClientIp(c.req.raw.headers, config.trustedProxyCidrs);
+            const rawIp = getTrustedClientIp(c, config.trustedProxyCidrs);
             const safeIp = rawIp && rawIp !== "unknown" ? rawIp : null;
             await recordAuthEvent({
                 eventType: "oauth_authorize", outcome: "denied", userId: String(sessionUser.id || (sessionUser as any)._id),

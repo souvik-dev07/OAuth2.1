@@ -9,6 +9,7 @@ import { AppSidebar } from "@/components/app-sidebar"
 import { Separator } from "@/components/ui/separator"
 import { ContentSkeleton } from "@/components/ContentSkeleton"
 import { LogOut } from 'lucide-react';
+import { AdminMfaStepUpProvider } from './AdminMfaStepUpDialog';
 import { cn } from "@/lib/utils"
 import {
   SidebarInset,
@@ -149,11 +150,13 @@ export const AdminLayout: React.FC = () => {
             </header>
 
             <main className="flex-1 w-full max-w-[1400px] mx-auto p-4 sm:p-6 lg:p-8 flex flex-col">
-              <Suspense fallback={<ContentSkeleton />}>
-                <div key={location.pathname} className="animate-content-reveal flex flex-col flex-1">
-                  <Outlet />
-                </div>
-              </Suspense>
+              <AdminMfaStepUpProvider>
+                <Suspense fallback={<ContentSkeleton />}>
+                  <div key={location.pathname} className="animate-content-reveal flex flex-col flex-1">
+                    <Outlet />
+                  </div>
+                </Suspense>
+              </AdminMfaStepUpProvider>
             </main>
           </SidebarInset>
         </SidebarProvider>

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isValidCidr } from '../security/validation/ip-provenance'
 
 export const envSchema = z.object({
     NODE_ENV: z.enum([
@@ -37,6 +38,7 @@ export const envSchema = z.object({
     GOOGLE_CLIENT_SECRET: z.string().optional(),
     FRONTEND_URL: z.string(),
     TRUSTED_PROXY_CIDRS: z.string().default(''),
+    TRUSTED_INGRESS_MODE: z.enum(['auto', 'direct', 'aws_http_api', 'cloudflare', 'reverse_proxy']).default('auto'),
     AUTH_PUBLIC_SIGNUP_ENABLED: z.string().default('true'),
     AUTH_EMAIL_VERIFICATION_ENABLED: z.string().default('false'),
     AUTH_EMAIL_VERIFICATION_ROLLOUT_MODE: z.enum(['enforce_new', 'enforce_all']).optional(),
@@ -374,6 +376,18 @@ export const envSchema = z.object({
                 message: 'AUTH_EMAIL_VERIFICATION_ENFORCED_AFTER must be a valid ISO 8601 timestamp string with explicit timezone (e.g. 2026-06-01T00:00:00.000Z or 2026-06-01T00:00:00+00:00) when rollout mode is enforce_new',
                 path: ['AUTH_EMAIL_VERIFICATION_ENFORCED_AFTER'],
             });
+        }
+    }
+
+    if (data.TRUSTED_PROXY_CIDRS) {
+        for (const entry of data.TRUSTED_PROXY_CIDRS.split(',').map((s) => s.trim()).filter(Boolean)) {
+            if (!isValidCidr(entry)) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    message: `Invalid CIDR entry in TRUSTED_PROXY_CIDRS: "${entry}"`,
+                    path: ['TRUSTED_PROXY_CIDRS'],
+                });
+            }
         }
     }
 

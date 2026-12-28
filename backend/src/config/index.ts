@@ -168,6 +168,14 @@ export const config = {
             .filter(Boolean)
     },
 
+    get trustedIngressMode(): 'auto' | 'direct' | 'aws_http_api' | 'cloudflare' | 'reverse_proxy' {
+        const raw = (process.env.TRUSTED_INGRESS_MODE ?? (parsedEnv as any).TRUSTED_INGRESS_MODE ?? 'auto').trim();
+        if (raw === 'auto' || raw === 'direct' || raw === 'aws_http_api' || raw === 'cloudflare' || raw === 'reverse_proxy') {
+            return raw;
+        }
+        throw new Error(`Invalid TRUSTED_INGRESS_MODE: "${raw}"`);
+    },
+
     get internalGatewaySecret(): string | undefined {
         const secret = process.env.INTERNAL_GATEWAY_SECRET !== undefined
             ? process.env.INTERNAL_GATEWAY_SECRET

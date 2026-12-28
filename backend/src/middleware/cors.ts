@@ -190,7 +190,7 @@ export async function dynamicCors(c: Context, next: Next) {
 
   if (allowed === null) {
     // P1-8: Only perform the DB lookup if the IP hasn't exceeded the novel-origin rate limit
-    const clientIp = getTrustedClientIp(c.req.raw.headers);
+    const clientIp = getTrustedClientIp(c);
     if (!checkCorsLookupRateLimit(clientIp)) {
       // Treat as not allowed without hitting DB
       return c.json({ error: "Too many requests" }, 429);

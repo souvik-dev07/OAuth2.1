@@ -1,0 +1,203 @@
+import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
+import { AlertCircle, ShieldCheck } from 'lucide-react';
+import { toast } from 'sonner';
+import { apiFetch } from '@/lib/api';
+import { csrfHeaders } from '@/lib/csrf';
+import { useSession } from '@/lib/auth-client';
+
+interface PendingStepUp {
+  actorUserId: string;
+  actionLabel: string;
+  resolve: (verified: boolean) => void;
+}
+
+interface AdminMfaStepUpContextValue {
+  adminMutationFetch: (path: string, init: RequestInit, actionLabel?: string) => Promise<Response>;
+}
+
+const AdminMfaStepUpContext = createContext<AdminMfaStepUpContextValue | null>(null);
+
+export const AdminMfaStepUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { data: session } = useSession();
+  const currentUserId = (session as { user?: { id?: string } } | null)?.user?.id || '';
+
+  const [pending, setPending] = useState<PendingStepUp | null>(null);
+  const [code, setCode] = useState('');
+  const [verifying, setVerifying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const pendingRef = useRef<PendingStepUp | null>(null);
+  const submittingRef = useRef(false);
+
+  const closePending = useCallback((verified: boolean) => {
+    const active = pendingRef.current;
+    pendingRef.current = null;
+    submittingRef.current = false;
+    setPending(null);
+    setCode('');
+    setError(null);
+    setVerifying(false);
+    if (active) active.resolve(verified);
+  }, []);
+
+  const requestStepUp = useCallback(
+    (actionLabel: string): Promise<boolean> => {
+      if (pendingRef.current) {
+        toast.error('Finish the active verification dialog before retrying.');
+        return Promise.resolve(false);
+      }
+      if (!currentUserId) {
+        toast.error('Session expired. Please sign in again.');
+        return Promise.resolve(false);
+      }
+      return new Promise<boolean>((resolve) => {
+        const entry: PendingStepUp = { actorUserId: currentUserId, actionLabel, resolve };
+        pendingRef.current = entry;
+        setCode('');
+        setError(null);
+        setPending(entry);
+      });
+    },
+    [currentUserId],
+  );
+
+  const adminMutationFetch = useCallback(
+    async (path: string, init: RequestInit, actionLabel = 'complete this change'): Promise<Response> => {
+      const initialRes = await apiFetch(path, init);
+      if (initialRes.status !== 403) return initialRes;
+
+      const cloned = await initialRes.clone().json().catch(() => null);
+      if ((cloned as { code?: string } | null)?.code !== 'ERR_MFA_STEP_UP_REQUIRED') {
+        return initialRes;
+      }
+
+      const verified = await requestStepUp(actionLabel);
+      if (!verified) {
+        return initialRes;
+      }
+      // Retry the exact captured request once.
+      return apiFetch(path, init);
+    },
+    [requestStepUp],
+  );
+
+  const handleVerify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const active = pendingRef.current;
+    if (!active || submittingRef.current) return;
+    const trimmed = code.trim();
+    if (!/^\d{6}$/.test(trimmed)) {
+      setError('Enter the 6-digit code from your authenticator app.');
+      return;
+    }
+
+    submittingRef.current = true;
+    setVerifying(true);
+    setError(null);
+    try {
+      const res = await apiFetch('/api/admin/mfa/step-up', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
+        body: JSON.stringify({ code: trimmed }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCode('');
+        setError(
+          (body as { message?: string; error?: string }).message ||
+            (body as { error?: string }).error ||
+            'Verification failed. Try again with a fresh code.',
+        );
+        submittingRef.current = false;
+        setVerifying(false);
+        return;
+      }
+
+      const verifiedUserId = (body as { userId?: string }).userId;
+      if ((body as { verified?: boolean }).verified !== true || !verifiedUserId || verifiedUserId !== active.actorUserId) {
+        toast.error('Account changed during verification. Action cancelled for safety.');
+        closePending(false);
+        return;
+      }
+
+      closePending(true);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Verification failed.');
+      submittingRef.current = false;
+      setVerifying(false);
+    }
+  };
+
+  return (
+    <AdminMfaStepUpContext.Provider value={{ adminMutationFetch }}>
+      {children}
+      <Dialog open={pending !== null} onOpenChange={(open) => { if (!open && !verifying) closePending(false); }}>
+        <DialogContent className="sm:max-w-[420px] w-full">
+          <form onSubmit={handleVerify} className="space-y-4">
+            <DialogHeader>
+              <div className="flex items-center gap-2">
+                <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+                  <ShieldCheck className="size-4" />
+                </div>
+                <DialogTitle>Confirm your identity</DialogTitle>
+              </div>
+              <DialogDescription>
+                Enter your 6-digit authenticator code to {pending?.actionLabel || 'complete this change'}. Your form entries are preserved.
+              </DialogDescription>
+            </DialogHeader>
+
+            {error && (
+              <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <div className="flex justify-center py-2">
+              <InputOTP
+                maxLength={6}
+                value={code}
+                onChange={(val) => {
+                  setCode(val.replace(/\D/g, '').slice(0, 6));
+                  if (error) setError(null);
+                }}
+                disabled={verifying}
+                name="stepUpCode"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+              >
+                <InputOTPGroup>
+                  {[0, 1, 2, 3, 4, 5].map((i) => (
+                    <InputOTPSlot key={i} index={i} />
+                  ))}
+                </InputOTPGroup>
+              </InputOTP>
+            </div>
+
+            <DialogFooter className="gap-2 sm:gap-2">
+              <Button type="button" variant="outline" onClick={() => closePending(false)} disabled={verifying}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={verifying || code.length !== 6}>
+                {verifying ? 'Verifying...' : 'Verify and continue'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </AdminMfaStepUpContext.Provider>
+  );
+};
+
+export function useAdminMfaStepUp(): AdminMfaStepUpContextValue {
+  const ctx = useContext(AdminMfaStepUpContext);
+  if (!ctx) {
+    return {
+      adminMutationFetch: (path: string, init: RequestInit) => apiFetch(path, init),
+    };
+  }
+  return ctx;
+}

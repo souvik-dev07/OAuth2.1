@@ -162,6 +162,9 @@ jobs:
       - name: Run P1c Admin Browser E2E Suite (Playwright)
         run: npm run test:p1c-admin-browser
 
+      - name: Run P4 Admin Stale-MFA Step-Up Browser E2E Suite (Playwright)
+        run: npm run test:p4-admin-mfa-stepup-browser
+
       - name: Run P2a Registration Browser E2E Suite (Playwright)
         run: npm run test:p2a-browser
 

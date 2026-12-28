@@ -98,7 +98,7 @@ export async function claimRotationRights(
         // Otherwise, token was already rotated; check if within grace window or replay theft
         const check = await verifyAndRotateTokenFamily(incomingHash, "dummy", undefined, Date.now(), canonicalClientId);
         if (check.replayed) {
-            const rawIp = getTrustedClientIp(c.req.raw.headers, config.trustedProxyCidrs);
+            const rawIp = getTrustedClientIp(c, config.trustedProxyCidrs);
             const safeIp = rawIp && rawIp !== "unknown" ? rawIp : null;
             await recordAuthEvent({
                 eventType: "oauth_token",

@@ -16,7 +16,7 @@ import { checkCompromisedPassword } from "./compromised-password";
  * and privilege stripping on newly registered user documents.
  */
 export async function handleSignUpEmail(c: any): Promise<Response> {
-    const rawIp = getTrustedClientIp(c.req.raw.headers, config.trustedProxyCidrs);
+    const rawIp = getTrustedClientIp(c, config.trustedProxyCidrs);
     const safeIp = rawIp && rawIp !== "unknown" ? rawIp : null;
     const userAgent = c.req.header("user-agent");
     const safeUserAgent = userAgent ? userAgent.slice(0, 128) : null;

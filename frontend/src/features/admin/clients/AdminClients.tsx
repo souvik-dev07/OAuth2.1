@@ -9,7 +9,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { csrfHeaders } from '@/lib/csrf';
 import { toast } from 'sonner';
-import { apiFetch } from '@/lib/api';
+import { useAdminMfaStepUp } from '../AdminMfaStepUpDialog';
 import { useAdminStore, type OAuthClient } from '@/lib/adminStore';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { RotateCcw, Filter } from 'lucide-react';
@@ -18,6 +18,7 @@ export const AdminClients: React.FC = () => {
   usePageTitle('Applications');
 
   const { data, loading } = useAdminStore((state) => state.clients);
+  const { adminMutationFetch } = useAdminMfaStepUp();
   const fetchClients = useAdminStore((state) => state.fetchClients);
   const deleteClientLocal = useAdminStore((state) => state.deleteClientLocal);
   const addClientLocal = useAdminStore((state) => state.addClientLocal);
@@ -81,7 +82,7 @@ export const AdminClients: React.FC = () => {
   const handleDelete = useCallback(async (client: OAuthClient) => {
     setDeletingId(client.client_id);
     try {
-      const res = await apiFetch(`/api/admin/clients/${client.client_id}`, { method: 'DELETE', headers: { ...csrfHeaders() } });
+      const res = await adminMutationFetch(`/api/admin/clients/${client.client_id}`, { method: 'DELETE', headers: { ...csrfHeaders() } }, 'revoke this application');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       deleteClientLocal(client.client_id);
       if (selectedClient?.client_id === client.client_id) setSelectedClient(null);
@@ -91,7 +92,7 @@ export const AdminClients: React.FC = () => {
     } finally {
       setDeletingId(null); setConfirmDelete(null);
     }
-  }, [selectedClient, deleteClientLocal]);
+  }, [selectedClient, deleteClientLocal, adminMutationFetch]);
 
   const copyClientId = useCallback(async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();

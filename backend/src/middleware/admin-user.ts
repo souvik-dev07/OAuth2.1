@@ -87,22 +87,27 @@ export async function getAuthenticatedUser(c: any): Promise<{ user: any; session
                   ? await database.collection("session").findOne({ token: tokenVal })
                   : (sessResult.session.id ? await database.collection("session").findOne({ id: sessResult.session.id }) : null);
 
-                const sessSession = sessResult.session as any;
-                const isTwoFactorVerified = Boolean(
-                  sessSession.twoFactorVerified === true ||
-                  dbSessionDoc?.twoFactorVerified === true
-                );
-                const mfaVerifiedAt = dbSessionDoc?.mfaVerifiedAt || sessSession.mfaVerifiedAt || (isTwoFactorVerified ? sessResult.session.createdAt : null);
+                const dbExpiresAtMs = dbSessionDoc?.expiresAt ? new Date(dbSessionDoc.expiresAt).getTime() : expiresAtMs;
+                const dbRevoked = Boolean(dbSessionDoc?.revokedAt || dbSessionDoc?.revoked === true);
 
-                cookieSessionUser = {
-                  ...sessResult.user,
-                  ...userDoc,
-                };
-                sessionObj = {
-                  ...sessResult.session,
-                  twoFactorVerified: isTwoFactorVerified,
-                  mfaVerifiedAt,
-                };
+                if (!dbRevoked && dbExpiresAtMs > Date.now()) {
+                  const sessSession = sessResult.session as any;
+                  const isTwoFactorVerified = Boolean(
+                    sessSession.twoFactorVerified === true ||
+                    dbSessionDoc?.twoFactorVerified === true
+                  );
+                  const mfaVerifiedAt = dbSessionDoc?.mfaVerifiedAt ?? sessSession.mfaVerifiedAt ?? (isTwoFactorVerified ? sessResult.session.createdAt : null);
+
+                  cookieSessionUser = {
+                    ...sessResult.user,
+                    ...userDoc,
+                  };
+                  sessionObj = {
+                    ...sessResult.session,
+                    twoFactorVerified: isTwoFactorVerified,
+                    mfaVerifiedAt,
+                  };
+                }
               }
             }
           }

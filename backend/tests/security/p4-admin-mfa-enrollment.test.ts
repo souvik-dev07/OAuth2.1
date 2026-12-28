@@ -282,5 +282,121 @@ describe("P4 Admin TOTP Enrollment, Setup-Only Authority & Step-Up", () => {
     });
     assert.equal(crossTenantConfig.status, 403);
     assert.deepEqual((await db.collection("oauthClient").findOne({ clientId: "app-b" }))?.redirectUris, ["https://b.example.com/cb"]);
+
+    // Private app membership grant (POST /api/admin/clients/:clientId/users) requires recent MFA
+    const candidateEmail = `member_${crypto.randomBytes(4).toString("hex")}@example.com`;
+    const memberRes = await authProvider.api.signUpEmail({ body: { email: candidateEmail, password, name: "Member" } });
+    const memberUserId = memberRes.user.id;
+    await db.collection("session").updateMany({}, { $set: { mfaVerifiedAt: outside5m, createdAt: outside5m } });
+    const staleGrant = await app.request("/api/admin/clients/app-a/users", {
+      method: "POST",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: mfaCookie }),
+      body: JSON.stringify({ email: candidateEmail }),
+    });
+    assert.equal(staleGrant.status, 403);
+    assert.equal((await staleGrant.json()).code, "ERR_MFA_STEP_UP_REQUIRED");
+    assert.equal(await db.collection("user_app_registrations").findOne({ clientId: "app-a", userId: memberUserId }), null);
+
+    // Invalid and future MFA timestamps must fail closed with 403 ERR_MFA_STEP_UP_REQUIRED
+    for (const badMfa of ["not-a-date", 0, -1000, new Date(Date.now() + 60_000), new Date("2099-01-01T00:00:00.000Z")]) {
+      await db.collection("session").updateMany({}, { $set: { mfaVerifiedAt: badMfa } });
+      const badTsRes = await app.request("/api/admin/clients/app-a/users", {
+        method: "POST",
+        headers: hdrs({ "Content-Type": "application/json", Cookie: mfaCookie }),
+        body: JSON.stringify({ email: candidateEmail }),
+      });
+      assert.equal(badTsRes.status, 403, `Expected 403 for mfaVerifiedAt=${String(badMfa)}`);
+      assert.equal((await badTsRes.json()).code, "ERR_MFA_STEP_UP_REQUIRED");
+    }
+
+    // Fresh MFA succeeds for private app membership grant
+    await db.collection("session").updateMany({}, { $set: { mfaVerifiedAt: inside5m } });
+    const okGrant = await app.request("/api/admin/clients/app-a/users", {
+      method: "POST",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: mfaCookie }),
+      body: JSON.stringify({ email: candidateEmail }),
+    });
+    assert.equal(okGrant.status, 201);
+    assert.ok(await db.collection("user_app_registrations").findOne({ clientId: "app-a", userId: memberUserId }));
+
+    // Expired session fails closed with 401
+    await db.collection("session").updateMany({}, { $set: { expiresAt: new Date(Date.now() - 60_000) } });
+    const expiredRes = await app.request("/api/admin/clients/app-a/users", {
+      method: "POST",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: mfaCookie }),
+      body: JSON.stringify({ email: candidateEmail }),
+    });
+    assert.equal(expiredRes.status, 401);
+
+    // Revoked session fails closed with 401
+    await db.collection("session").updateMany({}, { $set: { expiresAt: new Date(Date.now() + 3600_000), revokedAt: new Date() } });
+    const revokedRes = await app.request("/api/admin/clients/app-a/users", {
+      method: "POST",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: mfaCookie }),
+      body: JSON.stringify({ email: candidateEmail }),
+    });
+    assert.equal(revokedRes.status, 401);
+  });
+
+  it("supports replay-protected POST /api/admin/mfa/step-up and rejects invalid/replayed codes", async () => {
+    const email = `p4_stepup_${crypto.randomBytes(4).toString("hex")}@example.com`;
+    const userId = await seedAdmin(email, "admin");
+    const setupCookie = await signIn(email);
+
+    const enr = await app.request("/api/auth/two-factor/enable", {
+      method: "POST",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: setupCookie }),
+      body: JSON.stringify({ password }),
+    });
+    assert.equal(enr.status, 200);
+    const { totpURI } = await enr.json();
+    const secret = new URL(totpURI).searchParams.get("secret")!;
+    const code = generateTotpCode(secret);
+    const ver = await app.request("/api/auth/two-factor/verify-totp", {
+      method: "POST",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: setupCookie }),
+      body: JSON.stringify({ code }),
+    });
+    assert.equal(ver.status, 200);
+    const mfaCookie = extractCookie(ver, "better-auth.session_token") || setupCookie;
+
+    // Make session MFA stale (match both string and ObjectId userId stored by Better Auth)
+    const { ObjectId } = await import("mongodb");
+    const sessFilter = ObjectId.isValid(userId) ? { $or: [{ userId }, { userId: new ObjectId(userId) }] } : { userId };
+    const stale = new Date(Date.now() - 10 * 60 * 1000);
+    await db.collection("session").updateMany(sessFilter, { $set: { mfaVerifiedAt: stale } });
+
+    // Clear replay marker so this test can verify fresh step-up + replay rejection deterministically
+    await db.collection("totp_used_steps").deleteMany({ userId });
+
+    // Wrong code fails 401 and leaves mfaVerifiedAt stale
+    const wrong = await app.request("/api/admin/mfa/step-up", {
+      method: "POST",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: mfaCookie }),
+      body: JSON.stringify({ code: code === "000000" ? "111111" : "000000" }),
+    });
+    assert.equal(wrong.status, 401);
+    const stillStale = await db.collection("session").findOne(sessFilter);
+    assert.equal(new Date(stillStale.mfaVerifiedAt).getTime(), stale.getTime());
+
+    // Valid code refreshes mfaVerifiedAt and returns matching userId
+    const ok = await app.request("/api/admin/mfa/step-up", {
+      method: "POST",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: mfaCookie }),
+      body: JSON.stringify({ code }),
+    });
+    assert.equal(ok.status, 200);
+    const okBody = await ok.json();
+    assert.equal(okBody.verified, true);
+    assert.equal(okBody.userId, userId);
+
+    // Replaying the same TOTP step is rejected with 409 ERR_TOTP_REPLAY
+    const replay = await app.request("/api/admin/mfa/step-up", {
+      method: "POST",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: mfaCookie }),
+      body: JSON.stringify({ code }),
+    });
+    assert.equal(replay.status, 409);
+    assert.equal((await replay.json()).code, "ERR_TOTP_REPLAY");
   });
 });

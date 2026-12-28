@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { toast } from 'sonner';
 import { Eye, EyeOff, Plus, Pencil, Trash2, Shield, UserPlus, RefreshCw, Globe, CheckCircle2, XCircle, X } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { useAdminMfaStepUp } from '../AdminMfaStepUpDialog';
 import { csrfHeaders } from '@/lib/csrf';
 
 export interface AppAdmin {
@@ -53,6 +54,7 @@ export const AppAdminManager: React.FC<AppAdminManagerProps> = ({
     return Array.from(set).filter(Boolean);
   }, [allowedOrigins, redirectUris]);
   const [admins, setAdmins] = useState<AppAdmin[]>([]);
+  const { adminMutationFetch } = useAdminMfaStepUp();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -95,7 +97,7 @@ export const AppAdminManager: React.FC<AppAdminManagerProps> = ({
     e.preventDefault();
     setAddLoading(true);
     try {
-      const res = await apiFetch(`/api/admin/clients/${clientId}/app-admins`, {
+      const res = await adminMutationFetch(`/api/admin/clients/${clientId}/app-admins`, {
         method: 'POST',
         headers: {
           ...csrfHeaders(),
@@ -107,7 +109,7 @@ export const AppAdminManager: React.FC<AppAdminManagerProps> = ({
           name: addForm.name.trim(),
           redirectUrl: addForm.redirectUrl.trim(),
         }),
-      });
+      }, 'add this application administrator');
 
       const data = await res.json();
       if (!res.ok) {
@@ -153,14 +155,14 @@ export const AppAdminManager: React.FC<AppAdminManagerProps> = ({
         payload.password = editForm.password;
       }
 
-      const res = await apiFetch(`/api/admin/clients/${clientId}/app-admins/${editingId}`, {
+      const res = await adminMutationFetch(`/api/admin/clients/${clientId}/app-admins/${editingId}`, {
         method: 'PUT',
         headers: {
           ...csrfHeaders(),
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(payload),
-      });
+      }, 'update this application administrator');
 
       const data = await res.json();
       if (!res.ok) {
@@ -182,12 +184,12 @@ export const AppAdminManager: React.FC<AppAdminManagerProps> = ({
     setDeleteLoading(true);
 
     try {
-      const res = await apiFetch(`/api/admin/clients/${clientId}/app-admins/${deletingAdmin.id}`, {
+      const res = await adminMutationFetch(`/api/admin/clients/${clientId}/app-admins/${deletingAdmin.id}`, {
         method: 'DELETE',
         headers: {
           ...csrfHeaders(),
         },
-      });
+      }, 'remove this application administrator');
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {

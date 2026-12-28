@@ -66,7 +66,7 @@ export async function handleSignInEmail(c: any): Promise<Response> {
     const clientId = clientCtx.clientId;
     const database = await getDb();
 
-    const rawIp = getTrustedClientIp(c.req.raw.headers, config.trustedProxyCidrs);
+    const rawIp = getTrustedClientIp(c, config.trustedProxyCidrs);
     const safeIp = rawIp && rawIp !== "unknown" ? rawIp : null;
     const safeUserAgent = c.req.header("user-agent") ? c.req.header("user-agent")!.slice(0, 128) : null;
     const targetIdentifier = typeof body?.email === "string" ? body.email.toLowerCase().trim().slice(0, 256) : null;

@@ -376,7 +376,7 @@ export async function handleVerifyLoginStepUp(c: Context): Promise<Response> {
     }
   }
 
-  const rawIp = getTrustedClientIp(c.req.raw.headers, config.trustedProxyCidrs);
+  const rawIp = getTrustedClientIp(c, config.trustedProxyCidrs);
   const safeIp = rawIp && rawIp !== "unknown" ? rawIp : null;
   const ua = c.req.header("user-agent");
   const safeUa = ua ? ua.slice(0, 128) : null;

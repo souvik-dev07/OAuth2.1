@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { csrfHeaders } from '@/lib/csrf';
 import { validateClientRedirectUri, validateUri, deriveOrigins } from '@/lib/security';
-import { apiFetch } from '@/lib/api';
+import { useAdminMfaStepUp } from '../AdminMfaStepUpDialog';
 import { ClientTagInput } from './ClientTagInput';
 import { ClientPolicyControls, ClientSecretOneTimeCard } from './ClientPolicyControls';
 
@@ -49,6 +49,7 @@ interface RegisterAppModalProps {
 }
 
 export const RegisterAppModal: React.FC<RegisterAppModalProps> = ({ onClose, onSuccess }) => {
+  const { adminMutationFetch } = useAdminMfaStepUp();
   const [form, setForm] = useState<FormState>({
     clientName: '',
     redirectUris: [],
@@ -87,7 +88,7 @@ export const RegisterAppModal: React.FC<RegisterAppModalProps> = ({ onClose, onS
     setLoading(true);
     setError('');
     try {
-      const res = await apiFetch('/api/admin/clients', {
+      const res = await adminMutationFetch('/api/admin/clients', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
         body: JSON.stringify({
@@ -103,7 +104,7 @@ export const RegisterAppModal: React.FC<RegisterAppModalProps> = ({ onClose, onS
           skip_consent: form.skipConsent,
           enable_end_session: form.enableEndSession,
         }),
-      });
+      }, 'register this application');
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         const msg = (body as { error?: string; message?: string }).error || (body as { message?: string }).message || `Server returned HTTP ${res.status}`;
