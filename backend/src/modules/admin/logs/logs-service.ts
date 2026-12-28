@@ -33,9 +33,40 @@ const ALLOWED_AUDIT_DETAIL_KEYS = new Set([
   "riskLevel",
   "count",
   "attempt",
+  "updatedFields",
+]);
+
+const APPROVED_UPDATED_FIELD_NAMES = new Set([
+  "name",
+  "displayName",
+  "username",
+  "redirectUrl",
+  "redirectUrls",
+  "callbackUrls",
+  "scopes",
+  "scope",
+  "clientType",
+  "accessPolicy",
+  "isDev",
+  "isPublic",
+  "disabled",
+  "description",
+  "logoUri",
+  "signingAlg",
+  "shareEmail",
+  "shareProfile",
+  "role",
+  "status",
 ]);
 
 function sanitizeAuditValue(value: unknown, keyHint = ""): unknown {
+  if (keyHint === "updatedFields") {
+    if (!Array.isArray(value)) return undefined;
+    const safeFields = value
+      .filter((item): item is string => typeof item === "string" && APPROVED_UPDATED_FIELD_NAMES.has(item))
+      .slice(0, 20);
+    return safeFields.length > 0 ? safeFields : undefined;
+  }
   if (value === null || typeof value === "boolean" || typeof value === "number") {
     return value;
   }
@@ -281,13 +312,16 @@ export async function getAggregatedLogs(
       return cmp !== 0 ? cmp : (b.eventId || "").localeCompare(a.eventId || "");
     });
 
-    // Enforce approved email masking on archived + merged rows as well.
+    // Enforce approved email masking and detail allowlist on archived + merged rows as well.
     deduped.forEach((entry) => {
       if (entry.userEmail && entry.userEmail.includes("@")) {
         entry.userEmail = toApprovedDisplayLabel(entry.userEmail);
       }
       if (entry.userId && entry.userId.includes("@")) {
         entry.userId = toApprovedDisplayLabel(entry.userId);
+      }
+      if (entry.details) {
+        entry.details = sanitizeAuditDetails(entry.details);
       }
     });
 

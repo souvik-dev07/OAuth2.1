@@ -134,7 +134,7 @@ describe("P5.3 Admin Data Masking & Search", { timeout: 60_000 }, () => {
       action: "bulk_test_event",
       targetClientId: clientId,
       details: {
-        updatedFields: ["name", "redirectUrl"],
+        updatedFields: ["name", "redirectUrl", "clientSecret", "user@example.com", { nested: "secret" }],
         count: 2,
         recipients: [arrayEmail],
         targets: [{ email: nestedEmail, role: "member" }],

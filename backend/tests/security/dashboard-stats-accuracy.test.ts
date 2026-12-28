@@ -359,6 +359,27 @@ await runTest(5, "GET /api/admin/stats recentActivity maps missing IPs and times
       // createdAt omitted
       // userAgent omitted
     },
+    {
+      token: "tok_ctrl_" + crypto.randomUUID(),
+      userId: "u_ctrl_ua",
+      ipAddress: "127.0.0.1",
+      createdAt: new Date("2026-01-10T10:01:00.000Z"),
+      userAgent: "Mozilla/5.0\r\nChrome\t/120.0",
+    },
+    {
+      token: "tok_long_" + crypto.randomUUID(),
+      userId: "u_long_ua",
+      ipAddress: "127.0.0.1",
+      createdAt: new Date("2026-01-10T10:02:00.000Z"),
+      userAgent: "X".repeat(300),
+    },
+    {
+      token: "tok_blank_" + crypto.randomUUID(),
+      userId: "u_blank_ua",
+      ipAddress: "127.0.0.1",
+      createdAt: new Date("2026-01-10T10:03:00.000Z"),
+      userAgent: "   \t\r\n  ",
+    },
   ]);
 
   const res = await app.request("/api/admin/stats", {
@@ -373,13 +394,25 @@ await runTest(5, "GET /api/admin/stats recentActivity maps missing IPs and times
   assert.ok(realItem);
   assert.equal(realItem.ipAddress, "127.0.0.1");
   assert.equal(realItem.timestamp, "2026-01-10T10:00:00.000Z");
-  assert.equal(realItem.userAgent, "Mozilla/5.0");
+  assert.equal(realItem.userAgent, "Mozilla/5.0 Chrome/120.0");
 
   const missingItem = items.find((i: any) => i.userId === "u_missing");
   assert.ok(missingItem);
   assert.equal(missingItem.ipAddress, null, "Missing IP in recentActivity must be null");
   assert.equal(missingItem.timestamp, null, "Missing timestamp in recentActivity must be null");
   assert.equal(missingItem.userAgent, null, "Missing userAgent in recentActivity must be null");
+
+  const ctrlItem = items.find((i: any) => i.userId === "u_ctrl_ua");
+  assert.ok(ctrlItem);
+  assert.equal(ctrlItem.userAgent, "Mozilla/5.0  Chrome /120.0", "Control characters in userAgent must be normalized to spaces");
+
+  const longItem = items.find((i: any) => i.userId === "u_long_ua");
+  assert.ok(longItem);
+  assert.equal(longItem.userAgent.length, 256, "userAgent must be truncated to 256 characters");
+
+  const blankItem = items.find((i: any) => i.userId === "u_blank_ua");
+  assert.ok(blankItem);
+  assert.equal(blankItem.userAgent, null, "Whitespace-only userAgent must normalize to null");
 });
 
 // --------------------------------------------------------------------------
@@ -520,7 +553,7 @@ await runTest(9, "Dashboard card is labeled 'New sessions (24h)' reflecting real
     "AdminDashboard must NOT label the card as 'Logins (24h)' when counting created session records"
   );
   assert.ok(
-    dashboardSrc.includes('helperText="Created in last 24h"'),
+    dashboardSrc.includes('helperText="Created in the last 24 hours"'),
     "AdminDashboard must provide honest helper text describing session creation"
   );
 });

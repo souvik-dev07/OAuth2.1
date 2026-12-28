@@ -344,6 +344,10 @@ jobs:
         working-directory: backend
         run: npm run test:device-browser-e2e
 
+      - name: Run Full V2 Platform Multi-Consumer Playwright E2E
+        working-directory: backend
+        run: node --import tsx tests/e2e/v2-full-platform-e2e.test.ts
+
       - name: Validate SAM CloudFormation Template
         working-directory: backend
         run: sam validate --lint
