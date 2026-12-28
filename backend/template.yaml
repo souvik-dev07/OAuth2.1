@@ -109,6 +109,14 @@ Parameters:
   PasswordScreeningOutagePolicy:
     Type: String
     Default: "fail_open_audited"
+  AccountKeyProvider:
+    Type: String
+    Default: ""
+    AllowedValues: ["", "disabled", "builtin", "openbao", "aws_kms"]
+  AccountKeyMasterSecret:
+    Type: String
+    NoEcho: true
+    Default: ""
   RedisProvider:
     Type: String
     Default: "auto"
@@ -239,6 +247,8 @@ Resources:
           IDENTITY_MAIL_FROM: !Ref IdentityMailFrom
           IDENTITY_MAIL_TRANSPORT: !Ref IdentityMailTransport
           PASSWORD_SCREENING_OUTAGE_POLICY: !Ref PasswordScreeningOutagePolicy
+          ACCOUNT_KEY_PROVIDER: !Ref AccountKeyProvider
+          ACCOUNT_KEY_MASTER_SECRET: !Ref AccountKeyMasterSecret
           MAIL_QUEUE_URL: !If [UseAsyncMailWorker, !Ref MailQueue, ""]
       Policies:
         - !If

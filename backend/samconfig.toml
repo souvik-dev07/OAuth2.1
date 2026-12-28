@@ -12,3 +12,16 @@ image_repositories = []
 
 [default.global.parameters]
 region = "ap-south-1"
+
+[v2-dev.deploy.parameters]
+stack_name = "swyra-auth-v2-dev"
+resolve_s3 = true
+s3_prefix = "swyra-auth-v2-dev"
+profile = "aws"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = "FunctionNameParam=\"swyra-auth-v2-dev\" DeploymentEnvironment=\"development-cloud\" RedisKeyPrefix=\"swyra-v2-dev\""
+image_repositories = []
+
+[v2-dev.global.parameters]
+region = "ap-south-1"
