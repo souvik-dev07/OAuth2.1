@@ -111,8 +111,8 @@ Parameters:
     Default: "fail_open_audited"
   AccountKeyProvider:
     Type: String
-    Default: ""
-    AllowedValues: ["", "disabled", "builtin", "openbao", "aws_kms"]
+    Default: "auto"
+    AllowedValues: ["auto", "disabled", "builtin", "openbao", "aws_kms"]
   AccountKeyMasterSecret:
     Type: String
     NoEcho: true
@@ -138,6 +138,7 @@ Conditions:
   UseHttpApi: !Equals [!Ref EnableHttpApi, "true"]
   NotUseHttpApi: !Not [!Equals [!Ref EnableHttpApi, "true"]]
   UseAsyncMailWorker: !Equals [!Ref EnableAsyncMailWorker, "true"]
+  HasAccountKeyMasterSecret: !Not [!Equals [!Ref AccountKeyMasterSecret, ""]]
 
 Globals:
   Function:
@@ -248,7 +249,7 @@ Resources:
           IDENTITY_MAIL_TRANSPORT: !Ref IdentityMailTransport
           PASSWORD_SCREENING_OUTAGE_POLICY: !Ref PasswordScreeningOutagePolicy
           ACCOUNT_KEY_PROVIDER: !Ref AccountKeyProvider
-          ACCOUNT_KEY_MASTER_SECRET: !Ref AccountKeyMasterSecret
+          ACCOUNT_KEY_MASTER_SECRET: !If [HasAccountKeyMasterSecret, !Ref AccountKeyMasterSecret, !Ref "AWS::NoValue"]
           MAIL_QUEUE_URL: !If [UseAsyncMailWorker, !Ref MailQueue, ""]
       Policies:
         - !If
