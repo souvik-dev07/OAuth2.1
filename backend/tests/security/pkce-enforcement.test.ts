@@ -348,7 +348,7 @@ describe("OAuth V2 P1b: PKCE S256 Mandatory Enforcement Suite", () => {
 
     // Invalid characters (spaces and symbols)
     const resInvalidChars = await app.request(
-      `/api/auth/oauth2/authorize?client_id=${pubClientId}&redirect_uri=${encodeURIComponent(pubRedirectUri)}&response_type=code&code_challenge=invalid!@#$%^&*()_+~<>?:{}|12345678901234567&code_challenge_method=S256&state=${state}`,
+      `/api/auth/oauth2/authorize?client_id=${pubClientId}&redirect_uri=${encodeURIComponent(pubRedirectUri)}&response_type=code&code_challenge=${encodeURIComponent("invalid!@#$%^&*()_+~<>?:{}|12345678901234567")}&code_challenge_method=S256&state=${state}`,
       { method: "GET", headers: getTestHeaders({ Cookie: assignedUserSession }), redirect: "manual" }
     );
     assert.equal(resInvalidChars.status, 302);

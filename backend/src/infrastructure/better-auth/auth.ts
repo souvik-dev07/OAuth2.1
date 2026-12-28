@@ -4,7 +4,7 @@ import { admin, jwt, twoFactor } from "better-auth/plugins";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { client, database } from "../database/mongo";
-import { isStrongPassword } from "../../security/validation/security";
+import { isLoopbackHost, isStrongPassword } from "../../security/validation/security";
 import { isVerifiedCreationActive } from "../../modules/authentication/registration/registration-context";
 import {
   superAdminRole,
@@ -293,6 +293,12 @@ export const authProvider = betterAuth({
             accessTokenExpiresIn: 900,
             refreshTokenExpiresIn: 604800,
             allowDynamicClientRegistration: false,
+            // Only permit http: redirect URIs for loopback hosts outside strict production
+            // (or when dev clients are explicitly opted in). Per-client isDev enforcement
+            // still runs in SWYRA's client validator and authorize fence.
+            allowInsecureRedirectUri: (url: URL) =>
+                isLoopbackHost(url.hostname) &&
+                (config.env !== "production" || config.allowDevClientsInProduction),
             clientPrivileges: async ({ user }: any) => {
                 return isSuperAdminUser(user);
             },

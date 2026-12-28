@@ -26,6 +26,10 @@ function getDevGatewaySecret(): string | undefined {
 const devGatewaySecret = getDevGatewaySecret()
 
 const backendTarget = process.env.BACKEND_URL || 'http://localhost:3000'
+const devHost = process.env.VITE_HOST || '127.0.0.1'
+const allowedHosts = process.env.VITE_ALLOWED_HOSTS
+  ? process.env.VITE_ALLOWED_HOSTS.split(',').map((h) => h.trim()).filter(Boolean)
+  : ['localhost', '127.0.0.1']
 
 export default defineConfig({
   resolve: {
@@ -40,9 +44,9 @@ export default defineConfig({
   ],
 
   server: {
-    host: '0.0.0.0', // IMPORTANT
+    host: devHost,
     port: 5174,
-    allowedHosts: true,
+    allowedHosts,
 
     watch: {
       usePolling: true,
@@ -70,9 +74,9 @@ export default defineConfig({
   },
 
   preview: {
-    host: '0.0.0.0',
+    host: devHost,
     port: 5174,
-    allowedHosts: true,
+    allowedHosts,
     proxy: {
       '/api': {
         target: backendTarget,

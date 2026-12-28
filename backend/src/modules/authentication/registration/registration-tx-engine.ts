@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import { createLocalAccountIssuer } from "@better-auth/core/db";
 import { getDatabaseFieldIndexName, resolveDatabaseTableIndexes } from "@better-auth/core/db/internal";
 import { betterAuth, type Auth, type BetterAuthOptions, type BetterAuthPlugin } from "better-auth";
 import type { Db, MongoClient } from "mongodb";
@@ -153,7 +152,7 @@ export async function executeCompletionTransaction(
 
     const linked = await internalAdapter.linkAccount({
       userId: createdUserId, accountId: createdUserId, providerId: "credential",
-      issuer: createLocalAccountIssuer("credential"), password: params.passwordHash,
+      password: params.passwordHash,
     });
     if (!linked) throw new Error("Credential account linking failed");
 

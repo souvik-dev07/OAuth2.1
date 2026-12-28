@@ -92,8 +92,8 @@ admin.get("/me", requireAdmin, async (c) => {
 // 1. OAuth Clients List (Super-Admin only)
 admin.get("/clients", requireSuperAdmin, handleGetClients);
 
-// 2. Create OAuth Client (Super-Admin only)
-admin.post("/clients", requireSuperAdmin, handlePostClients);
+// 2. Create OAuth Client (Super-Admin only, requires recent MFA)
+admin.post("/clients", requireSuperAdmin, requireRecentMfa, handlePostClients);
 
 // 3. Platform Stats (Super-Admin only)
 admin.get("/stats", requireSuperAdmin, handleGetStats);
@@ -116,12 +116,12 @@ admin.get("/users", requireSuperAdmin, handleGetUsers);
 // 7. Get OAuth Client by ID (Super-Admin or Assigned Scoped-Admin)
 admin.get("/clients/:id", requireScopedAdmin, handleGetClientById);
 
-// 8. Patch OAuth Client by ID (Super-Admin or Assigned Scoped-Admin)
-admin.patch("/clients/:id", requireScopedAdmin, handlePatchClientById);
+// 8. Patch OAuth Client by ID (Super-Admin or Assigned Scoped-Admin, requires recent MFA)
+admin.patch("/clients/:id", requireScopedAdmin, requireRecentMfa, handlePatchClientById);
 
 // 9. Dedicated Scoped Application Configuration Routes
 admin.get("/app/:clientId/config", requireConsumerAppAdmin, handleGetAppConfig);
-admin.patch("/app/:clientId/config", requireConsumerAppAdmin, handlePatchAppConfig);
+admin.patch("/app/:clientId/config", requireConsumerAppAdmin, requireRecentMfa, handlePatchAppConfig);
 
 // 10. List Application Admins for a Client (Super-Admin or Scoped-Admin for own app)
 admin.get("/clients/:clientId/app-admins", requireScopedAdmin, handleGetAppAdmins);

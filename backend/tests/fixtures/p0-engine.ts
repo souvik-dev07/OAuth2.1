@@ -1,4 +1,3 @@
-import { createLocalAccountIssuer } from "@better-auth/core/db";
 import { getDatabaseFieldIndexName, resolveDatabaseTableIndexes } from "@better-auth/core/db/internal";
 import { createAuthMiddleware } from "better-auth/api";
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
@@ -109,7 +108,7 @@ export async function p0Fixture() {
       } as Parameters<typeof internalAdapter.createUser>[0], { method: "email-password" });
       if (!user) throw new Error("Identity not created");
       const account = await internalAdapter.linkAccount({
-        userId: user.id, accountId: user.id, providerId: "credential", issuer: createLocalAccountIssuer("credential"), password: hash,
+        userId: user.id, accountId: user.id, providerId: "credential", password: hash,
       });
       if (!account) throw new Error("Credential not created");
       return user;

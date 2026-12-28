@@ -140,11 +140,90 @@ describe("P4 Admin TOTP Enrollment, Setup-Only Authority & Step-Up", () => {
     const staleBody = await staleDelete.json();
     assert.equal(staleBody.code, "ERR_MFA_STEP_UP_REQUIRED");
     assert.match(staleBody.message, /< 5 minutes/);
+
+    // Phase 4: POST /api/admin/clients requires recent MFA and leaves no DB change on rejection
+    const staleClientName = `stale-client-${crypto.randomBytes(4).toString("hex")}`;
+    const staleCreate = await app.request("/api/admin/clients", {
+      method: "POST",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: mfaCookie }),
+      body: JSON.stringify({
+        name: staleClientName,
+        redirectUris: ["https://stale.example.com/callback"],
+        isPublic: true,
+        isDev: false,
+      }),
+    });
+    assert.equal(staleCreate.status, 403);
+    assert.equal((await staleCreate.json()).code, "ERR_MFA_STEP_UP_REQUIRED");
+    assert.equal(await db.collection("oauthClient").findOne({ name: staleClientName }), null);
+
+    // Seed a client to verify PATCH mutations fail closed with stale MFA
+    const targetClientId = `p4_target_${crypto.randomBytes(4).toString("hex")}`;
+    await db.collection("oauthClient").insertOne({
+      id: targetClientId,
+      clientId: targetClientId,
+      name: "Original Name",
+      redirectUris: ["https://orig.example.com/callback"],
+      allowedOrigins: ["https://orig.example.com"],
+      skipConsent: false,
+      clientType: "public",
+      accessPolicy: "open",
+      isPublic: true,
+      isDev: false,
+    });
+    const stalePatch = await app.request(`/api/admin/clients/${targetClientId}`, {
+      method: "PATCH",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: mfaCookie }),
+      body: JSON.stringify({
+        redirectUris: ["https://evil.example.com/callback"],
+        allowedOrigins: ["https://evil.example.com"],
+        skipConsent: true,
+      }),
+    });
+    assert.equal(stalePatch.status, 403);
+    assert.equal((await stalePatch.json()).code, "ERR_MFA_STEP_UP_REQUIRED");
+    const afterStalePatch = await db.collection("oauthClient").findOne({ clientId: targetClientId });
+    assert.deepEqual(afterStalePatch?.redirectUris, ["https://orig.example.com/callback"]);
+    assert.deepEqual(afterStalePatch?.allowedOrigins, ["https://orig.example.com"]);
+    assert.equal(afterStalePatch?.skipConsent, false);
+
+    // Fresh MFA succeeds for POST /api/admin/clients and PATCH /api/admin/clients/:id
+    await db.collection("session").updateMany({}, { $set: { mfaVerifiedAt: inside5m, createdAt: inside5m } });
+    const okCreate = await app.request("/api/admin/clients", {
+      method: "POST",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: mfaCookie }),
+      body: JSON.stringify({
+        name: staleClientName,
+        redirectUris: ["https://fresh.example.com/callback"],
+        clientType: "public",
+        accessPolicy: "open",
+        isPublic: true,
+        isDev: false,
+      }),
+    });
+    assert.equal(okCreate.status, 201, `Expected 201 creating client with fresh MFA, got ${okCreate.status}`);
+
+    // Revoked session is rejected immediately on sensitive mutation
+    await db.collection("user").updateOne({ _id: (await db.collection("user").findOne({ email }))._id }, { $set: { tokensRevokedBefore: new Date(Date.now() + 60_000) } });
+    const revokedPatch = await app.request(`/api/admin/clients/${targetClientId}`, {
+      method: "PATCH",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: mfaCookie }),
+      body: JSON.stringify({ name: "Should Not Apply" }),
+    });
+    assert.equal(revokedPatch.status, 401);
+    assert.equal((await db.collection("oauthClient").findOne({ clientId: targetClientId }))?.name, "Original Name");
   });
 
   it("enforces setup-only authority, TOTP enrollment, and preserves app-admin assignment checks", async () => {
     const email = `p4_app_${crypto.randomBytes(4).toString("hex")}@example.com`;
-    await seedAdmin(email, "app-admin", "app-a");
+    const appAdminId = await seedAdmin(email, "app-admin", "app-a");
+    await db.collection("app_admins").insertOne({
+      userId: appAdminId,
+      clientId: "app-a",
+      isActive: true,
+      status: "active",
+      createdAt: new Date(),
+    });
     await db.collection("oauthClient").insertMany([
       { id: "app-a", clientId: "app-a", name: "App A", redirectUris: ["https://a.example.com/cb"], clientType: "public", accessPolicy: "open", isPublic: true },
       { id: "app-b", clientId: "app-b", name: "App B", redirectUris: ["https://b.example.com/cb"], clientType: "public", accessPolicy: "open", isPublic: true },
@@ -183,5 +262,25 @@ describe("P4 Admin TOTP Enrollment, Setup-Only Authority & Step-Up", () => {
     const staleAppBody = await staleAppDelete.json();
     assert.equal(staleAppBody.code, "ERR_MFA_STEP_UP_REQUIRED");
     assert.match(staleAppBody.message, /< 5 minutes/);
+
+    // Phase 4: PATCH /api/admin/app/:clientId/config requires recent MFA and preserves original config
+    const staleAppConfig = await app.request("/api/admin/app/app-a/config", {
+      method: "PATCH",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: mfaCookie }),
+      body: JSON.stringify({ redirectUris: ["https://hijack.example.com/cb"] }),
+    });
+    assert.equal(staleAppConfig.status, 403);
+    assert.equal((await staleAppConfig.json()).code, "ERR_MFA_STEP_UP_REQUIRED");
+    assert.deepEqual((await db.collection("oauthClient").findOne({ clientId: "app-a" }))?.redirectUris, ["https://a.example.com/cb"]);
+
+    // Scoped admin boundary preserved on PATCH /api/admin/app/app-b/config even with fresh MFA
+    await db.collection("session").updateMany({}, { $set: { mfaVerifiedAt: inside5m, createdAt: inside5m } });
+    const crossTenantConfig = await app.request("/api/admin/app/app-b/config", {
+      method: "PATCH",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: mfaCookie }),
+      body: JSON.stringify({ redirectUris: ["https://cross.example.com/cb"] }),
+    });
+    assert.equal(crossTenantConfig.status, 403);
+    assert.deepEqual((await db.collection("oauthClient").findOne({ clientId: "app-b" }))?.redirectUris, ["https://b.example.com/cb"]);
   });
 });

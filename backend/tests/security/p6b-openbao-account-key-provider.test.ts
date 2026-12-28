@@ -153,7 +153,7 @@ describe("P6b Self-Hosted OpenBao Transit Account-Key Management", () => {
 
     // Missing inventory on protected record must NEVER mark purged
     const acctMiss = new ObjectId().toHexString();
-    await db.collection("user").insertOne({ _id: new ObjectId(acctMiss), status: "deleting" });
+    await db.collection("user").insertOne({ _id: new ObjectId(acctMiss), email: `miss-${acctMiss}@deleted.invalid`, status: "deleting" });
     await db.collection("identity_profiles").insertOne({ userId: acctMiss, nameEnvelope: { alg: "AES-256-GCM", ciphertext: "abc" } });
     await db.collection("deletion_jobs").insertOne({ operationId: `del-${crypto.randomBytes(4).toString("hex")}`, userId: acctMiss, state: "deleting", fence: 0, updatedAt: new Date() });
     await processNextDeletionCleanupJob(db);
@@ -164,7 +164,7 @@ describe("P6b Self-Hosted OpenBao Transit Account-Key Management", () => {
     const envDel = await sealProtectedField({ provider, accountId: acctDel, collection: "identity_profiles", recordId: "rd", fieldPurpose: "profile.name", plaintext: "DeleteMe" });
     const artDel = await sealProtectedField({ provider, accountId: acctDel, collection: "export_jobs", recordId: "exp1", fieldPurpose: "export.artifact", plaintext: "{}" });
     const delKeyName = envDel.keyRef.replace("openbao:v1:", "");
-    await db.collection("user").insertOne({ _id: new ObjectId(acctDel), status: "deleting" });
+    await db.collection("user").insertOne({ _id: new ObjectId(acctDel), email: `del-${acctDel}@deleted.invalid`, status: "deleting" });
     await db.collection("identity_profiles").insertOne({ userId: acctDel, nameEnvelope: JSON.stringify(envDel), emailEnvelope: JSON.stringify(envDel) });
     await db.collection("export_jobs").insertOne({ ownerUserId: acctDel, jobId: "exp1", encryptedArtifact: { mode: "account_key", envelope: artDel } });
     await db.collection("deletion_ledger").insertOne({ userId: acctDel, operationId: `op-${acctDel}`, denialVersion: 1, status: "deleting", committedAt: new Date() });
