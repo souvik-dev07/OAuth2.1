@@ -84,10 +84,26 @@ try {
   await page.waitForURL("**/admin", { timeout: 15000 });
   await page.goto(`${harness.frontendUrl}/admin/clients`, { waitUntil: "networkidle" });
 
-  // Track POST /api/admin/clients count
+  // Track POST /api/admin/clients count and verify actor/session binding headers on step-up & retry
   let postClientsCalls = 0;
+  let stepUpHasBindingHeaders = false;
+  let retriedPostHasBindingHeaders = false;
   page.on("request", (req) => {
-    if (req.method() === "POST" && req.url().includes("/api/admin/clients")) postClientsCalls++;
+    if (req.method() === "POST" && req.url().includes("/api/admin/mfa/step-up")) {
+      const h = req.headers();
+      if (h["x-expected-admin-user-id"] && h["x-expected-admin-session-id"]) {
+        stepUpHasBindingHeaders = true;
+      }
+    }
+    if (req.method() === "POST" && req.url().includes("/api/admin/clients")) {
+      postClientsCalls++;
+      if (postClientsCalls === 2) {
+        const h = req.headers();
+        if (h["x-expected-admin-user-id"] && h["x-expected-admin-session-id"]) {
+          retriedPostHasBindingHeaders = true;
+        }
+      }
+    }
   });
 
   // Make active session MFA stale (> 5 minutes old) and clear replay marker so fresh code works immediately
@@ -131,6 +147,8 @@ try {
   });
 
   assert.equal(postClientsCalls, 2, "Expected initial 403 POST plus exactly one retried POST");
+  assert.equal(stepUpHasBindingHeaders, true, "Step-up request must bind actor and session IDs");
+  assert.equal(retriedPostHasBindingHeaders, true, "Retried mutation must bind verified actor and session IDs");
   const createdDocs = await db.collection("oauthClient").find({ name: appName }).toArray();
   assert.equal(createdDocs.length, 1, "Exactly one client document must exist after step-up retry");
   console.log("[PASS] Stale-MFA step-up dialog preserved form data, rejected bad code, and retried POST once");

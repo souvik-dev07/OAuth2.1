@@ -180,6 +180,21 @@ async function main() {
     }
   });
 
+  await check("production mode rejects raw Headers without transport provenance", () => {
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      const rawHeaders = new Headers({
+        "x-forwarded-for": "203.0.113.5",
+        "cf-connecting-ip": "203.0.113.5",
+        "x-real-ip": "203.0.113.5",
+      });
+      assert.equal(getTrustedClientIp(rawHeaders, ["10.0.0.0/8"]), "unknown");
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+    }
+  });
+
   console.log(`\nALL ${passed}/${passed} NETWORK TRUST HARDENING CHECKS PASSED`);
 }
 

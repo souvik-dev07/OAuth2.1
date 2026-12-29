@@ -58,11 +58,33 @@ export function checkAdminMfa(c: any, user: any, session: any, reqId: string): R
 
 export const requireRecentMfa = createMiddleware(async (c, next) => {
   const reqId = c.get("requestId") || c.req.header("x-request-id") || crypto.randomUUID();
+  let user = c.get("user");
   let session = c.get("session");
-  if (!session) {
+  if (!session || !user) {
     const auth = await getAuthenticatedUser(c);
+    user = auth?.user;
     session = auth?.session;
   }
+
+  const resolvedUserId = user ? String(user.id || user._id || "") : "";
+  const resolvedSessionId = session ? String(session.id || session._id || "") : "";
+  const expectedUserId = (c.req.header("x-expected-admin-user-id") || "").trim();
+  const expectedSessionId = (c.req.header("x-expected-admin-session-id") || "").trim();
+  if (
+    (expectedUserId && expectedUserId !== resolvedUserId) ||
+    (expectedSessionId && expectedSessionId !== resolvedSessionId)
+  ) {
+    return c.json(
+      {
+        error: "session_actor_mismatch",
+        code: "ERR_SESSION_ACTOR_MISMATCH",
+        message: "Authenticated account or session changed before this operation could complete.",
+        requestId: reqId,
+      },
+      403
+    );
+  }
+
   const rawMfa = session?.mfaVerifiedAt;
   const mfaVerifiedAt =
     rawMfa instanceof Date
@@ -84,6 +106,8 @@ export const requireRecentMfa = createMiddleware(async (c, next) => {
         error: "mfa_step_up_required",
         code: "ERR_MFA_STEP_UP_REQUIRED",
         message: "Recent two-factor authentication (< 5 minutes) is required for sensitive administrative operations.",
+        userId: resolvedUserId || undefined,
+        sessionId: resolvedSessionId || undefined,
         requestId: reqId,
       },
       403

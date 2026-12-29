@@ -20,7 +20,7 @@ s3_prefix = "swyra-auth-v2-dev"
 profile = "aws"
 confirm_changeset = true
 capabilities = "CAPABILITY_IAM"
-parameter_overrides = "FunctionNameParam=\"swyra-auth-v2-dev\" DeploymentEnvironment=\"development-cloud\" RedisKeyPrefix=\"swyra-v2-dev\""
+parameter_overrides = "FunctionNameParam=\"swyra-auth-v2-dev\" DeploymentEnvironment=\"development-cloud\" RedisKeyPrefix=\"swyra-v2-dev\" TrustedIngressMode=\"aws_http_api\""
 image_repositories = []
 
 [v2-dev.global.parameters]

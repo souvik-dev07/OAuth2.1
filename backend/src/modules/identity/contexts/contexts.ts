@@ -47,7 +47,7 @@ export async function handleIssueIdentityContext(c: Context): Promise<Response> 
       ? await database.collection("session").findOne({ _id: new ObjectId(ctxDoc.sessionId) })
       : null;
     if (ctxDoc && sessDoc?.deviceBinding) {
-      const current = extractCoarseDeviceSignals(c.req.raw.headers, getCookie(c, DEVICE_BINDING_COOKIE));
+      const current = extractCoarseDeviceSignals(c, getCookie(c, DEVICE_BINDING_COOKIE));
       const risk = evaluateSessionDeviceRisk({ bound: sessDoc.deviceBinding, current });
       if (risk.level === "high") {
         await Promise.all([

@@ -25,6 +25,11 @@ Parameters:
   TrustedProxyCidrs:
     Type: String
     Default: "127.0.0.1/32,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+  TrustedIngressMode:
+    Type: String
+    Default: "auto"
+    AllowedValues: ["auto", "direct", "aws_http_api", "cloudflare", "reverse_proxy"]
+    Description: Explicit ingress trust mode for client IP resolution (use aws_http_api behind API Gateway)
   UpstashRedisRestUrl:
     Type: String
     Default: ""
@@ -231,6 +236,7 @@ Resources:
           INTERNAL_GATEWAY_SECRET: !Ref InternalGatewaySecret
           ALLOW_DEV_CLIENTS_IN_PRODUCTION: !Ref AllowDevClientsInProduction
           TRUSTED_PROXY_CIDRS: !Ref TrustedProxyCidrs
+          TRUSTED_INGRESS_MODE: !Ref TrustedIngressMode
           AUTH_PUBLIC_SIGNUP_ENABLED: "true"
           OPEN_APP_MEMBERSHIP_BYPASS_ENABLED: !Ref OpenAppMembershipBypassEnabled
           IDENTITY_REGISTRATION_MODE: !Ref IdentityRegistrationMode

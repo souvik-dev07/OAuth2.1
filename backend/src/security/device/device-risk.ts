@@ -57,11 +57,17 @@ export function parseCoarseIpPrefix(ipRaw: string | null | undefined): string {
 }
 
 export function extractCoarseDeviceSignals(
-  headers: Headers,
+  source: Headers | any,
   rawDeviceCookie: string | undefined,
   trustedProxyCidrs: string[] = config.trustedProxyCidrs
 ): CoarseDeviceSignals {
-  const ip = getTrustedClientIp(headers, trustedProxyCidrs);
+  const headers: Headers =
+    source instanceof Headers
+      ? source
+      : source?.req?.raw?.headers instanceof Headers
+        ? source.req.raw.headers
+        : new Headers();
+  const ip = getTrustedClientIp(source, trustedProxyCidrs);
   const cleanCookie = rawDeviceCookie?.trim();
   return {
     deviceKeyDigest: cleanCookie && cleanCookie.length >= 16 ? digestDeviceId(cleanCookie) : null,

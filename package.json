@@ -55,6 +55,7 @@
     "test:p5-privacy": "npm --prefix backend run test:p5-privacy",
     "test:browser-harness-lifecycle": "npm --prefix backend run test:browser-harness-lifecycle",
     "test:p4-admin-mfa": "npm --prefix backend run test:p4-admin-mfa",
+    "test:p4-admin-mfa-stepup-browser": "npm --prefix backend run test:p4-admin-mfa-stepup-browser",
     "test:p4-invitations": "npm --prefix backend run test:p4-invitations",
     "test:p4-recovery": "npm --prefix backend run test:p4-recovery",
     "test:p4-user-totp": "npm --prefix backend run test:p4-user-totp",

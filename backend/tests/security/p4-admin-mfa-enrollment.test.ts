@@ -379,18 +379,119 @@ describe("P4 Admin TOTP Enrollment, Setup-Only Authority & Step-Up", () => {
     const stillStale = await db.collection("session").findOne(sessFilter);
     assert.equal(new Date(stillStale.mfaVerifiedAt).getTime(), stale.getTime());
 
-    // Valid code refreshes mfaVerifiedAt and returns matching userId
-    const ok = await app.request("/api/admin/mfa/step-up", {
+    // Missing mfaVerifiedAt with fresh createdAt must NEVER be inferred as recent MFA
+    await db.collection("session").updateMany(sessFilter, {
+      $set: { createdAt: new Date() },
+      $unset: { mfaVerifiedAt: "" },
+    });
+    const inferredCheck = await app.request("/api/admin/clients", {
       method: "POST",
       headers: hdrs({ "Content-Type": "application/json", Cookie: mfaCookie }),
+      body: JSON.stringify({
+        name: "Should Never Be Created",
+        redirectUris: ["https://never.example.com/cb"],
+        clientType: "public",
+        accessPolicy: "open",
+        isPublic: true,
+        isDev: false,
+      }),
+    });
+    assert.equal(inferredCheck.status, 403);
+    assert.equal((await inferredCheck.json()).code, "ERR_MFA_STEP_UP_REQUIRED");
+    assert.equal(await db.collection("oauthClient").findOne({ name: "Should Never Be Created" }), null);
+
+    // Mismatched expected actor or session on step-up fails 403 without consuming TOTP step
+    const badActorStepUp = await app.request("/api/admin/mfa/step-up", {
+      method: "POST",
+      headers: hdrs({
+        "Content-Type": "application/json",
+        Cookie: mfaCookie,
+        "x-expected-admin-user-id": "wrong-actor-id",
+      }),
+      body: JSON.stringify({ code }),
+    });
+    assert.equal(badActorStepUp.status, 403);
+    assert.equal((await badActorStepUp.json()).code, "ERR_SESSION_ACTOR_MISMATCH");
+
+    const badSessionStepUp = await app.request("/api/admin/mfa/step-up", {
+      method: "POST",
+      headers: hdrs({
+        "Content-Type": "application/json",
+        Cookie: mfaCookie,
+        "x-expected-admin-session-id": "wrong-session-id",
+      }),
+      body: JSON.stringify({ code }),
+    });
+    assert.equal(badSessionStepUp.status, 403);
+    assert.equal((await badSessionStepUp.json()).code, "ERR_SESSION_ACTOR_MISMATCH");
+
+    // Valid code refreshes mfaVerifiedAt and returns matching userId and sessionId
+    const ok = await app.request("/api/admin/mfa/step-up", {
+      method: "POST",
+      headers: hdrs({
+        "Content-Type": "application/json",
+        Cookie: mfaCookie,
+        "x-expected-admin-user-id": userId,
+      }),
       body: JSON.stringify({ code }),
     });
     assert.equal(ok.status, 200);
     const okBody = await ok.json();
     assert.equal(okBody.verified, true);
     assert.equal(okBody.userId, userId);
+    assert.ok(typeof okBody.sessionId === "string" && okBody.sessionId.length > 0);
 
-    // Replaying the same TOTP step is rejected with 409 ERR_TOTP_REPLAY
+    // Mismatched expected actor/session on retried mutation fails 403 with zero DB change
+    const boundMismatch = await app.request("/api/admin/clients", {
+      method: "POST",
+      headers: hdrs({
+        "Content-Type": "application/json",
+        Cookie: mfaCookie,
+        "x-expected-admin-user-id": userId,
+        "x-expected-admin-session-id": "other-session-id",
+      }),
+      body: JSON.stringify({
+        name: "Mismatch Bound Client",
+        redirectUris: ["https://mismatch.example.com/cb"],
+        clientType: "public",
+        accessPolicy: "open",
+        isPublic: true,
+        isDev: false,
+      }),
+    });
+    assert.equal(boundMismatch.status, 403);
+    assert.equal((await boundMismatch.json()).code, "ERR_SESSION_ACTOR_MISMATCH");
+    assert.equal(await db.collection("oauthClient").findOne({ name: "Mismatch Bound Client" }), null);
+
+    // Matching expected actor/session succeeds on retried mutation
+    const boundMatch = await app.request("/api/admin/clients", {
+      method: "POST",
+      headers: hdrs({
+        "Content-Type": "application/json",
+        Cookie: mfaCookie,
+        "x-expected-admin-user-id": userId,
+        "x-expected-admin-session-id": okBody.sessionId,
+      }),
+      body: JSON.stringify({
+        name: "Match Bound Client",
+        redirectUris: ["https://match.example.com/cb"],
+        clientType: "public",
+        accessPolicy: "open",
+        isPublic: true,
+        isDev: false,
+      }),
+    });
+    assert.equal(boundMatch.status, 201);
+
+    // Authoritative DB session lacking expiresAt must be rejected with 401
+    await db.collection("session").updateMany(sessFilter, { $unset: { expiresAt: "" } });
+    const missingExpRes = await app.request("/api/admin/stats", {
+      headers: hdrs({ Cookie: mfaCookie }),
+    });
+    assert.equal(missingExpRes.status, 401);
+
+    // Replaying the same TOTP step is rejected with 409 ERR_TOTP_REPLAY (restore expiresAt first)
+    await db.collection("session").updateMany(sessFilter, { $set: { expiresAt: new Date(Date.now() + 3600_000) } });
     const replay = await app.request("/api/admin/mfa/step-up", {
       method: "POST",
       headers: hdrs({ "Content-Type": "application/json", Cookie: mfaCookie }),

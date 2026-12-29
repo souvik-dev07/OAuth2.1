@@ -165,7 +165,7 @@ export async function handleWebAuthnRegisterVerify(c: Context): Promise<Response
       requireUserVerification: true,
     });
     const rawDev = getCookie(c, DEVICE_BINDING_COOKIE) || crypto.randomBytes(24).toString("base64url");
-    const signals = extractCoarseDeviceSignals(c.req.raw.headers, rawDev);
+    const signals = extractCoarseDeviceSignals(c, rawDev);
     if (signals.deviceKeyDigest) {
       await registerTrustedDevice(database, {
         userId: owner.userId,
@@ -267,7 +267,7 @@ export async function handleVerifyLoginStepUp(c: Context): Promise<Response> {
   }
 
   const incomingDev = getCookie(c, DEVICE_BINDING_COOKIE);
-  const signals = extractCoarseDeviceSignals(c.req.raw.headers, incomingDev);
+  const signals = extractCoarseDeviceSignals(c, incomingDev);
   if (challenge.uaFamily && signals.uaFamily !== challenge.uaFamily) {
     return c.json({ error: "context_mismatch", message: "Browser context mismatch for step-up challenge" }, 403);
   }
@@ -398,7 +398,7 @@ export async function handleVerifyLoginStepUp(c: Context): Promise<Response> {
   const sameSite = config.env === "production" ? "None" : "Lax";
 
   const rotatedDev = crypto.randomBytes(24).toString("base64url");
-  const nextSignals = extractCoarseDeviceSignals(c.req.raw.headers, rotatedDev);
+  const nextSignals = extractCoarseDeviceSignals(c, rotatedDev);
 
   const initialRes = new Response(
     JSON.stringify({

@@ -10,7 +10,7 @@ import { getDb } from "../infrastructure/database/mongo";
 import { isLoopbackHost, normalizeOrigin, originMatchesRedirectUri, getTrustedClientIp } from "../security/validation/security";
 
 const CORS_ALLOW_HEADERS =
-  "Content-Type,Authorization,X-CSRF-Token,x-csrf-token";
+  "Content-Type,Authorization,X-CSRF-Token,x-csrf-token,X-Expected-Admin-User-Id,x-expected-admin-user-id,X-Expected-Admin-Session-Id,x-expected-admin-session-id";
 
 const CORS_EXPOSE_HEADERS =
   "X-Total-Count, X-Page, X-Limit, X-Total-Pages, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset";

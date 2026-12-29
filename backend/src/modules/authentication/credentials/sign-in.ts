@@ -177,7 +177,7 @@ export async function handleSignInEmail(c: any): Promise<Response> {
         }
         // Pre-issuance suspicious-login risk gate BEFORE Better Auth creates any session
         const incomingDev = getCookie(c, DEVICE_BINDING_COOKIE);
-        const preSignals = extractCoarseDeviceSignals(c.req.raw.headers, incomingDev);
+        const preSignals = extractCoarseDeviceSignals(c, incomingDev);
         if (user && typeof body.password === "string") {
             const preRisk = await evaluatePreIssuanceLoginRisk(database, { user, signals: preSignals });
             const requiresCustomStepUp = preRisk.blockLogin || (preRisk.requireStepUp && !user.twoFactorEnabled);
@@ -366,7 +366,7 @@ export async function handleSignInEmail(c: any): Promise<Response> {
                 cloned.headers.append("Set-Cookie", `${DEVICE_BINDING_COOKIE}=${rawDev}; Path=/; HttpOnly; SameSite=Lax${config.env === "production" ? "; Secure" : ""}`);
                 res = cloned;
             }
-            const deviceBinding = extractCoarseDeviceSignals(c.req.raw.headers, rawDev);
+            const deviceBinding = extractCoarseDeviceSignals(c, rawDev);
             await database.collection("session").updateOne(
                 { _id: new ObjectId(sessionId) },
                 { $set: { deviceBinding } }

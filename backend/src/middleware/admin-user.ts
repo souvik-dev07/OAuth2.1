@@ -87,16 +87,40 @@ export async function getAuthenticatedUser(c: any): Promise<{ user: any; session
                   ? await database.collection("session").findOne({ token: tokenVal })
                   : (sessResult.session.id ? await database.collection("session").findOne({ id: sessResult.session.id }) : null);
 
-                const dbExpiresAtMs = dbSessionDoc?.expiresAt ? new Date(dbSessionDoc.expiresAt).getTime() : expiresAtMs;
+                // Authoritative DB session record must exist, belong to the user, not be revoked,
+                // and carry a valid future expiresAt timestamp.
+                const dbExpiresAtMs = dbSessionDoc?.expiresAt
+                  ? new Date(dbSessionDoc.expiresAt).getTime()
+                  : NaN;
+                const dbUserId = dbSessionDoc?.userId !== undefined && dbSessionDoc?.userId !== null
+                  ? String(dbSessionDoc.userId)
+                  : "";
+                const dbMatchesUser = Boolean(
+                  dbUserId && (dbUserId === String(sessionUserId) || dbUserId === String(userDoc.id || "") || dbUserId === String(userDoc._id || ""))
+                );
                 const dbRevoked = Boolean(dbSessionDoc?.revokedAt || dbSessionDoc?.revoked === true);
+                const dbCreatedAtMs = dbSessionDoc?.createdAt
+                  ? new Date(dbSessionDoc.createdAt).getTime()
+                  : sessionCreatedAtMs;
+                const revokedByUserCutoff = Boolean(
+                  dbCreatedAtMs && (
+                    (userDoc.tokensRevokedBefore && dbCreatedAtMs < new Date(userDoc.tokensRevokedBefore).getTime()) ||
+                    (userDoc.passwordChangedAt && dbCreatedAtMs < new Date(userDoc.passwordChangedAt).getTime())
+                  )
+                );
 
-                if (!dbRevoked && dbExpiresAtMs > Date.now()) {
-                  const sessSession = sessResult.session as any;
-                  const isTwoFactorVerified = Boolean(
-                    sessSession.twoFactorVerified === true ||
-                    dbSessionDoc?.twoFactorVerified === true
-                  );
-                  const mfaVerifiedAt = dbSessionDoc?.mfaVerifiedAt ?? sessSession.mfaVerifiedAt ?? (isTwoFactorVerified ? sessResult.session.createdAt : null);
+                if (
+                  dbSessionDoc &&
+                  dbMatchesUser &&
+                  !dbRevoked &&
+                  !revokedByUserCutoff &&
+                  Number.isFinite(dbExpiresAtMs) &&
+                  dbExpiresAtMs > Date.now()
+                ) {
+                  // Only trust explicit persisted MFA flags and timestamps; never infer recency from session createdAt.
+                  const isTwoFactorVerified = Boolean(dbSessionDoc.twoFactorVerified === true);
+                  const mfaVerifiedAt = dbSessionDoc.mfaVerifiedAt ?? null;
+                  const resolvedSessionId = String(dbSessionDoc.id || dbSessionDoc._id || sessResult.session.id || "");
 
                   cookieSessionUser = {
                     ...sessResult.user,
@@ -104,6 +128,8 @@ export async function getAuthenticatedUser(c: any): Promise<{ user: any; session
                   };
                   sessionObj = {
                     ...sessResult.session,
+                    id: resolvedSessionId,
+                    expiresAt: dbSessionDoc.expiresAt,
                     twoFactorVerified: isTwoFactorVerified,
                     mfaVerifiedAt,
                   };

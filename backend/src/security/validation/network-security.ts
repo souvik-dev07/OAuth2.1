@@ -119,10 +119,9 @@ export function getTrustedClientIp(
   trustedProxyCidrs: string[] = config.trustedProxyCidrs,
   options: ResolveClientIpOptions = {},
 ): string {
-  const isRawHeaders = source instanceof Headers;
+  // Never bypass transport provenance in production, even when callers pass raw Headers.
   const requireTransportProvenance =
-    options.requireTransportProvenance ??
-    (config.env === "production" && !isRawHeaders);
+    options.requireTransportProvenance ?? config.env === "production";
   return resolveClientIpFromSource(source, trustedProxyCidrs, {
     ingressMode: options.ingressMode ?? config.trustedIngressMode,
     requireTransportProvenance,

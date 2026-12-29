@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
@@ -10,8 +10,9 @@ import { useSession } from '@/lib/auth-client';
 
 interface PendingStepUp {
   actorUserId: string;
+  actorSessionId: string;
   actionLabel: string;
-  resolve: (verified: boolean) => void;
+  resolve: (binding: { userId: string; sessionId: string } | null) => void;
 }
 
 interface AdminMfaStepUpContextValue {
@@ -23,6 +24,7 @@ const AdminMfaStepUpContext = createContext<AdminMfaStepUpContextValue | null>(n
 export const AdminMfaStepUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { data: session } = useSession();
   const currentUserId = (session as { user?: { id?: string } } | null)?.user?.id || '';
+  const currentSessionId = (session as { session?: { id?: string } } | null)?.session?.id || '';
 
   const [pending, setPending] = useState<PendingStepUp | null>(null);
   const [code, setCode] = useState('');
@@ -31,8 +33,14 @@ export const AdminMfaStepUpProvider: React.FC<{ children: React.ReactNode }> = (
 
   const pendingRef = useRef<PendingStepUp | null>(null);
   const submittingRef = useRef(false);
+  const currentUserIdRef = useRef(currentUserId);
+  const currentSessionIdRef = useRef(currentSessionId);
+  useEffect(() => {
+    currentUserIdRef.current = currentUserId;
+    currentSessionIdRef.current = currentSessionId;
+  }, [currentUserId, currentSessionId]);
 
-  const closePending = useCallback((verified: boolean) => {
+  const closePending = useCallback((binding: { userId: string; sessionId: string } | null) => {
     const active = pendingRef.current;
     pendingRef.current = null;
     submittingRef.current = false;
@@ -40,28 +48,30 @@ export const AdminMfaStepUpProvider: React.FC<{ children: React.ReactNode }> = (
     setCode('');
     setError(null);
     setVerifying(false);
-    if (active) active.resolve(verified);
+    if (active) active.resolve(binding);
   }, []);
 
   const requestStepUp = useCallback(
-    (actionLabel: string): Promise<boolean> => {
+    (actionLabel: string, fallbackUserId?: string, fallbackSessionId?: string): Promise<{ userId: string; sessionId: string } | null> => {
       if (pendingRef.current) {
         toast.error('Finish the active verification dialog before retrying.');
-        return Promise.resolve(false);
+        return Promise.resolve(null);
       }
-      if (!currentUserId) {
+      const actorUserId = currentUserIdRef.current || fallbackUserId || '';
+      const actorSessionId = currentSessionIdRef.current || fallbackSessionId || '';
+      if (!actorUserId || !actorSessionId) {
         toast.error('Session expired. Please sign in again.');
-        return Promise.resolve(false);
+        return Promise.resolve(null);
       }
-      return new Promise<boolean>((resolve) => {
-        const entry: PendingStepUp = { actorUserId: currentUserId, actionLabel, resolve };
+      return new Promise((resolve) => {
+        const entry: PendingStepUp = { actorUserId, actorSessionId, actionLabel, resolve };
         pendingRef.current = entry;
         setCode('');
         setError(null);
         setPending(entry);
       });
     },
-    [currentUserId],
+    [],
   );
 
   const adminMutationFetch = useCallback(
@@ -69,17 +79,34 @@ export const AdminMfaStepUpProvider: React.FC<{ children: React.ReactNode }> = (
       const initialRes = await apiFetch(path, init);
       if (initialRes.status !== 403) return initialRes;
 
-      const cloned = await initialRes.clone().json().catch(() => null);
-      if ((cloned as { code?: string } | null)?.code !== 'ERR_MFA_STEP_UP_REQUIRED') {
+      const cloned = await initialRes.clone().json().catch(() => null) as {
+        code?: string;
+        userId?: string;
+        sessionId?: string;
+      } | null;
+      if (cloned?.code !== 'ERR_MFA_STEP_UP_REQUIRED') {
         return initialRes;
       }
 
-      const verified = await requestStepUp(actionLabel);
-      if (!verified) {
+      const binding = await requestStepUp(actionLabel, cloned.userId, cloned.sessionId);
+      if (!binding) {
         return initialRes;
       }
-      // Retry the exact captured request once.
-      return apiFetch(path, init);
+
+      // Abort client-side retry if the authenticated account or session changed after verification.
+      if (
+        (currentUserIdRef.current && currentUserIdRef.current !== binding.userId) ||
+        (currentSessionIdRef.current && currentSessionIdRef.current !== binding.sessionId)
+      ) {
+        toast.error('Account or session changed during verification. Action cancelled for safety.');
+        return initialRes;
+      }
+
+      // Bind the retried mutation server-side to the exact verified actor and session while preserving CSRF/headers.
+      const retryHeaders = new Headers(init.headers);
+      retryHeaders.set('x-expected-admin-user-id', binding.userId);
+      retryHeaders.set('x-expected-admin-session-id', binding.sessionId);
+      return apiFetch(path, { ...init, headers: retryHeaders });
     },
     [requestStepUp],
   );
@@ -100,31 +127,44 @@ export const AdminMfaStepUpProvider: React.FC<{ children: React.ReactNode }> = (
     try {
       const res = await apiFetch('/api/admin/mfa/step-up', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
+        headers: {
+          'Content-Type': 'application/json',
+          ...csrfHeaders(),
+          'x-expected-admin-user-id': active.actorUserId,
+          'x-expected-admin-session-id': active.actorSessionId,
+        },
         body: JSON.stringify({ code: trimmed }),
       });
-      const body = await res.json().catch(() => ({}));
+      const body = await res.json().catch(() => ({})) as {
+        verified?: boolean;
+        userId?: string;
+        sessionId?: string;
+        message?: string;
+        error?: string;
+      };
       if (!res.ok) {
         setCode('');
-        setError(
-          (body as { message?: string; error?: string }).message ||
-            (body as { error?: string }).error ||
-            'Verification failed. Try again with a fresh code.',
-        );
+        setError(body.message || body.error || 'Verification failed. Try again with a fresh code.');
         submittingRef.current = false;
         setVerifying(false);
         return;
       }
 
-      const verifiedUserId = (body as { userId?: string }).userId;
-      if ((body as { verified?: boolean }).verified !== true || !verifiedUserId || verifiedUserId !== active.actorUserId) {
-        toast.error('Account changed during verification. Action cancelled for safety.');
-        closePending(false);
+      if (
+        body.verified !== true ||
+        !body.userId ||
+        !body.sessionId ||
+        body.userId !== active.actorUserId ||
+        body.sessionId !== active.actorSessionId
+      ) {
+        toast.error('Account or session changed during verification. Action cancelled for safety.');
+        closePending(null);
         return;
       }
 
-      closePending(true);
+      closePending({ userId: body.userId, sessionId: body.sessionId });
     } catch (err: unknown) {
+      setCode('');
       setError(err instanceof Error ? err.message : 'Verification failed.');
       submittingRef.current = false;
       setVerifying(false);
@@ -134,7 +174,7 @@ export const AdminMfaStepUpProvider: React.FC<{ children: React.ReactNode }> = (
   return (
     <AdminMfaStepUpContext.Provider value={{ adminMutationFetch }}>
       {children}
-      <Dialog open={pending !== null} onOpenChange={(open) => { if (!open && !verifying) closePending(false); }}>
+      <Dialog open={pending !== null} onOpenChange={(open) => { if (!open && !verifying) closePending(null); }}>
         <DialogContent className="sm:max-w-[420px] w-full">
           <form onSubmit={handleVerify} className="space-y-4">
             <DialogHeader>
@@ -178,7 +218,7 @@ export const AdminMfaStepUpProvider: React.FC<{ children: React.ReactNode }> = (
             </div>
 
             <DialogFooter className="gap-2 sm:gap-2">
-              <Button type="button" variant="outline" onClick={() => closePending(false)} disabled={verifying}>
+              <Button type="button" variant="outline" onClick={() => closePending(null)} disabled={verifying}>
                 Cancel
               </Button>
               <Button type="submit" disabled={verifying || code.length !== 6}>

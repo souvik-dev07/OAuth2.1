@@ -50,7 +50,25 @@ export async function handleAdminMfaStepUp(c: Context): Promise<Response> {
   }
 
   const userId = String(user.id || user._id || "");
-  if (!userId || user.twoFactorEnabled !== true || session.twoFactorVerified !== true) {
+  const sessionId = String(session.id || session._id || "");
+  const expectedUserId = (c.req.header("x-expected-admin-user-id") || "").trim();
+  const expectedSessionId = (c.req.header("x-expected-admin-session-id") || "").trim();
+  if (
+    (expectedUserId && expectedUserId !== userId) ||
+    (expectedSessionId && expectedSessionId !== sessionId)
+  ) {
+    return c.json(
+      {
+        error: "session_actor_mismatch",
+        code: "ERR_SESSION_ACTOR_MISMATCH",
+        message: "Authenticated account or session changed before verification could complete.",
+        requestId,
+      },
+      403
+    );
+  }
+
+  if (!userId || !sessionId || user.twoFactorEnabled !== true || session.twoFactorVerified !== true) {
     return c.json(
       {
         error: "mfa_required",
@@ -215,6 +233,7 @@ export async function handleAdminMfaStepUp(c: Context): Promise<Response> {
   return c.json({
     verified: true,
     userId,
+    sessionId,
     mfaVerifiedAt: verifiedAt.toISOString(),
     requestId,
   });
