@@ -123,9 +123,26 @@ try {
   await page.fill('input[placeholder*="callback"]', "https://stepup-app.example.com/callback");
   await page.click('button:has-text("Add") >> nth=0');
 
-  // Submit should hit 403 ERR_MFA_STEP_UP_REQUIRED and open the step-up dialog
+  // Submit should hit 403 ERR_MFA_STEP_UP_REQUIRED and open the step-up dialog ABOVE RegisterAppModal
   await page.click('button[type="submit"]:has-text("Register application")');
   await page.getByRole("heading", { name: "Confirm your identity" }).waitFor({ state: "visible", timeout: 10000 });
+  const stackingOk = await page.evaluate(() => {
+    const heading = Array.from(document.querySelectorAll("h2, [role='dialog'] h2, [role='dialog'] *"))
+      .find((el) => el.textContent?.trim() === "Confirm your identity");
+    const stepUpDialog = heading?.closest("[role='dialog']");
+    if (!stepUpDialog) return false;
+    const rect = stepUpDialog.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return Boolean(hit && stepUpDialog.contains(hit));
+  });
+  assert.equal(stackingOk, true, "AdminMfaStepUpDialog must render on top of RegisterAppModal");
+  const focusInStepUp = await page.evaluate(() => {
+    const active = document.activeElement;
+    const heading = Array.from(document.querySelectorAll("h2")).find((el) => el.textContent?.trim() === "Confirm your identity");
+    const stepUpDialog = heading?.closest("[role='dialog']");
+    return Boolean(active && stepUpDialog && stepUpDialog.contains(active));
+  });
+  assert.equal(focusInStepUp, true, "Keyboard focus must move into the step-up dialog");
   assert.equal(await db.collection("oauthClient").findOne({ name: appName }), null, "Client must not be created before step-up");
   assert.equal(await page.inputValue("#register-app-name"), appName, "Entered form data must be preserved behind step-up dialog");
 

@@ -160,6 +160,13 @@ async function main() {
       requestContext: { identity: { sourceIp: "198.51.100.88" } },
     } as any);
     assert.equal(JSON.parse(v1Res.body || "{}").ip, "198.51.100.88");
+
+    // Verify hono/aws-lambda c.env.requestContext shape directly (not nested under c.env.event)
+    const directEnvCtx = {
+      env: { requestContext: { http: { sourceIp: "192.0.2.55" } } },
+      req: { raw: { headers: new Headers({ "x-forwarded-for": "1.2.3.4" }) } },
+    };
+    assert.equal(getTrustedClientIp(directEnvCtx, ["10.0.0.0/8"], { ingressMode: "aws_http_api" }), "192.0.2.55");
   });
 
   await check("real Node HTTP server adapter exposes socket remoteAddress and ignores spoofed headers", async () => {
@@ -193,6 +200,20 @@ async function main() {
     } finally {
       process.env.NODE_ENV = prevEnv;
     }
+  });
+
+  await check("production FRONTEND_URL allows HTTPS loopback only in development-cloud", () => {
+    const base = {
+      NODE_ENV: "production",
+      MONGO_URI: "mongodb://127.0.0.1:27017/test",
+      BETTER_AUTH_SECRET: "s".repeat(32),
+      INTERNAL_GATEWAY_SECRET: "g".repeat(32),
+      BETTER_AUTH_URL: "https://auth.example.com",
+    };
+    assert.equal(envSchema.safeParse({ ...base, DEPLOYMENT_ENVIRONMENT: "production", FRONTEND_URL: "https://localhost:5175" }).success, false);
+    assert.equal(envSchema.safeParse({ ...base, DEPLOYMENT_ENVIRONMENT: "development-cloud", FRONTEND_URL: "http://localhost:5175" }).success, false);
+    assert.equal(envSchema.safeParse({ ...base, DEPLOYMENT_ENVIRONMENT: "development-cloud", FRONTEND_URL: "https://localhost:5175" }).success, true);
+    assert.equal(envSchema.safeParse({ ...base, DEPLOYMENT_ENVIRONMENT: "development-cloud", BETTER_AUTH_URL: "https://localhost:5175", FRONTEND_URL: "https://localhost:5175" }).success, false);
   });
 
   console.log(`\nALL ${passed}/${passed} NETWORK TRUST HARDENING CHECKS PASSED`);

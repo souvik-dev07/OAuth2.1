@@ -136,6 +136,10 @@ export async function handleVerifyTotp(c: Context) {
                 if (attached.capacityExceeded) {
                     capacityDenied = true;
                     sessionId = null;
+                } else if (sessionId && safeIp) {
+                    const sConds: any[] = [{ id: sessionId }];
+                    if (ObjectId.isValid(sessionId) && sessionId.length === 24) sConds.push({ _id: new ObjectId(sessionId) });
+                    await database.collection("session").updateOne({ $or: sConds }, { $set: { ipAddress: safeIp } }).catch(() => {});
                 }
             } catch (err) {
                 console.error("[TWO_FACTOR] Failed to finalize MFA session:", err);
@@ -201,6 +205,10 @@ export async function handleVerifyBackupCode(c: Context) {
                 if (attached.capacityExceeded) {
                     capacityDenied = true;
                     sessionId = null;
+                } else if (sessionId && safeIp) {
+                    const sConds: any[] = [{ id: sessionId }];
+                    if (ObjectId.isValid(sessionId) && sessionId.length === 24) sConds.push({ _id: new ObjectId(sessionId) });
+                    await database.collection("session").updateOne({ $or: sConds }, { $set: { ipAddress: safeIp } }).catch(() => {});
                 }
             } catch (err) {
                 console.error("[TWO_FACTOR] Failed to finalize MFA backup session:", err);

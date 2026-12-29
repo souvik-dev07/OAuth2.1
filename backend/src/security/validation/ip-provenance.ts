@@ -165,12 +165,13 @@ export function ipMatchesCidr(ip: string, cidr: string): boolean {
 }
 
 export function extractDirectPeerProvenance(source: any): DirectPeerProvenance | null {
-  const httpApiIp = source?.env?.event?.requestContext?.http?.sourceIp;
+  const reqCtx = source?.env?.requestContext ?? source?.env?.event?.requestContext;
+  const httpApiIp = reqCtx?.http?.sourceIp;
   if (typeof httpApiIp === "string") {
     const norm = normalizeIp(httpApiIp);
     if (norm) return { ip: norm, transport: "aws_http_api" };
   }
-  const restApiIp = source?.env?.event?.requestContext?.identity?.sourceIp;
+  const restApiIp = reqCtx?.identity?.sourceIp;
   if (typeof restApiIp === "string") {
     const norm = normalizeIp(restApiIp);
     if (norm) return { ip: norm, transport: "aws_rest_api" };

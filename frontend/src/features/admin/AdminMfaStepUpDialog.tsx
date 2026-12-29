@@ -203,7 +203,7 @@ export const AdminMfaStepUpProvider: React.FC<{ children: React.ReactNode }> = (
     <AdminMfaStepUpContext.Provider value={{ adminMutationFetch }}>
       {children}
       <Dialog open={pending !== null} onOpenChange={(open) => { if (!open && !verifying) closePending(null); }}>
-        <DialogContent className="sm:max-w-[420px] w-full">
+        <DialogContent className="sm:max-w-[420px] w-full z-[100]" overlayClassName="z-[90]">
           <form onSubmit={handleVerify} className="space-y-4">
             <DialogHeader>
               <div className="flex items-center gap-2">
@@ -226,6 +226,7 @@ export const AdminMfaStepUpProvider: React.FC<{ children: React.ReactNode }> = (
 
             <div className="flex justify-center py-2">
               <InputOTP
+                autoFocus
                 maxLength={6}
                 value={code}
                 onChange={(val) => {

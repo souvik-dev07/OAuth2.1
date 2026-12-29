@@ -369,7 +369,7 @@ export async function handleSignInEmail(c: any): Promise<Response> {
             const deviceBinding = extractCoarseDeviceSignals(c, rawDev);
             await database.collection("session").updateOne(
                 { _id: new ObjectId(sessionId) },
-                { $set: { deviceBinding } }
+                { $set: { deviceBinding, ...(safeIp ? { ipAddress: safeIp } : {}) } }
             ).catch(() => {});
             if (authUserId && deviceBinding.deviceKeyDigest) {
                 await recordObservedDevice(database, {

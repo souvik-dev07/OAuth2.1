@@ -105,7 +105,12 @@ export const envSchema = z.object({
     AWS_KMS_KEY_ID: z.string().optional(),
 }).superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production') {
-        const validateProductionUrl = (val: string, fieldName: 'BETTER_AUTH_URL' | 'FRONTEND_URL' | 'RESEND_API_URL' | 'OPENBAO_ADDR') => {
+        const allowDevCloudFrontend = data.DEPLOYMENT_ENVIRONMENT === 'development-cloud';
+        const validateProductionUrl = (
+            val: string,
+            fieldName: 'BETTER_AUTH_URL' | 'FRONTEND_URL' | 'RESEND_API_URL' | 'OPENBAO_ADDR',
+            allowLoopback = false,
+        ) => {
             try {
                 const u = new URL(val);
                 if (u.protocol !== 'https:') {
@@ -116,7 +121,7 @@ export const envSchema = z.object({
                     });
                 }
                 const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-                if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.localhost')) {
+                if (!allowLoopback && (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.localhost'))) {
                     ctx.addIssue({
                         code: z.ZodIssueCode.custom,
                         message: `${fieldName} cannot be a loopback address in production`,
@@ -133,7 +138,8 @@ export const envSchema = z.object({
         };
 
         if (data.BETTER_AUTH_URL) validateProductionUrl(data.BETTER_AUTH_URL, 'BETTER_AUTH_URL');
-        if (data.FRONTEND_URL) validateProductionUrl(data.FRONTEND_URL, 'FRONTEND_URL');
+        // Allow HTTPS loopback FRONTEND_URL strictly in isolated development-cloud stacks (mirrors WEBAUTHN_ALLOWED_ORIGINS).
+        if (data.FRONTEND_URL) validateProductionUrl(data.FRONTEND_URL, 'FRONTEND_URL', allowDevCloudFrontend);
 
         if (!data.INTERNAL_GATEWAY_SECRET || data.INTERNAL_GATEWAY_SECRET.trim().length < 32) {
             ctx.addIssue({
