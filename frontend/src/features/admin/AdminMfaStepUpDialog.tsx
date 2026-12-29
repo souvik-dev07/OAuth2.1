@@ -76,7 +76,18 @@ export const AdminMfaStepUpProvider: React.FC<{ children: React.ReactNode }> = (
 
   const adminMutationFetch = useCallback(
     async (path: string, init: RequestInit, actionLabel = 'complete this change'): Promise<Response> => {
-      const initialRes = await apiFetch(path, init);
+      // Capture intended actor and session BEFORE dispatching the initial mutation.
+      const intendedUserId = currentUserIdRef.current;
+      const intendedSessionId = currentSessionIdRef.current;
+      const initialHeaders = new Headers(init.headers);
+      if (intendedUserId && !initialHeaders.has('x-expected-admin-user-id')) {
+        initialHeaders.set('x-expected-admin-user-id', intendedUserId);
+      }
+      if (intendedSessionId && !initialHeaders.has('x-expected-admin-session-id')) {
+        initialHeaders.set('x-expected-admin-session-id', intendedSessionId);
+      }
+
+      const initialRes = await apiFetch(path, { ...init, headers: initialHeaders });
       if (initialRes.status !== 403) return initialRes;
 
       const cloned = await initialRes.clone().json().catch(() => null) as {
@@ -88,13 +99,30 @@ export const AdminMfaStepUpProvider: React.FC<{ children: React.ReactNode }> = (
         return initialRes;
       }
 
-      const binding = await requestStepUp(actionLabel, cloned.userId, cloned.sessionId);
+      // Cancel if the authenticated actor or session changed while the initial request was in flight.
+      if (
+        (intendedUserId && cloned.userId && intendedUserId !== cloned.userId) ||
+        (intendedSessionId && cloned.sessionId && intendedSessionId !== cloned.sessionId) ||
+        (intendedUserId && currentUserIdRef.current && intendedUserId !== currentUserIdRef.current) ||
+        (intendedSessionId && currentSessionIdRef.current && intendedSessionId !== currentSessionIdRef.current)
+      ) {
+        toast.error('Account or session changed. Action cancelled for safety.');
+        return initialRes;
+      }
+
+      const binding = await requestStepUp(
+        actionLabel,
+        intendedUserId || cloned.userId,
+        intendedSessionId || cloned.sessionId,
+      );
       if (!binding) {
         return initialRes;
       }
 
       // Abort client-side retry if the authenticated account or session changed after verification.
       if (
+        (intendedUserId && intendedUserId !== binding.userId) ||
+        (intendedSessionId && intendedSessionId !== binding.sessionId) ||
         (currentUserIdRef.current && currentUserIdRef.current !== binding.userId) ||
         (currentSessionIdRef.current && currentSessionIdRef.current !== binding.sessionId)
       ) {

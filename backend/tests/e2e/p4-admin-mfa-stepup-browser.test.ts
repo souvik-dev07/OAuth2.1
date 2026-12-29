@@ -173,6 +173,100 @@ try {
   assert.equal(afterCancel?.skipConsent ?? false, createdDocs[0].skipConsent ?? false, "Cancelled step-up must leave DB unchanged");
   console.log("[PASS] Cancelled step-up dialog preserves form and makes zero DB changes");
 
+  // Account-switch regression 1: close Edit modal + right-side detail drawer cleanly
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+  await page.keyboard.press("Escape");
+  await page.locator('[data-slot="sheet-content"]').waitFor({ state: "hidden", timeout: 10000 }).catch(() => {});
+  const superEmailB = `stepup_b_${crypto.randomBytes(4).toString("hex")}@example.com`;
+  const signupB = await fetch(`${harness.idpUrl}/api/auth/sign-up/email`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: harness.idpUrl },
+    body: JSON.stringify({ email: superEmailB, password, name: "StepUp Admin B" }),
+  });
+  assert.equal(signupB.status, 200);
+  await db.collection("user").updateOne({ email: superEmailB }, { $set: { role: "super-admin", scopedClientId: null } });
+  const totpRawSecretB = await enrollTotpApi(harness.idpUrl, superEmailB, password);
+  const loginB = await fetch(`${harness.idpUrl}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: harness.idpUrl, "x-gateway-secret": gatewaySecret },
+    body: JSON.stringify({ email: superEmailB, password }),
+  });
+  const getCookiePair = (res: Response, name: string): string => {
+    const list = typeof (res.headers as any).getSetCookie === "function"
+      ? (res.headers as any).getSetCookie() as string[]
+      : (res.headers.get("set-cookie") || "").split(/,(?=[^;]+=)/);
+    for (const part of list) {
+      const kv = part.trim().split(";")[0];
+      if (kv.startsWith(`${name}=`) && kv.length > name.length + 1) return kv;
+    }
+    return "";
+  };
+  const cookieB = getCookiePair(loginB, "better-auth.two_factor") || getCookiePair(loginB, "better-auth.session_token");
+  const codeB = await createOTP(totpRawSecretB, { digits: 6, period: 30 }).totp();
+  const verB = await fetch(`${harness.idpUrl}/api/auth/two-factor/verify-totp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookieB, Origin: harness.idpUrl, "x-gateway-secret": gatewaySecret },
+    body: JSON.stringify({ code: codeB }),
+  });
+  assert.equal(verB.status, 200, "Admin B TOTP verify must succeed");
+  const verifiedCookieB = getCookiePair(verB, "better-auth.session_token");
+  assert.ok(verifiedCookieB, "Admin B session cookie must be returned");
+  const eqIdx = verifiedCookieB.indexOf("=");
+  const bCookieName = verifiedCookieB.slice(0, eqIdx);
+  const bCookieVal = verifiedCookieB.slice(eqIdx + 1);
+
+  await db.collection("session").updateMany(sessFilter, { $set: { mfaVerifiedAt: staleAt } });
+  const switchAppName = `Switched App ${crypto.randomBytes(3).toString("hex")}`;
+  await page.click('button:has-text("Create application")');
+  await page.click('input[name="clientType"][value="public"]');
+  await page.click('input[name="accessPolicy"][value="open"]');
+  await page.fill("#register-app-name", switchAppName);
+  await page.fill('input[placeholder*="callback"]', "https://switch-app.example.com/callback");
+  await page.click('button:has-text("Add") >> nth=0');
+  await page.click('button[type="submit"]:has-text("Register application")');
+  await page.getByRole("heading", { name: "Confirm your identity" }).waitFor({ state: "visible", timeout: 10000 });
+
+  // Simulate Admin B signing in from another tab by replacing the browser session cookie
+  await ctx.addCookies([{ name: bCookieName, value: bCookieVal, url: harness.frontendUrl }]);
+  const otpSwitch = page.locator('input[name="stepUpCode"], input[inputmode="numeric"]').last();
+  const codeB2 = await createOTP(totpRawSecretB, { digits: 6, period: 30 }).totp();
+  await otpSwitch.fill(codeB2);
+  const [mismatchRes] = await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/admin/mfa/step-up") && r.request().method() === "POST"),
+    page.getByRole("button", { name: "Verify and continue" }).click(),
+  ]);
+  assert.equal(mismatchRes.status(), 403, "Cross-account step-up must be rejected with 403");
+  const mismatchBody = await mismatchRes.json();
+  assert.equal(mismatchBody.code, "ERR_SESSION_ACTOR_MISMATCH");
+  assert.equal(await db.collection("oauthClient").findOne({ name: switchAppName }), null, "No client may be created under switched Admin B");
+  console.log("[PASS] Account switch while step-up dialog open blocked with 403 ERR_SESSION_ACTOR_MISMATCH and zero DB write");
+
+  // Account-switch regression 2: server returns different actor in 403 ERR_MFA_STEP_UP_REQUIRED -> dialog never opens
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("heading", { name: "Confirm your identity" }).waitFor({ state: "hidden", timeout: 10000 });
+  await page.route("**/api/admin/clients", async (route) => {
+    if (route.request().method() === "POST") {
+      await route.fulfill({
+        status: 403,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: "mfa_step_up_required",
+          code: "ERR_MFA_STEP_UP_REQUIRED",
+          userId: "different-actor-id",
+          sessionId: "different-session-id",
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await page.click('button[type="submit"]:has-text("Register application")');
+  await page.waitForTimeout(500);
+  assert.equal(await page.getByRole("heading", { name: "Confirm your identity" }).count(), 0, "Dialog must not open when actor/session changed mid-flight");
+  assert.equal(await db.collection("oauthClient").findOne({ name: switchAppName }), null);
+  console.log("[PASS] Mid-flight actor/session change cancels step-up before opening dialog");
+
   await ctx.close();
 } finally {
   if (harness) await harness.cleanup().catch(() => {});
