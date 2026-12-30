@@ -1,53 +1,6 @@
 import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { exchangeCodeForTokens, getUserInfo, requireEnv } from '@/lib/oauth';
-
-const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
-
-function getCachedJwks(issuer: string) {
-  let set = jwksCache.get(issuer);
-  if (!set) {
-    set = createRemoteJWKSet(new URL(`${issuer.replace(/\/$/, '')}/.well-known/jwks.json`));
-    jwksCache.set(issuer, set);
-  }
-  return set;
-}
-
-async function resolveUserClaimsFromIdTokenOrUserInfo(tokens: {
-  id_token?: string;
-  access_token: string;
-  scope?: string;
-}): Promise<Record<string, unknown>> {
-  const issuer = requireEnv('AUTH_ISSUER').replace(/\/$/, '');
-  const clientId = requireEnv('CLIENT_ID');
-  const scopeSet = new Set((tokens.scope || '').split(/\s+/).filter(Boolean));
-  if (tokens.id_token) {
-    try {
-      const { payload } = await jwtVerify(tokens.id_token, getCachedJwks(issuer), {
-        algorithms: ['RS256'],
-        issuer,
-        audience: clientId,
-      });
-      const hasSub = typeof payload.sub === 'string' && payload.sub.length > 0;
-      const needsEmail = scopeSet.has('email');
-      const needsProfile = scopeSet.has('profile');
-      const hasEmail = !needsEmail || typeof payload.email === 'string';
-      const hasName = !needsProfile || typeof payload.name === 'string';
-      if (hasSub && hasEmail && hasName) {
-        return {
-          sub: payload.sub,
-          ...(payload.email !== undefined ? { email: payload.email } : {}),
-          ...(payload.email_verified !== undefined ? { email_verified: payload.email_verified } : {}),
-          ...(payload.name !== undefined ? { name: payload.name } : {}),
-        };
-      }
-    } catch {
-      // Fall back to authenticated UserInfo endpoint if ID token lacks claims or fails offline verification.
-    }
-  }
-  return getUserInfo(tokens.access_token);
-}
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
@@ -83,7 +36,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const tokens = await exchangeCodeForTokens(code, codeVerifier, redirectUri);
-    const userInfo = await resolveUserClaimsFromIdTokenOrUserInfo(tokens);
+    const userInfo = await getUserInfo(tokens.access_token);
 
     const sessionPayload = {
       tokens,

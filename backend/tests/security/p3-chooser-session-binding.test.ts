@@ -285,9 +285,10 @@ describe("P3 Chooser Session Binding, Freshness and Process Concurrency", () => 
     try {
       const consentRes = await submitConsent(sB.rawProof, tx.transactionId, signedOauthQuery);
       assert.equal(separateReselectExecuted, true, "Separate worker must have executed reselection concurrently");
-      assert.equal(consentRes.status, 401, "Consent code issuance must fail closed when reselection committed");
+      assert.equal(consentRes.status, 409, "Consent code issuance must fail closed with 409 conflict when reselection committed");
       const consentJson = await consentRes.json();
-      assert.equal(consentJson.code, "ERR_SESSION_REVOKED");
+      assert.equal(consentJson.code, "ERR_REVISION_CONFLICT");
+      assert.equal(consentJson.currentRevision, 2);
     } finally {
       setTokenBarrierHookForTesting(null);
     }

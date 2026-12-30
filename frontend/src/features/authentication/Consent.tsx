@@ -11,22 +11,10 @@ import { apiFetch } from '@/lib/api';
 import { csrfHeaders } from '@/lib/csrf';
 
 const SCOPE_COPY: Record<string, { label: string; detail: string }> = {
-  openid: {
-    label: 'Verify your identity',
-    detail: 'Confirms you signed in and returns your account subject ID.',
-  },
-  profile: {
-    label: 'View basic profile',
-    detail: 'Reads your display name and username if sharing is enabled.',
-  },
-  email: {
-    label: 'View email address',
-    detail: 'Reads your verified email address if sharing is enabled.',
-  },
-  offline_access: {
-    label: 'Stay signed in',
-    detail: 'Lets the app refresh access when you are not actively using it.',
-  },
+  openid: { label: 'Verify your identity', detail: 'Confirms you signed in and returns your account subject ID.' },
+  profile: { label: 'View basic profile', detail: 'Reads your display name and username if sharing is enabled.' },
+  email: { label: 'View email address', detail: 'Reads your verified email address if sharing is enabled.' },
+  offline_access: { label: 'Stay signed in', detail: 'Lets the app refresh access when you are not actively using it.' },
 };
 
 interface ConsentContextData {
@@ -54,6 +42,7 @@ export const Consent: React.FC = () => {
   const [contextData, setContextData] = useState<ConsentContextData | null>(null);
   const [contextLoading, setContextLoading] = useState(Boolean(transactionId));
   const [contextError, setContextError] = useState<string | null>(null);
+  const [contextReloadKey, setContextReloadKey] = useState(0);
 
   useEffect(() => {
     if (!transactionId) {
@@ -80,6 +69,7 @@ export const Consent: React.FC = () => {
       })
       .catch((err: unknown) => {
         if (!controller.signal.aborted) {
+          setContextData(null);
           setContextError(err instanceof Error ? err.message : 'Unable to verify authorization context.');
         }
       })
@@ -89,7 +79,7 @@ export const Consent: React.FC = () => {
         }
       });
     return () => controller.abort();
-  }, [transactionId]);
+  }, [transactionId, contextReloadKey]);
 
   const fallbackClientId = searchParams.get('client_id') || 'Application';
   const fallbackRawScope = searchParams.get('scope') || 'openid profile email';
@@ -115,6 +105,10 @@ export const Consent: React.FC = () => {
     try {
       const oauth_query = searchParams.get('oauth_query') || window.location.search.slice(1) || undefined;
       const transaction_id = transactionId || undefined;
+      const rawUrlRev = searchParams.get('selection_revision');
+      const expectedRevision = contextData
+        ? contextData.selectionRevision
+        : (rawUrlRev !== null && /^\d+$/.test(rawUrlRev) ? Number(rawUrlRev) : undefined);
       const res = await apiFetch('/api/auth/oauth2/consent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
@@ -123,11 +117,16 @@ export const Consent: React.FC = () => {
           scope: accept ? rawScope : undefined,
           oauth_query,
           transaction_id,
+          ...(expectedRevision !== undefined ? { expectedRevision } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
 
-      if (!res.ok) {
+      if (res.status === 409) {
+        toast.error(data?.error_description || 'The selected account changed. Refreshing authorization details.');
+        setContextReloadKey((k) => k + 1);
+        setLoadingAction(null);
+      } else if (!res.ok) {
         toast.error(data?.message || data?.error_description || 'Consent failed');
         setLoadingAction(null);
       } else if (data?.url) {

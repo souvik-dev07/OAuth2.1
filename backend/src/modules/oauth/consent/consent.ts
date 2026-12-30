@@ -7,30 +7,64 @@ import { getHeaders, resolveOAuthClient, checkUserHasAppAccess } from "../../../
 import { config } from "../../../config";
 import { finalizeAuthorizeCodeWithFence, purgeAuthorizationCodeOnCommitFailure } from "../tokens/token-linearize";
 import { getBrowserSessionCookieName } from "../../identity/sessions/browser-session-registry";
-import { dispatchRequestWithBrowserEntry, resolveVerifiedBrowserEntry } from "../../identity/sessions/session-adapter";
+import { dispatchRequestWithBrowserEntry } from "../../identity/sessions/session-adapter";
 import { verifySelectedTransactionStillActive } from "../../identity/sessions/oauth-selection";
+import {
+    classifyTransactionBinding,
+    parseExpectedRevision,
+    validateBoundConsentTransaction,
+} from "../../identity/consent/consent-context";
 
 /**
  * Handle OAuth 2.1 user consent endpoint (/oauth2/consent).
- * Enforces session authentication and private application membership boundary.
+ * Enforces session authentication, complete transaction binding, revision matching,
+ * and private application membership boundary.
  */
 async function resolveConsentOrContinueSession(
     c: Context,
     database: any,
     tx: any,
-    rawBrowserProof: string | undefined
-): Promise<{ sessionUser: any; ambientSessionId?: string; useSelectedAdapter: boolean; errorRes?: Response }> {
-    if (tx?.selectedEntryId && tx.browserSetId) {
-        try {
-            const verified = await resolveVerifiedBrowserEntry(authProvider as any, database, rawBrowserProof, tx.selectedEntryId);
-            if (verified.userId !== tx.selectedUserId || verified.sessionId !== tx.selectedSessionId) {
-                return { sessionUser: null, useSelectedAdapter: true, errorRes: c.json({ error: "unauthorized", code: "ERR_SELECTION_MISMATCH" }, 401) };
-            }
-            const userDoc = await database.collection("user").findOne({ $or: [{ id: verified.userId }, { username: verified.label }] });
-            return { sessionUser: { id: verified.userId, role: verified.role, ...userDoc }, ambientSessionId: verified.sessionId, useSelectedAdapter: true };
-        } catch {
-            return { sessionUser: null, useSelectedAdapter: true, errorRes: c.json({ error: "unauthorized", code: "ERR_SESSION_REVOKED", message: "Selected session is no longer active" }, 401) };
+    rawBrowserProof: string | undefined,
+    expectedRevision?: number
+): Promise<{ sessionUser: any; ambientSessionId?: string; useSelectedAdapter: boolean; expectedRevision?: number; errorRes?: Response }> {
+    const bindingKind = classifyTransactionBinding(tx);
+    if (bindingKind === "partial") {
+        return {
+            sessionUser: null,
+            useSelectedAdapter: true,
+            errorRes: c.json({ error: "unauthorized", code: "ERR_TX_PARTIAL_BINDING", error_description: "OAuth transaction binding is incomplete or invalid" }, 401),
+        };
+    }
+    if (bindingKind === "bound") {
+        const check = await validateBoundConsentTransaction({ database, rawBrowserProof, tx, expectedRevision });
+        if (!check.ok) {
+            return {
+                sessionUser: null,
+                useSelectedAdapter: true,
+                errorRes: c.json(
+                    {
+                        error: check.status === 409 ? "conflict" : "unauthorized",
+                        code: check.code,
+                        error_description: check.message,
+                        ...(check.currentRevision !== undefined ? { currentRevision: check.currentRevision } : {}),
+                    },
+                    check.status
+                ),
+            };
         }
+        return {
+            sessionUser: { id: check.verified.userId, role: check.verified.role, ...(check.userDoc || {}) },
+            ambientSessionId: check.verified.sessionId,
+            useSelectedAdapter: true,
+            expectedRevision: check.expectedRevision,
+        };
+    }
+    if (expectedRevision !== undefined && expectedRevision !== 0) {
+        return {
+            sessionUser: null,
+            useSelectedAdapter: false,
+            errorRes: c.json({ error: "conflict", code: "ERR_REVISION_CONFLICT", currentRevision: 0 }, 409),
+        };
     }
     try {
         const sessionResult = await authProvider.api.getSession({ headers: getHeaders(c) });
@@ -45,18 +79,57 @@ async function resolveConsentOrContinueSession(
     return { sessionUser: null, useSelectedAdapter: false };
 }
 
+async function resolveBindingFailureResponse(
+    c: Context,
+    database: any,
+    tx: any,
+    expectedRevision: number | undefined,
+    fallbackDescription: string
+): Promise<Response> {
+    if (tx?.transactionId && expectedRevision !== undefined) {
+        const latest = await database.collection("oauth_transactions").findOne({
+            transactionId: tx.transactionId,
+            status: "pending",
+            expiresAt: { $gt: new Date() },
+            $or: [{ revokedAt: null }, { revokedAt: { $exists: false } }],
+        }).catch(() => null);
+        if (latest && typeof latest.selectionRevision === "number" && latest.selectionRevision !== expectedRevision) {
+            return c.json(
+                {
+                    error: "conflict",
+                    code: "ERR_REVISION_CONFLICT",
+                    currentRevision: latest.selectionRevision,
+                    error_description: "Selected account changed during consent. Review the current account and retry.",
+                },
+                409
+            );
+        }
+    }
+    return c.json({ error: "unauthorized", code: "ERR_SESSION_REVOKED", error_description: fallbackDescription }, 401);
+}
+
 export async function handleOAuthConsent(c: Context) {
     const body = await c.req.raw.clone().json().catch(() => null);
     let clientId: string | null = null;
     let state: string | null = null;
+    let oauthQueryRev: string | null = null;
     if (body?.oauth_query && typeof body.oauth_query === "string") {
         try {
             const queryParams = new URLSearchParams(body.oauth_query);
             clientId = queryParams.get("client_id");
             state = queryParams.get("state");
+            oauthQueryRev = queryParams.get("selection_revision");
         } catch {}
     }
     if (!state) state = c.req.query("state") || null;
+
+    const parsedRev = parseExpectedRevision(
+        body?.expectedRevision ?? body?.selectionRevision ?? c.req.query("selection_revision") ?? oauthQueryRev
+    );
+    if (parsedRev.provided && !parsedRev.valid) {
+        return c.json({ error: "invalid_request", code: "ERR_INVALID_REVISION", error_description: "selectionRevision must be a non-negative integer" }, 400);
+    }
+    const requestedRevision = parsedRev.provided && parsedRev.valid ? parsedRev.value : undefined;
 
     const txIdParam = (typeof body?.transaction_id === "string" && body.transaction_id.trim()) || c.req.query("transaction_id") || getCookie(c, "oauth_transaction_id");
     const tx = await getOAuthTransaction({ transactionId: txIdParam || undefined, state: state || undefined });
@@ -69,7 +142,9 @@ export async function handleOAuthConsent(c: Context) {
 
     const rawBrowserProof = getCookie(c, getBrowserSessionCookieName());
     const database = await getDb();
-    const { sessionUser, ambientSessionId, useSelectedAdapter, errorRes } = await resolveConsentOrContinueSession(c, database, tx, rawBrowserProof);
+    const { sessionUser, ambientSessionId, useSelectedAdapter, expectedRevision, errorRes } = await resolveConsentOrContinueSession(
+        c, database, tx, rawBrowserProof, requestedRevision
+    );
     if (errorRes) return errorRes;
 
     if (!sessionUser) {
@@ -132,16 +207,18 @@ export async function handleOAuthConsent(c: Context) {
             }
             const code = redirectTarget ? new URL(redirectTarget, config.auth.baseURL).searchParams.get("code") : null;
             if (code) await purgeAuthorizationCodeOnCommitFailure(database, code).catch(() => {});
-            return c.json({ error: "unauthorized", code: "ERR_SESSION_REVOKED" }, 401);
+            return resolveBindingFailureResponse(c, database, tx, expectedRevision, "Selected session is no longer active");
         }
     }
-    const committed = await captureAndBindCode(res, tx, sessionUser, clientId, resolvedClientDoc, ambientSessionId);
+    const committed = await captureAndBindCode(res, tx, sessionUser, clientId, resolvedClientDoc, ambientSessionId, expectedRevision);
     if (!committed) {
-        return c.json({
-            error: "unauthorized",
-            code: "ERR_SESSION_REVOKED",
-            error_description: "Selected session revoked, reselected, or client transitioned during consent",
-        }, 401);
+        return resolveBindingFailureResponse(
+            c,
+            database,
+            tx,
+            expectedRevision,
+            "Selected session revoked, reselected, or client transitioned during consent"
+        );
     }
     return res;
 }
@@ -174,7 +251,9 @@ export async function handleOAuthContinue(c: Context) {
 
     const rawBrowserProof = getCookie(c, getBrowserSessionCookieName());
     const database = await getDb();
-    const { sessionUser, ambientSessionId, useSelectedAdapter, errorRes } = await resolveConsentOrContinueSession(c, database, tx, rawBrowserProof);
+    const { sessionUser, ambientSessionId, useSelectedAdapter, expectedRevision, errorRes } = await resolveConsentOrContinueSession(
+        c, database, tx, rawBrowserProof
+    );
     if (errorRes) return errorRes;
 
     let resolvedClientDoc: any = null;
@@ -233,15 +312,22 @@ export async function handleOAuthContinue(c: Context) {
             }
             const code = redirectTarget ? new URL(redirectTarget, config.auth.baseURL).searchParams.get("code") : null;
             if (code) await purgeAuthorizationCodeOnCommitFailure(database, code).catch(() => {});
-            return c.json({ error: "unauthorized", code: "ERR_SESSION_REVOKED" }, 401);
+            return resolveBindingFailureResponse(c, database, tx, expectedRevision, "Selected session is no longer active");
         }
     }
-    const committed = await captureAndBindCode(res, tx, sessionUser, clientId, resolvedClientDoc, ambientSessionId);
+    const committed = await captureAndBindCode(res, tx, sessionUser, clientId, resolvedClientDoc, ambientSessionId, expectedRevision);
     if (!committed) {
+        if (useSelectedAdapter) {
+            return resolveBindingFailureResponse(
+                c,
+                database,
+                tx,
+                expectedRevision,
+                "Selected session revoked, reselected, or client transitioned during continuation"
+            );
+        }
         return c.json(
-            useSelectedAdapter
-                ? { error: "unauthorized", code: "ERR_SESSION_REVOKED", error_description: "Selected session revoked, reselected, or client transitioned during continuation" }
-                : { error: "invalid_client", error_description: "Client credentials transitioned during continuation" },
+            { error: "invalid_client", error_description: "Client credentials transitioned during continuation" },
             401
         );
     }
@@ -254,7 +340,8 @@ async function captureAndBindCode(
     sessionUser: any,
     clientId: string | null,
     clientDoc: any,
-    ambientSessionId?: string
+    ambientSessionId?: string,
+    expectedRevision?: number
 ): Promise<boolean> {
     try {
         let redirectTarget: string | null = res.headers.get("location");
@@ -278,7 +365,7 @@ async function captureAndBindCode(
                 if (targetCid) {
                     const sessionFence = (tx?.selectedSessionId && tx?.selectedEntryId) ? {
                         transactionId: tx.transactionId,
-                        expectedSelectionRevision: typeof tx.selectionRevision === "number" ? tx.selectionRevision : 1,
+                        expectedSelectionRevision: expectedRevision ?? (typeof tx.selectionRevision === "number" ? tx.selectionRevision : 1),
                         expectedSessionId: tx.selectedSessionId,
                         expectedEntryId: tx.selectedEntryId,
                         expectedBrowserSetId: tx.browserSetId || undefined,
