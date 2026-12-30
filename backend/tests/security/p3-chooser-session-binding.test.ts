@@ -69,11 +69,11 @@ describe("P3 Chooser Session Binding, Freshness and Process Concurrency", () => 
     });
   }
 
-  async function submitConsent(rawProof: string, transactionId: string, oauthQuery: string) {
+  async function submitConsent(rawProof: string, transactionId: string, oauthQuery: string, expectedRevision = 1) {
     return app.request("/api/auth/oauth2/consent", {
       method: "POST",
       headers: hdrs({ "Content-Type": "application/json", Cookie: `swyra-browser=${rawProof}` }),
-      body: JSON.stringify({ accept: true, scope: "openid profile email", transaction_id: transactionId, oauth_query: oauthQuery }),
+      body: JSON.stringify({ accept: true, scope: "openid profile email", transaction_id: transactionId, oauth_query: oauthQuery, expectedRevision }),
     });
   }
 

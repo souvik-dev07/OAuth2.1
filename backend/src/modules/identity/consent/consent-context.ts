@@ -1,127 +1,34 @@
 import crypto from "node:crypto";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
-import { ObjectId, type Db } from "mongodb";
+import { ObjectId } from "mongodb";
 import { authProvider } from "../../../infrastructure/better-auth/auth";
 import { getDb } from "../../../infrastructure/database/mongo";
 import { getOAuthTransaction } from "../../../infrastructure/database/state";
 import { getHeaders, resolveOAuthClient, toApprovedDisplayLabel } from "../../../security/validation/security";
 import { resolveRuntimeProtectedDeps } from "../accounts/key-provider-factory";
 import { readProtectedProfile } from "../profile/protected-profile-store";
-import { findActiveBrowserSet, getBrowserSessionCookieName } from "../sessions/browser-session-registry";
-import { resolveVerifiedBrowserEntryForDispatch, type VerifiedBrowserEntry } from "../sessions/session-adapter";
+import { getBrowserSessionCookieName } from "../sessions/browser-session-registry";
+import {
+  checkAmbientConsentConsistency,
+  classifyTransactionBinding,
+  parseExpectedRevision,
+  validateBoundConsentTransaction,
+  type BoundTransactionCheckResult,
+  type TransactionBindingKind,
+} from "./consent-binding";
+
+export {
+  checkAmbientConsentConsistency,
+  classifyTransactionBinding,
+  parseExpectedRevision,
+  validateBoundConsentTransaction,
+  type BoundTransactionCheckResult,
+  type TransactionBindingKind,
+};
 
 function getReqId(c: Context): string {
   return (c.get("requestId" as never) as string) || crypto.randomUUID();
-}
-
-export type TransactionBindingKind = "unbound" | "partial" | "bound";
-
-function isNonEmptyString(val: unknown): val is string {
-  return typeof val === "string" && val.trim().length > 0;
-}
-
-/**
- * Classifies whether an OAuth transaction is completely unbound (ambient SSO),
- * completely bound to a browser-set selection, or partially/corruptly bound.
- * Partial bindings must fail closed and never fall back to an ambient session.
- */
-export function classifyTransactionBinding(tx: any): TransactionBindingKind {
-  if (!tx) return "unbound";
-  const hasSet = isNonEmptyString(tx.browserSetId);
-  const hasEntry = isNonEmptyString(tx.selectedEntryId);
-  const hasUser = isNonEmptyString(tx.selectedUserId);
-  const hasSession = isNonEmptyString(tx.selectedSessionId);
-  const hasAnyNullOrSetField =
-    tx.browserSetId !== undefined && tx.browserSetId !== null ||
-    tx.selectedEntryId !== undefined && tx.selectedEntryId !== null ||
-    tx.selectedUserId !== undefined && tx.selectedUserId !== null ||
-    tx.selectedSessionId !== undefined && tx.selectedSessionId !== null;
-  const rev = tx.selectionRevision;
-  const validRev = typeof rev === "number" && Number.isInteger(rev) && rev >= 0;
-  const revPositive = validRev && rev >= 1;
-
-  if (!hasAnyNullOrSetField && (!validRev ? rev === undefined || rev === null : rev === 0)) {
-    return "unbound";
-  }
-  if (hasSet && hasEntry && hasUser && hasSession && revPositive) {
-    return "bound";
-  }
-  return "partial";
-}
-
-export function parseExpectedRevision(raw: unknown): { provided: false } | { provided: true; valid: true; value: number } | { provided: true; valid: false } {
-  if (raw === undefined || raw === null || raw === "") {
-    return { provided: false };
-  }
-  if (typeof raw === "number") {
-    if (!Number.isInteger(raw) || raw < 0) return { provided: true, valid: false };
-    return { provided: true, valid: true, value: raw };
-  }
-  if (typeof raw === "string" && /^\d+$/.test(raw.trim())) {
-    const value = Number(raw.trim());
-    if (!Number.isSafeInteger(value) || value < 0) return { provided: true, valid: false };
-    return { provided: true, valid: true, value };
-  }
-  return { provided: true, valid: false };
-}
-
-export type BoundTransactionCheckResult =
-  | { ok: true; verified: VerifiedBrowserEntry; userDoc: any; setId: string; expectedRevision: number }
-  | { ok: false; status: 400 | 401 | 409; code: string; message: string; currentRevision?: number };
-
-export async function validateBoundConsentTransaction(params: {
-  database: Db;
-  rawBrowserProof: string | undefined;
-  tx: any;
-  expectedRevision?: number;
-}): Promise<BoundTransactionCheckResult> {
-  const { database, rawBrowserProof, tx, expectedRevision } = params;
-  const kind = classifyTransactionBinding(tx);
-  if (kind !== "bound") {
-    return { ok: false, status: 401, code: "ERR_TX_PARTIAL_BINDING", message: "OAuth transaction binding is incomplete or invalid" };
-  }
-  if (expectedRevision !== undefined && expectedRevision !== tx.selectionRevision) {
-    return {
-      ok: false,
-      status: 409,
-      code: "ERR_REVISION_CONFLICT",
-      message: "Selected account changed. Review the updated account before continuing.",
-      currentRevision: tx.selectionRevision,
-    };
-  }
-  const setDoc = await findActiveBrowserSet(database, rawBrowserProof);
-  if (!setDoc) {
-    return { ok: false, status: 401, code: "ERR_SESSION_REVOKED", message: "Selected browser session set is missing, expired, or revoked" };
-  }
-  if (setDoc.setId !== tx.browserSetId) {
-    return { ok: false, status: 401, code: "ERR_BROWSER_SET_MISMATCH", message: "Browser session set does not match the OAuth transaction" };
-  }
-  let resolved;
-  try {
-    resolved = await resolveVerifiedBrowserEntryForDispatch(authProvider as any, database, rawBrowserProof, tx.selectedEntryId, {
-      preloadedSetDoc: setDoc,
-    });
-  } catch {
-    return { ok: false, status: 401, code: "ERR_SESSION_REVOKED", message: "Selected session is no longer active" };
-  }
-  const { entry: verified, userDoc } = resolved;
-  if (
-    verified.entryId !== tx.selectedEntryId ||
-    verified.userId !== tx.selectedUserId ||
-    verified.sessionId !== tx.selectedSessionId ||
-    (typeof tx.sessionVersion === "number" && tx.sessionVersion !== verified.tokenVersion) ||
-    (typeof tx.tokenVersion === "number" && tx.tokenVersion !== verified.tokenVersion)
-  ) {
-    return { ok: false, status: 401, code: "ERR_SELECTION_MISMATCH", message: "Selected account binding does not match the active session" };
-  }
-  return {
-    ok: true,
-    verified,
-    userDoc,
-    setId: setDoc.setId,
-    expectedRevision: expectedRevision ?? tx.selectionRevision,
-  };
 }
 
 function buildInitials(displayName: string, email?: string | null): string {
@@ -151,7 +58,7 @@ function buildSwitchAccountUrl(tx: any): string {
 /**
  * Returns the verified account, requesting client, redirect destination, and scopes
  * bound strictly to the requested OAuth transaction. Rejects partial bindings and
- * never falls back to an unrelated ambient browser session.
+ * pins unbound ambient displays so a later account switch fails with HTTP 409.
  */
 export async function handleGetConsentContext(c: Context): Promise<Response> {
   const requestId = getReqId(c);
@@ -189,11 +96,17 @@ export async function handleGetConsentContext(c: Context): Promise<Response> {
   }
 
   if (bindingKind === "bound") {
-    const check = await validateBoundConsentTransaction({ database, rawBrowserProof, tx, expectedRevision });
+    const check = await validateBoundConsentTransaction({
+      database,
+      rawBrowserProof,
+      tx,
+      expectedRevision,
+      requireExpectedRevision: false,
+    });
     if (!check.ok) {
       return c.json(
         {
-          error: check.status === 409 ? "conflict" : "unauthorized",
+          error: check.status === 409 ? "conflict" : check.status === 400 ? "invalid_request" : "unauthorized",
           code: check.code,
           message: check.message,
           ...(check.currentRevision !== undefined ? { currentRevision: check.currentRevision } : {}),
@@ -215,8 +128,38 @@ export async function handleGetConsentContext(c: Context): Promise<Response> {
         return c.json({ error: "unauthorized", code: "ERR_AUTH_REQUIRED", requestId }, 401);
       }
       const sessUserId = String(sessionResult.user.id || (sessionResult.user as any)._id);
-      if (tx.userId && tx.userId !== sessUserId) {
-        return c.json({ error: "unauthorized", code: "ERR_SELECTION_MISMATCH", requestId }, 401);
+      const sessSessionId = sessionResult?.session?.id ? String(sessionResult.session.id) : undefined;
+      const consistency = checkAmbientConsentConsistency({
+        tx,
+        ambientUserId: sessUserId,
+        ambientSessionId: sessSessionId,
+      });
+      if (!consistency.ok) {
+        return c.json({ error: "conflict", code: consistency.code, message: consistency.message, requestId }, consistency.status);
+      }
+      if (!tx.ambientConsentUserId) {
+        const pinRes = await database.collection("oauth_transactions").updateOne(
+          {
+            transactionId: tx.transactionId,
+            status: "pending",
+            $or: [{ ambientConsentUserId: { $exists: false } }, { ambientConsentUserId: null }],
+          },
+          { $set: { ambientConsentUserId: sessUserId, ambientConsentSessionId: sessSessionId || null } }
+        );
+        if (pinRes.matchedCount === 0) {
+          const latestTx = await getOAuthTransaction({ transactionId: tx.transactionId });
+          if (!latestTx) {
+            return c.json({ error: "invalid_grant", code: "ERR_TX_INVALID_OR_REVOKED", requestId }, 401);
+          }
+          const raced = checkAmbientConsentConsistency({
+            tx: latestTx,
+            ambientUserId: sessUserId,
+            ambientSessionId: sessSessionId,
+          });
+          if (!raced.ok) {
+            return c.json({ error: "conflict", code: raced.code, message: raced.message, requestId }, raced.status);
+          }
+        }
       }
       boundUserId = sessUserId;
     } catch {
@@ -278,6 +221,7 @@ export async function handleGetConsentContext(c: Context): Promise<Response> {
   return c.json({
     transactionId: tx.transactionId,
     selectionRevision: tx.selectionRevision ?? 0,
+    ...(bindingKind === "unbound" ? { expectedUserId: boundUserId } : {}),
     clientId: clientDoc.clientId,
     clientName: clientDoc.client_name || clientDoc.name || clientDoc.clientId,
     redirectUri: tx.redirectUri,

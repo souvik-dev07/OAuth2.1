@@ -130,7 +130,7 @@ describe("P3 OAuth Continuation Session Binding", () => {
         "Content-Type": "application/json",
         Cookie: `swyra-browser=${sB.rawProof}; ${sB.sessionCookie}`,
       }),
-      body: JSON.stringify({ transaction_id: tx.transactionId, client_id: clientId, selected: true }),
+      body: JSON.stringify({ transaction_id: tx.transactionId, client_id: clientId, selected: true, expectedRevision: 1 }),
     });
     assert.notEqual(res.status, 403, "Continuation must evaluate private app access for selected userA, not ambient userB");
     assert.notEqual(res.status, 401, "Continuation must accept valid selected session despite ambient cookie");
@@ -184,11 +184,60 @@ describe("P3 OAuth Continuation Session Binding", () => {
     const contRes = await app.request("/api/auth/oauth2/continue", {
       method: "POST",
       headers: hdrs({ "Content-Type": "application/json", Cookie: `${nextProof}; ${s.sessionCookie}` }),
-      body: JSON.stringify({ transaction_id: tx.transactionId, client_id: clientId, selected: true }),
+      body: JSON.stringify({ transaction_id: tx.transactionId, client_id: clientId, selected: true, expectedRevision: 1 }),
     });
     assert.equal(contRes.status, 401);
     const errJson = await contRes.json();
     assert.equal(errJson.code, "ERR_SESSION_REVOKED");
+  });
+
+  it("rejects missing and stale expectedRevision on bound /oauth2/continue with zero codes or binding changes", async () => {
+    const emailA = `cont_rev_a_${crypto.randomBytes(4).toString("hex")}@example.com`;
+    const emailB = `cont_rev_b_${crypto.randomBytes(4).toString("hex")}@example.com`;
+    const userA = await registerUser(emailA);
+    const userB = await registerUser(emailB);
+    const { clientId } = await createClient("cont-rev-client", { isPublic: true, skipConsent: true });
+
+    const sA = await loginAndGetEntry(emailA);
+    const sB = await loginAndGetEntry(emailB, sA.rawProof);
+    const tx = await createOAuthTransaction({
+      transactionId: `tx_cont_rev_${crypto.randomBytes(6).toString("hex")}`,
+      clientId, redirectUri: "https://app.example.com/cb", state: "st_cont_rev",
+      codeChallenge, codeChallengeMethod: "S256", scope: "openid profile email",
+    });
+
+    await bindOAuthTransactionSelection({
+      transactionId: tx.transactionId, expectedRevision: 0, browserSetId: sB.setId,
+      entryId: sA.entryId, userId: userA, sessionId: sA.sessionId, sessionVersion: 1, tokenVersion: 1,
+    });
+
+    const missingRes = await app.request("/api/auth/oauth2/continue", {
+      method: "POST",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: `swyra-browser=${sB.rawProof}` }),
+      body: JSON.stringify({ transaction_id: tx.transactionId, client_id: clientId, selected: true }),
+    });
+    assert.equal(missingRes.status, 400);
+    assert.equal((await missingRes.json()).code, "ERR_REVISION_REQUIRED");
+    assert.equal(await db.collection("oauthAuthorizationCode").countDocuments({ transactionId: tx.transactionId }), 0);
+
+    await bindOAuthTransactionSelection({
+      transactionId: tx.transactionId, expectedRevision: 1, browserSetId: sB.setId,
+      entryId: sB.entryId, userId: userB, sessionId: sB.sessionId, sessionVersion: 1, tokenVersion: 1,
+    });
+
+    const staleRes = await app.request("/api/auth/oauth2/continue", {
+      method: "POST",
+      headers: hdrs({ "Content-Type": "application/json", Cookie: `swyra-browser=${sB.rawProof}` }),
+      body: JSON.stringify({ transaction_id: tx.transactionId, client_id: clientId, selected: true, expectedRevision: 1 }),
+    });
+    assert.equal(staleRes.status, 409);
+    const staleJson = await staleRes.json();
+    assert.equal(staleJson.code, "ERR_REVISION_CONFLICT");
+    assert.equal(staleJson.currentRevision, 2);
+    assert.equal(await db.collection("oauthAuthorizationCode").countDocuments({ transactionId: tx.transactionId }), 0);
+    const afterTx = await db.collection("oauth_transactions").findOne({ transactionId: tx.transactionId });
+    assert.equal(afterTx?.selectionRevision, 2);
+    assert.equal(afterTx?.selectedUserId, userB);
   });
 
   it("preserves legacy /oauth2/continue behavior for transactions without a selection", async () => {

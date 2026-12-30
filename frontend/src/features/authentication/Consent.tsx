@@ -20,6 +20,7 @@ const SCOPE_COPY: Record<string, { label: string; detail: string }> = {
 interface ConsentContextData {
   transactionId: string;
   selectionRevision: number;
+  expectedUserId?: string;
   clientId: string;
   clientName: string;
   redirectUri: string;
@@ -106,9 +107,10 @@ export const Consent: React.FC = () => {
       const oauth_query = searchParams.get('oauth_query') || window.location.search.slice(1) || undefined;
       const transaction_id = transactionId || undefined;
       const rawUrlRev = searchParams.get('selection_revision');
+      const parsedUrlRev = rawUrlRev !== null && /^\d+$/.test(rawUrlRev) ? Number(rawUrlRev) : undefined;
       const expectedRevision = contextData
         ? contextData.selectionRevision
-        : (rawUrlRev !== null && /^\d+$/.test(rawUrlRev) ? Number(rawUrlRev) : undefined);
+        : (parsedUrlRev !== undefined && Number.isSafeInteger(parsedUrlRev) ? parsedUrlRev : undefined);
       const res = await apiFetch('/api/auth/oauth2/consent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
@@ -118,6 +120,7 @@ export const Consent: React.FC = () => {
           oauth_query,
           transaction_id,
           ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+          ...(contextData?.expectedUserId ? { expectedUserId: contextData.expectedUserId } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));

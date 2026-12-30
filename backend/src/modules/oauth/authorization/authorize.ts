@@ -237,6 +237,13 @@ export async function handleOAuthAuthorize(c: any): Promise<Response> {
                     }
                     location = locUrl.toString();
                     headers.set("location", location);
+                } else if (locUrl.pathname.includes("/consent")) {
+                    const signedOauthQuery = locUrl.search.slice(1);
+                    locUrl.searchParams.set("oauth_query", signedOauthQuery);
+                    locUrl.searchParams.set("transaction_id", transactionId);
+                    locUrl.searchParams.set("selection_revision", "0");
+                    location = locUrl.toString();
+                    headers.set("location", location);
                 }
             } catch {
                 // Fail closed: purge any minted code and never redirect when fencing throws.

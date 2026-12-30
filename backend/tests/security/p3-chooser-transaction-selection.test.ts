@@ -177,14 +177,14 @@ describe("OAuth V2 P3b: Account Selection, Atomic Sign-Out & Issuance Fences", (
 
     const conB = await app.request("/api/auth/oauth2/consent", {
       method: "POST", headers: hdrs({ Cookie: bc2 }),
-      body: JSON.stringify({ accept: true, scope: "openid profile", oauth_query: oauthQueryB, transaction_id: txB }),
+      body: JSON.stringify({ accept: true, scope: "openid profile", oauth_query: oauthQueryB, transaction_id: txB, expectedRevision: selBJson.selectionRevision }),
     });
     assert.equal(conB.status, 200);
     const codeB = new URL(((await conB.json()) as any).url).searchParams.get("code")!;
 
     const conA = await app.request("/api/auth/oauth2/consent", {
       method: "POST", headers: hdrs({ Cookie: bc2 }),
-      body: JSON.stringify({ accept: true, scope: "openid profile", oauth_query: oauthQueryA, transaction_id: txA }),
+      body: JSON.stringify({ accept: true, scope: "openid profile", oauth_query: oauthQueryA, transaction_id: txA, expectedRevision: selAJson.selectionRevision }),
     });
     assert.equal(conA.status, 200);
     const codeA = new URL(((await conA.json()) as any).url).searchParams.get("code")!;
@@ -229,7 +229,7 @@ describe("OAuth V2 P3b: Account Selection, Atomic Sign-Out & Issuance Fences", (
     const bcAfterSo = extractCookie(soA, "swyra-browser");
     const conRev = await app.request("/api/auth/oauth2/consent", {
       method: "POST", headers: hdrs({ Cookie: bcAfterSo }),
-      body: JSON.stringify({ accept: true, scope: "openid", oauth_query: revQuery, transaction_id: txRev }),
+      body: JSON.stringify({ accept: true, scope: "openid", oauth_query: revQuery, transaction_id: txRev, expectedRevision: 1 }),
     });
     assert.equal(conRev.status, 401);
   });

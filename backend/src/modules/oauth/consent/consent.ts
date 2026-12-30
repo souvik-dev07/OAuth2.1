@@ -10,22 +10,30 @@ import { getBrowserSessionCookieName } from "../../identity/sessions/browser-ses
 import { dispatchRequestWithBrowserEntry } from "../../identity/sessions/session-adapter";
 import { verifySelectedTransactionStillActive } from "../../identity/sessions/oauth-selection";
 import {
+    checkAmbientConsentConsistency,
     classifyTransactionBinding,
     parseExpectedRevision,
     validateBoundConsentTransaction,
-} from "../../identity/consent/consent-context";
+} from "../../identity/consent/consent-binding";
+
+function readRequestRevision(c: Context, body: any, oauthQueryRev: string | null) {
+    return parseExpectedRevision(
+        body?.expectedRevision ?? body?.selectionRevision ?? c.req.query("selection_revision") ?? oauthQueryRev
+    );
+}
 
 /**
  * Handle OAuth 2.1 user consent endpoint (/oauth2/consent).
- * Enforces session authentication, complete transaction binding, revision matching,
- * and private application membership boundary.
+ * Enforces session authentication, complete transaction binding, explicit revision matching
+ * for bound transactions, ambient identity consistency, and private application membership.
  */
 async function resolveConsentOrContinueSession(
     c: Context,
     database: any,
     tx: any,
     rawBrowserProof: string | undefined,
-    expectedRevision?: number
+    expectedRevision?: number,
+    expectedUserId?: string
 ): Promise<{ sessionUser: any; ambientSessionId?: string; useSelectedAdapter: boolean; expectedRevision?: number; errorRes?: Response }> {
     const bindingKind = classifyTransactionBinding(tx);
     if (bindingKind === "partial") {
@@ -36,14 +44,20 @@ async function resolveConsentOrContinueSession(
         };
     }
     if (bindingKind === "bound") {
-        const check = await validateBoundConsentTransaction({ database, rawBrowserProof, tx, expectedRevision });
+        const check = await validateBoundConsentTransaction({
+            database,
+            rawBrowserProof,
+            tx,
+            expectedRevision,
+            requireExpectedRevision: true,
+        });
         if (!check.ok) {
             return {
                 sessionUser: null,
                 useSelectedAdapter: true,
                 errorRes: c.json(
                     {
-                        error: check.status === 409 ? "conflict" : "unauthorized",
+                        error: check.status === 409 ? "conflict" : check.status === 400 ? "invalid_request" : "unauthorized",
                         code: check.code,
                         error_description: check.message,
                         ...(check.currentRevision !== undefined ? { currentRevision: check.currentRevision } : {}),
@@ -69,10 +83,24 @@ async function resolveConsentOrContinueSession(
     try {
         const sessionResult = await authProvider.api.getSession({ headers: getHeaders(c) });
         if (sessionResult?.user) {
+            const ambientUserId = String(sessionResult.user.id || (sessionResult.user as any)._id);
+            const ambientSessionId = sessionResult?.session?.id ? String(sessionResult.session.id) : undefined;
+            const consistency = checkAmbientConsentConsistency({
+                tx,
+                ambientUserId,
+                ambientSessionId,
+                expectedUserId,
+            });
+            if (!consistency.ok) {
+                return {
+                    sessionUser: null,
+                    useSelectedAdapter: false,
+                    errorRes: c.json({ error: "conflict", code: consistency.code, error_description: consistency.message }, consistency.status),
+                };
+            }
             const userDoc = await database.collection("user").findOne({
                 $or: [{ id: sessionResult.user.id }, { _id: (sessionResult.user as any)._id }, { email: sessionResult.user.email }],
             });
-            const ambientSessionId = sessionResult?.session?.id ? String(sessionResult.session.id) : undefined;
             return { sessionUser: { ...sessionResult.user, ...userDoc }, ambientSessionId, useSelectedAdapter: false };
         }
     } catch {}
@@ -123,13 +151,12 @@ export async function handleOAuthConsent(c: Context) {
     }
     if (!state) state = c.req.query("state") || null;
 
-    const parsedRev = parseExpectedRevision(
-        body?.expectedRevision ?? body?.selectionRevision ?? c.req.query("selection_revision") ?? oauthQueryRev
-    );
+    const parsedRev = readRequestRevision(c, body, oauthQueryRev);
     if (parsedRev.provided && !parsedRev.valid) {
-        return c.json({ error: "invalid_request", code: "ERR_INVALID_REVISION", error_description: "selectionRevision must be a non-negative integer" }, 400);
+        return c.json({ error: "invalid_request", code: "ERR_INVALID_REVISION", error_description: "selectionRevision must be a non-negative safe integer" }, 400);
     }
     const requestedRevision = parsedRev.provided && parsedRev.valid ? parsedRev.value : undefined;
+    const expectedUserId = typeof body?.expectedUserId === "string" && body.expectedUserId.trim() ? body.expectedUserId.trim() : undefined;
 
     const txIdParam = (typeof body?.transaction_id === "string" && body.transaction_id.trim()) || c.req.query("transaction_id") || getCookie(c, "oauth_transaction_id");
     const tx = await getOAuthTransaction({ transactionId: txIdParam || undefined, state: state || undefined });
@@ -143,7 +170,7 @@ export async function handleOAuthConsent(c: Context) {
     const rawBrowserProof = getCookie(c, getBrowserSessionCookieName());
     const database = await getDb();
     const { sessionUser, ambientSessionId, useSelectedAdapter, expectedRevision, errorRes } = await resolveConsentOrContinueSession(
-        c, database, tx, rawBrowserProof, requestedRevision
+        c, database, tx, rawBrowserProof, requestedRevision, expectedUserId
     );
     if (errorRes) return errorRes;
 
@@ -231,14 +258,23 @@ export async function handleOAuthContinue(c: Context) {
     const body = await c.req.raw.clone().json().catch(() => null);
     let clientId: string | null = null;
     let state: string | null = null;
+    let oauthQueryRev: string | null = null;
     if (body?.oauth_query && typeof body.oauth_query === "string") {
         try {
             const queryParams = new URLSearchParams(body.oauth_query);
             clientId = queryParams.get("client_id");
             state = queryParams.get("state");
+            oauthQueryRev = queryParams.get("selection_revision");
         } catch {}
     }
     if (!state) state = c.req.query("state") || null;
+
+    const parsedRev = readRequestRevision(c, body, oauthQueryRev);
+    if (parsedRev.provided && !parsedRev.valid) {
+        return c.json({ error: "invalid_request", code: "ERR_INVALID_REVISION", error_description: "selectionRevision must be a non-negative safe integer" }, 400);
+    }
+    const requestedRevision = parsedRev.provided && parsedRev.valid ? parsedRev.value : undefined;
+    const expectedUserId = typeof body?.expectedUserId === "string" && body.expectedUserId.trim() ? body.expectedUserId.trim() : undefined;
 
     const txIdParam = (typeof body?.transaction_id === "string" && body.transaction_id.trim()) || c.req.query("transaction_id") || getCookie(c, "oauth_transaction_id");
     const tx = await getOAuthTransaction({ transactionId: txIdParam || undefined, state: state || undefined });
@@ -252,7 +288,7 @@ export async function handleOAuthContinue(c: Context) {
     const rawBrowserProof = getCookie(c, getBrowserSessionCookieName());
     const database = await getDb();
     const { sessionUser, ambientSessionId, useSelectedAdapter, expectedRevision, errorRes } = await resolveConsentOrContinueSession(
-        c, database, tx, rawBrowserProof
+        c, database, tx, rawBrowserProof, requestedRevision, expectedUserId
     );
     if (errorRes) return errorRes;
 
@@ -363,9 +399,14 @@ async function captureAndBindCode(
                 const database = await getDb();
                 const targetCid = clientDoc?.clientId || tx?.clientId || clientId || "";
                 if (targetCid) {
-                    const sessionFence = (tx?.selectedSessionId && tx?.selectedEntryId) ? {
+                    const isBoundTx = Boolean(tx?.selectedSessionId && tx?.selectedEntryId);
+                    if (isBoundTx && typeof expectedRevision !== "number") {
+                        await purgeAuthorizationCodeOnCommitFailure(database, code).catch(() => {});
+                        return false;
+                    }
+                    const sessionFence = isBoundTx ? {
                         transactionId: tx.transactionId,
-                        expectedSelectionRevision: expectedRevision ?? (typeof tx.selectionRevision === "number" ? tx.selectionRevision : 1),
+                        expectedSelectionRevision: expectedRevision as number,
                         expectedSessionId: tx.selectedSessionId,
                         expectedEntryId: tx.selectedEntryId,
                         expectedBrowserSetId: tx.browserSetId || undefined,

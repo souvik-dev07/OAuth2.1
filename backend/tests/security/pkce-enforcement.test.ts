@@ -631,7 +631,7 @@ describe("OAuth V2 P1b: PKCE S256 Mandatory Enforcement Suite", () => {
     assert.ok(consentLocation.includes("/consent"), "Must redirect to consent page when skipConsent is false");
 
     const consentUrl = new URL(consentLocation, "http://localhost:5174");
-    const consentQuery = consentUrl.search.slice(1);
+    const consentQuery = consentUrl.searchParams.get("oauth_query") || consentUrl.search.slice(1);
     const authCookies = authRes.headers.get("set-cookie") || "";
 
     // Accept consent

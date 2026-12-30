@@ -114,7 +114,8 @@ describe("Open-App Membership Bypass Complex Flows Suite", () => {
     assert.equal(authRes.status, 302);
     const loc = authRes.headers.get("location") || "";
     assert.ok(loc.includes("/consent"));
-    const consentQuery = new URL(loc, "http://localhost:5174").search.slice(1);
+    const consentUrl = new URL(loc, "http://localhost:5174");
+    const consentQuery = consentUrl.searchParams.get("oauth_query") || consentUrl.search.slice(1);
     const authCookies = authRes.headers.get("set-cookie") || "";
 
     const consentRes = await app.request("/api/auth/oauth2/consent", {

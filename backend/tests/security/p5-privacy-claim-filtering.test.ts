@@ -70,7 +70,8 @@ describe("P5.4 Owner Privacy & Consumer Claim Filtering", { timeout: 60_000 }, (
     }
     let location = authRes.headers.get("location") || "";
     if (location.includes("/consent")) {
-      const consentQuery = new URL(location).search.slice(1);
+      const consentUrl = new URL(location);
+      const consentQuery = consentUrl.searchParams.get("oauth_query") || consentUrl.search.slice(1);
       const consentRes = await app.request("/api/auth/oauth2/consent", {
         method: "POST",
         headers: headers({ Cookie: cookie }),

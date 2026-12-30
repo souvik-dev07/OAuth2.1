@@ -21,7 +21,7 @@ const db = suite.client.db();
 const { default: app } = await import("../../src/app");
 const { closeDb } = await import("../../src/infrastructure/database/mongo");
 const { evaluateAuthorizeChooserRedirect } = await import("../../src/modules/identity/sessions/oauth-selection");
-const { classifyTransactionBinding } = await import("../../src/modules/identity/consent/consent-context");
+const { classifyTransactionBinding, parseExpectedRevision } = await import("../../src/modules/identity/consent/consent-context");
 const { setTokenBarrierHookForTesting } = await import("../../src/modules/oauth/discovery/keys");
 const { createOAuthTransaction } = await import("../../src/modules/oauth/authorization/oauth-transactions");
 
@@ -100,7 +100,8 @@ try {
   assert.equal(liB.status, 200);
   const bc = extractCookie(liB, "swyra-browser");
   const entryB = liB.headers.get("x-browser-entry-id")!;
-  assert.ok(bc && entryA && entryB && entryA !== entryB);
+  const ambCookieB = extractCookie(liB, "better-auth.session_token");
+  assert.ok(bc && entryA && entryB && entryA !== entryB && ambCookieB);
 
   // Separate browser set belonging only to an unrelated login
   const uC = await register("carol.p13@swyra.test", "Carol Diaz");
@@ -278,6 +279,125 @@ try {
     assert.equal(conJson.currentRevision, 2);
   });
 
+  // 5b. Missing expectedRevision rejected for bound interactive consent; Number.isSafeInteger enforced consistently
+  await test("missing expectedRevision returns 400 ERR_REVISION_REQUIRED and unsafe integers fail validation", async () => {
+    assert.deepEqual(parseExpectedRevision(-0), { provided: true, valid: true, value: 0 });
+    assert.deepEqual(parseExpectedRevision(Number.MAX_SAFE_INTEGER), { provided: true, valid: true, value: Number.MAX_SAFE_INTEGER });
+    assert.deepEqual(parseExpectedRevision(String(Number.MAX_SAFE_INTEGER)), { provided: true, valid: true, value: Number.MAX_SAFE_INTEGER });
+    for (const bad of [Number.MAX_SAFE_INTEGER + 1, "9007199254740992", -1, 1.5, "1e2", NaN, Infinity]) {
+      assert.deepEqual(parseExpectedRevision(bad), { provided: true, valid: false }, `Expected invalid for ${String(bad)}`);
+    }
+
+    const { txId } = await startTx("st_missing_rev");
+    const sel = await selectTx(txId, entryA, 0);
+
+    const missingRes = await app.request("/api/auth/oauth2/consent", {
+      method: "POST",
+      headers: hdrs({ Cookie: bc }),
+      body: JSON.stringify({ accept: true, scope: "openid profile email", oauth_query: sel.oauthQuery, transaction_id: txId }),
+    });
+    assert.equal(missingRes.status, 400);
+    assert.equal(((await missingRes.json()) as any).code, "ERR_REVISION_REQUIRED");
+
+    const unsafeRes = await app.request("/api/auth/oauth2/consent", {
+      method: "POST",
+      headers: hdrs({ Cookie: bc }),
+      body: JSON.stringify({ accept: true, scope: "openid profile email", oauth_query: sel.oauthQuery, transaction_id: txId, expectedRevision: Number.MAX_SAFE_INTEGER + 1 }),
+    });
+    assert.equal(unsafeRes.status, 400);
+    assert.equal(((await unsafeRes.json()) as any).code, "ERR_INVALID_REVISION");
+
+    const unsafeStrRes = await app.request("/api/auth/oauth2/consent", {
+      method: "POST",
+      headers: hdrs({ Cookie: bc }),
+      body: JSON.stringify({ accept: true, scope: "openid profile email", oauth_query: sel.oauthQuery, transaction_id: txId, expectedRevision: "9007199254740992" }),
+    });
+    assert.equal(unsafeStrRes.status, 400);
+    assert.equal(((await unsafeStrRes.json()) as any).code, "ERR_INVALID_REVISION");
+
+    assert.equal(await db.collection("oauthAuthorizationCode").countDocuments({ transactionId: txId }), 0);
+    const txAfter = await db.collection("oauth_transactions").findOne({ transactionId: txId });
+    assert.equal(txAfter?.selectionRevision, 1);
+    assert.equal(txAfter?.selectedUserId, uA.id);
+  });
+
+  // 5c. Ambient SSO identity consistency between GET /consent/context display and POST /oauth2/consent submission
+  await test("ambient SSO account or session change between consent display and submit returns 409 with zero codes", async () => {
+    await db.collection("oauthConsent").deleteMany({ clientId });
+    const verifier = crypto.randomBytes(32).toString("base64url");
+    const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+    const authAmb = await app.request(
+      `/api/auth/oauth2/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=openid+profile+email&state=st_amb_swap&code_challenge=${challenge}&code_challenge_method=S256`,
+      { headers: hdrs({ Cookie: ambCookieA }) }
+    );
+    assert.equal(authAmb.status, 302);
+    const ambLoc = new URL(authAmb.headers.get("location")!, "http://localhost:5174");
+    assert.ok(ambLoc.pathname.includes("/consent"), `Expected ambient /consent redirect, got ${authAmb.headers.get("location")}`);
+    const txId = ambLoc.searchParams.get("transaction_id")!;
+    const oauthQuery = ambLoc.searchParams.get("oauth_query") || ambLoc.search.slice(1);
+    assert.ok(txId);
+
+    const ctxA = await app.request(`/api/identity/consent/context?transaction_id=${txId}`, { headers: hdrs({ Cookie: ambCookieA }) });
+    assert.equal(ctxA.status, 200);
+    const ctxAJson = (await ctxA.json()) as any;
+    assert.equal(ctxAJson.expectedUserId, uA.id);
+
+    // Reloading display as Bob returns 409 without overwriting pinned ambientConsentUserId
+    const ctxB = await app.request(`/api/identity/consent/context?transaction_id=${txId}`, { headers: hdrs({ Cookie: ambCookieB }) });
+    assert.equal(ctxB.status, 409);
+    assert.equal(((await ctxB.json()) as any).code, "ERR_IDENTITY_CHANGED");
+    const txPinned = await db.collection("oauth_transactions").findOne({ transactionId: txId });
+    assert.equal(txPinned?.ambientConsentUserId, uA.id);
+
+    // Submitting as Bob WITH expectedUserId=Alice -> 409
+    const conBWith = await app.request("/api/auth/oauth2/consent", {
+      method: "POST",
+      headers: hdrs({ Cookie: ambCookieB }),
+      body: JSON.stringify({ accept: true, scope: "openid profile email", oauth_query: oauthQuery, transaction_id: txId, expectedUserId: uA.id }),
+    });
+    assert.equal(conBWith.status, 409);
+    assert.equal(((await conBWith.json()) as any).code, "ERR_IDENTITY_CHANGED");
+
+    // Submitting as Bob WITHOUT expectedUserId (stripped body) -> still 409 via server-pinned ambientConsentUserId
+    const conBWithout = await app.request("/api/auth/oauth2/consent", {
+      method: "POST",
+      headers: hdrs({ Cookie: ambCookieB }),
+      body: JSON.stringify({ accept: true, scope: "openid profile email", oauth_query: oauthQuery, transaction_id: txId }),
+    });
+    assert.equal(conBWithout.status, 409);
+    assert.equal(((await conBWithout.json()) as any).code, "ERR_IDENTITY_CHANGED");
+
+    // Second login for Alice creates a distinct session; submitting with replaced session -> 409
+    const liA2 = await app.request("/api/auth/sign-in/email", { method: "POST", headers: hdrs(), body: JSON.stringify({ email: uA.email, password: pass }) });
+    assert.equal(liA2.status, 200);
+    const ambCookieA2 = extractCookie(liA2, "better-auth.session_token");
+    const conAReplaced = await app.request("/api/auth/oauth2/consent", {
+      method: "POST",
+      headers: hdrs({ Cookie: ambCookieA2 }),
+      body: JSON.stringify({ accept: true, scope: "openid profile email", oauth_query: oauthQuery, transaction_id: txId, expectedUserId: uA.id }),
+    });
+    assert.equal(conAReplaced.status, 409);
+    assert.equal(((await conAReplaced.json()) as any).code, "ERR_IDENTITY_CHANGED");
+    assert.equal(await db.collection("oauthAuthorizationCode").countDocuments({ transactionId: txId }), 0);
+
+    // Original Alice session + matching expectedUserId succeeds and binds code strictly to Alice
+    const conAOk = await app.request("/api/auth/oauth2/consent", {
+      method: "POST",
+      headers: hdrs({ Cookie: ambCookieA }),
+      body: JSON.stringify({ accept: true, scope: "openid profile email", oauth_query: oauthQuery, transaction_id: txId, expectedUserId: uA.id }),
+    });
+    assert.equal(conAOk.status, 200);
+    const code = new URL(((await conAOk.json()) as any).url).searchParams.get("code")!;
+    const tok = (await (await app.request("/api/auth/oauth2/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "authorization_code", client_id: clientId, redirect_uri: redirectUri, code, code_verifier: verifier }),
+    })).json()) as any;
+    const jwks = await (await app.request("/api/auth/jwks.json")).json();
+    const { payload } = await jwtVerify(tok.id_token, createLocalJWKSet(jwks), { algorithms: ["RS256"], issuer: "http://localhost:3000", audience: clientId });
+    assert.equal(payload.sub, uA.id);
+  });
+
   // 6. Concurrent account switching during consent commit fence returns 409 and purges minted code
   await test("concurrent account switch mid-consent returns HTTP 409 and issues no code for stale identity", async () => {
     const { txId } = await startTx("st_race");
@@ -365,7 +485,7 @@ try {
     await assert.rejects(() => jwtVerify(tok.id_token, createLocalJWKSet(jwks), { algorithms: ["RS256"], issuer: "http://localhost:3000", audience: "wrong-client" }));
   });
 
-  console.log(`\nP13 consent security & regression suite passed: ${passed}/8`);
+  console.log(`\nP13 consent security & regression suite passed: ${passed}/${passed}`);
 } finally {
   setTokenBarrierHookForTesting(null);
   await closeDb().catch(() => {});

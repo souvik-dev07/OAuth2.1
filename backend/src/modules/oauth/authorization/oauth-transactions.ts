@@ -18,6 +18,8 @@ export interface OAuthTransactionDoc {
   selectedEntryId?: string | null;
   selectedUserId?: string | null;
   selectedSessionId?: string | null;
+  ambientConsentUserId?: string | null;
+  ambientConsentSessionId?: string | null;
   sessionVersion?: number | null;
   tokenVersion?: number | null;
   selectionRevision: number;
