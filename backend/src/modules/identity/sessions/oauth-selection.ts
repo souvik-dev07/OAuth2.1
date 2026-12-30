@@ -1,4 +1,4 @@
-import { ObjectId, type Db } from "mongodb";
+import type { Db } from "mongodb";
 import { authProvider } from "../../../infrastructure/better-auth/auth";
 import { config } from "../../../config";
 import { checkAccountEligibilityWithLedger } from "../../../security/policies/account-eligibility";
@@ -52,6 +52,9 @@ export async function evaluateAuthorizeChooserRedirect(params: {
     }
     u.searchParams.set("transaction_id", transactionId);
     u.searchParams.set("selection_revision", "0");
+    if (!rawBrowserProof || rawBrowserProof.trim().length < 16) {
+      u.searchParams.set("has_accounts", "0");
+    }
     if (!client.isPublic) u.searchParams.set("is_public", "false");
     return u.toString();
   }
@@ -92,22 +95,13 @@ export async function selectAccountForOAuthTransaction(params: {
   requestId: string;
 }) {
   const { database, rawBrowserProof, transactionId, entryId, expectedRevision, requestId } = params;
-  const setDoc = await findActiveBrowserSet(database, rawBrowserProof);
+  const [setDoc, tx] = await Promise.all([
+    findActiveBrowserSet(database, rawBrowserProof),
+    getOAuthTransaction({ transactionId }),
+  ]);
   if (!setDoc) {
     return { status: 401, body: { error: "unauthorized", code: "ERR_BROWSER_PROOF_INVALID", requestId } };
   }
-
-  let verified;
-  let dispatchAuthorizedRequest: (request: Request) => Promise<Response>;
-  try {
-    const resolved = await resolveVerifiedBrowserEntryForDispatch(authProvider as any, database, rawBrowserProof, entryId);
-    verified = resolved.entry;
-    dispatchAuthorizedRequest = resolved.dispatch;
-  } catch (err: any) {
-    return { status: 401, body: { error: "unauthorized", code: err?.code || "ERR_SESSION_INVALID", requestId } };
-  }
-
-  const tx = await getOAuthTransaction({ transactionId });
   if (!tx) {
     return { status: 404, body: { error: "not_found", code: "ERR_TX_NOT_FOUND", requestId } };
   }
@@ -115,7 +109,23 @@ export async function selectAccountForOAuthTransaction(params: {
     return { status: 409, body: { error: "conflict", code: "ERR_REVISION_CONFLICT", currentRevision: tx.selectionRevision ?? 0, requestId } };
   }
 
-  const clientDoc = await resolveOAuthClient(database, tx.clientId);
+  let verified;
+  let userDoc: any;
+  let dispatchAuthorizedRequest: (request: Request) => Promise<Response>;
+  let clientDoc: any;
+  try {
+    const [resolved, resolvedClient] = await Promise.all([
+      resolveVerifiedBrowserEntryForDispatch(authProvider as any, database, rawBrowserProof, entryId, { preloadedSetDoc: setDoc }),
+      resolveOAuthClient(database, tx.clientId),
+    ]);
+    verified = resolved.entry;
+    userDoc = resolved.userDoc;
+    dispatchAuthorizedRequest = resolved.dispatch;
+    clientDoc = resolvedClient;
+  } catch (err: any) {
+    return { status: 401, body: { error: "unauthorized", code: err?.code || "ERR_SESSION_INVALID", requestId } };
+  }
+
   if (!clientDoc || clientDoc.disabled || clientDoc.isAmbiguous) {
     return { status: 400, body: { error: "invalid_client", code: "ERR_INVALID_CLIENT", requestId } };
   }
@@ -135,13 +145,7 @@ export async function selectAccountForOAuthTransaction(params: {
     }
   }
 
-  // Authoritative identity lookup strictly by userId (never by mutable username/label).
-  const userFilters: Record<string, unknown>[] = [{ id: verified.userId }];
-  if (ObjectId.isValid(verified.userId) && verified.userId.length === 24) {
-    userFilters.push({ _id: new ObjectId(verified.userId) });
-  }
-  const userDoc = await database.collection("user").findOne({ $or: userFilters }).catch(() => null);
-
+  // Reuses authoritative userDoc returned by resolveVerifiedBrowserEntryForDispatch.
   if (userDoc) {
     const elig = await checkAccountEligibilityWithLedger(database, userDoc, {
       tokenIssuedAtMs: authTimeSec != null ? authTimeSec * 1000 : undefined,

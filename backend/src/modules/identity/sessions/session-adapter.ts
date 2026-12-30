@@ -35,9 +35,10 @@ async function resolveSelectedSessionInternal(
   engine: SessionEngine,
   database: Db,
   rawBrowserProof: string | undefined,
-  entryId: string
-): Promise<VerifiedBrowserEntry & { token: string }> {
-  const setDoc = await findActiveBrowserSet(database, rawBrowserProof);
+  entryId: string,
+  preloadedSetDoc?: Awaited<ReturnType<typeof findActiveBrowserSet>>
+): Promise<VerifiedBrowserEntry & { token: string; userDoc: any }> {
+  const setDoc = preloadedSetDoc ?? await findActiveBrowserSet(database, rawBrowserProof);
   if (!setDoc) {
     throw new SessionAdapterError("ERR_INVALID_BROWSER_PROOF", "Browser proof is missing, invalid, or expired");
   }
@@ -47,8 +48,12 @@ async function resolveSelectedSessionInternal(
     throw new SessionAdapterError("ERR_ENTRY_UNAVAILABLE", "Account entry is not active in this browser set");
   }
 
-  const userDoc = await database.collection("user").findOne(idMatch(entry.userId));
-  if (!userDoc || userDoc.disabled === true || userDoc.banned === true || userDoc.isActive === false || userDoc.status === "deleting" || userDoc.status === "deleted" || Boolean(userDoc.deletedAt) || (await isAccountDeniedInLedger(database, entry.userId))) {
+  const [userDoc, deniedInLedger, sessionDoc] = await Promise.all([
+    database.collection("user").findOne(idMatch(entry.userId)),
+    isAccountDeniedInLedger(database, entry.userId),
+    database.collection("session").findOne(idMatch(entry.sessionId)),
+  ]);
+  if (!userDoc || userDoc.disabled === true || userDoc.banned === true || userDoc.isActive === false || userDoc.status === "deleting" || userDoc.status === "deleted" || Boolean(userDoc.deletedAt) || deniedInLedger) {
     throw new SessionAdapterError("ERR_ACCOUNT_INVALID", "Referenced account is missing or disabled");
   }
   const currentVersion = typeof userDoc.tokenVersion === "number" ? userDoc.tokenVersion : 1;
@@ -56,7 +61,6 @@ async function resolveSelectedSessionInternal(
     throw new SessionAdapterError("ERR_SESSION_REVOKED", "Account session version has been revoked");
   }
 
-  const sessionDoc = await database.collection("session").findOne(idMatch(entry.sessionId));
   if (
     !sessionDoc ||
     sessionDoc.revokedAt ||
@@ -102,6 +106,7 @@ async function resolveSelectedSessionInternal(
     mfaTime,
     createdAt: createdAtDate,
     tokenVersion: currentVersion,
+    userDoc,
   };
 }
 
@@ -124,9 +129,10 @@ export async function resolveVerifiedBrowserEntryForDispatch(
   engine: SessionEngine,
   database: Db,
   rawBrowserProof: string | undefined,
-  entryId: string
-): Promise<{ entry: VerifiedBrowserEntry; dispatch: (request: Request) => Promise<Response> }> {
-  const resolved = await resolveSelectedSessionInternal(engine, database, rawBrowserProof, entryId);
+  entryId: string,
+  opts?: { preloadedSetDoc?: Awaited<ReturnType<typeof findActiveBrowserSet>> }
+): Promise<{ entry: VerifiedBrowserEntry; userDoc: any; dispatch: (request: Request) => Promise<Response> }> {
+  const resolved = await resolveSelectedSessionInternal(engine, database, rawBrowserProof, entryId, opts?.preloadedSetDoc);
   const entry: VerifiedBrowserEntry = {
     entryId: resolved.entryId,
     userId: resolved.userId,
@@ -140,6 +146,7 @@ export async function resolveVerifiedBrowserEntryForDispatch(
   };
   return {
     entry,
+    userDoc: resolved.userDoc,
     dispatch: (request: Request) =>
       dispatchSelectedEngineSession(engine, request, {
         userId: resolved.userId,
@@ -192,7 +199,7 @@ export async function attachOrdinaryBrowserSessionToResponse(params: {
   if (!userDoc || !sessionId || !isOrdinaryRole(userDoc.role)) {
     return { response: res, sessionId };
   }
-  const enrolled = await resolveAndEnrollSession({ database, rawBrowserProof, sessionToken, userDoc });
+  const enrolled = await resolveAndEnrollSession({ database, rawBrowserProof, sessionToken, userDoc, preloadedSessionDoc: sessDoc });
   if (!enrolled) {
     return { response: res, sessionId };
   }

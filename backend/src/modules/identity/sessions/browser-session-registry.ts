@@ -336,9 +336,10 @@ export async function resolveAndEnrollSession(params: {
   rawBrowserProof?: string;
   sessionToken: string;
   userDoc: any;
+  preloadedSessionDoc?: any;
 }) {
   const token = params.sessionToken.split(".")[0];
-  const sessionDoc = await params.database.collection("session").findOne({ token });
+  const sessionDoc = params.preloadedSessionDoc ?? await params.database.collection("session").findOne({ token });
   if (!sessionDoc) return null;
   const userId = String(params.userDoc.id || params.userDoc._id);
   const sessionId = String(sessionDoc._id || sessionDoc.id);

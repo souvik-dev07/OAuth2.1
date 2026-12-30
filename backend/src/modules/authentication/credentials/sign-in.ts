@@ -265,8 +265,10 @@ export async function handleSignInEmail(c: any): Promise<Response> {
     // CRITICAL SECURITY INVARIANT: Application membership MUST NEVER mutate before successful authentication
     if (res.status >= 200 && res.status < 300) {
         let authUserId: string | null = null;
-        let authUserDoc: any = null;
-        if (body?.email) {
+        let authUserDoc: any = lookedUpUser;
+        if (authUserDoc) {
+            authUserId = String(authUserDoc.id || authUserDoc._id);
+        } else if (body?.email) {
             try {
                 const normalizedEmail = body.email.toLowerCase().trim();
                 authUserDoc = await database.collection("user").findOne({ email: normalizedEmail });
@@ -367,18 +369,20 @@ export async function handleSignInEmail(c: any): Promise<Response> {
                 res = cloned;
             }
             const deviceBinding = extractCoarseDeviceSignals(c, rawDev);
-            await database.collection("session").updateOne(
-                { _id: new ObjectId(sessionId) },
-                { $set: { deviceBinding, ...(safeIp ? { ipAddress: safeIp } : {}) } }
-            ).catch(() => {});
-            if (authUserId && deviceBinding.deviceKeyDigest) {
-                await recordObservedDevice(database, {
-                    userId: authUserId,
-                    deviceKeyDigest: deviceBinding.deviceKeyDigest,
-                    uaFamily: deviceBinding.uaFamily,
-                    ipPrefix: deviceBinding.ipPrefix,
-                }).catch(() => {});
-            }
+            await Promise.all([
+                database.collection("session").updateOne(
+                    { _id: new ObjectId(sessionId) },
+                    { $set: { deviceBinding, ...(safeIp ? { ipAddress: safeIp } : {}) } }
+                ).catch(() => {}),
+                authUserId && deviceBinding.deviceKeyDigest
+                    ? recordObservedDevice(database, {
+                        userId: authUserId,
+                        deviceKeyDigest: deviceBinding.deviceKeyDigest,
+                        uaFamily: deviceBinding.uaFamily,
+                        ipPrefix: deviceBinding.ipPrefix,
+                    }).catch(() => {})
+                    : Promise.resolve(),
+            ]);
         }
         if (attached.capacityExceeded) {
             await recordAuthEvent({

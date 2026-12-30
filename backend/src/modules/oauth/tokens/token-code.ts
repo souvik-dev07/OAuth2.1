@@ -15,6 +15,11 @@ import {
     type TokenGrantDeps,
 } from "../discovery/jwt";
 import { isSupportedSigningAlgorithm, type SupportedSigningAlgorithm } from "../../../security/crypto/signing-key-envelope";
+import { resolveRuntimeProtectedDeps } from "../../identity/accounts/key-provider-factory";
+import {
+    assertNoProtectedProfileWithoutProvider,
+    resolveAuthorizedProtectedUserInfoClaims,
+} from "../../identity/profile/protected-profile-store";
 
 export function buildCodeIdTokenClaimFilter(
     scope: string | string[],
@@ -89,28 +94,6 @@ export async function handleAuthorizationCodeGrant(
         if (isArtifactInvalidatedByClientTransition(clientDoc, codeDoc)) {
             return c.json({ error: "invalid_grant", error_description: "Client credentials transitioned since authorization code was issued" }, 400);
         }
-        if (codeDoc.transactionId) {
-            const txDoc = await database.collection("oauth_transactions").findOne({
-                transactionId: String(codeDoc.transactionId),
-                revokedAt: { $exists: true, $ne: null },
-            });
-            if (txDoc) {
-                return c.json({ error: "invalid_grant", error_description: "OAuth transaction has been revoked" }, 400);
-            }
-        }
-        if (codeDoc.sessionId) {
-            const sid = String(codeDoc.sessionId);
-            const sessFilters: any[] = [{ id: sid }];
-            if (ObjectId.isValid(sid) && sid.length === 24) sessFilters.push({ _id: new ObjectId(sid) });
-            const sessDoc = await database.collection("session").findOne({
-                $or: sessFilters,
-                revokedAt: null,
-                expiresAt: { $gt: new Date(), $type: "date" },
-            });
-            if (!sessDoc) {
-                return c.json({ error: "invalid_grant", error_description: "Bound session is missing, expired, or revoked" }, 400);
-            }
-        }
         if (codeDoc.userId) {
             preCodeUserId = String(codeDoc.userId);
         }
@@ -121,14 +104,42 @@ export async function handleAuthorizationCodeGrant(
         if (codeDoc.tokenVersion !== undefined) {
             codeTokenVersion = codeDoc.tokenVersion;
         }
+        const sid = codeDoc.sessionId ? String(codeDoc.sessionId) : null;
+        const sessFilters: any[] = sid ? [{ id: sid }] : [];
+        if (sid && ObjectId.isValid(sid) && sid.length === 24) sessFilters.push({ _id: new ObjectId(sid) });
+
+        // Run independent pre-code revocation and user lookups in parallel.
+        const [txDoc, sessDoc, preUserDoc] = await Promise.all([
+            codeDoc.transactionId
+                ? database.collection("oauth_transactions").findOne({
+                    transactionId: String(codeDoc.transactionId),
+                    revokedAt: { $exists: true, $ne: null },
+                })
+                : Promise.resolve(null),
+            sid
+                ? database.collection("session").findOne({
+                    $or: sessFilters,
+                    revokedAt: null,
+                    expiresAt: { $gt: new Date(), $type: "date" },
+                })
+                : Promise.resolve(true),
+            preCodeUserId
+                ? database.collection("user").findOne({
+                    $or: [
+                        { id: preCodeUserId },
+                        ...(ObjectId.isValid(preCodeUserId) && preCodeUserId.length === 24 ? [{ _id: new ObjectId(preCodeUserId) }] : []),
+                    ],
+                })
+                : Promise.resolve(null),
+        ]);
+        if (txDoc) {
+            return c.json({ error: "invalid_grant", error_description: "OAuth transaction has been revoked" }, 400);
+        }
+        if (sid && !sessDoc) {
+            return c.json({ error: "invalid_grant", error_description: "Bound session is missing, expired, or revoked" }, 400);
+        }
         if (preCodeUserId) {
-            const userDoc = await database.collection("user").findOne({
-                $or: [
-                    { id: preCodeUserId },
-                    ...(ObjectId.isValid(preCodeUserId) && preCodeUserId.length === 24 ? [{ _id: new ObjectId(preCodeUserId) }] : []),
-                ],
-            });
-            const eligibility = await checkAccountEligibilityWithLedger(database, userDoc, {
+            const eligibility = await checkAccountEligibilityWithLedger(database, preUserDoc, {
                 tokenIssuedAtMs: codeIssuedAtMs,
                 tokenIssuedAtSec: codeIssuedAtSec ?? Math.floor(Date.now() / 1000),
                 tokenVersion: codeTokenVersion,
@@ -143,7 +154,7 @@ export async function handleAuthorizationCodeGrant(
             const isPrivate = clientContext.clientDoc?.accessPolicy === "private" ||
                 (clientContext.clientDoc?.accessPolicy !== "open" && clientContext.clientDoc?.isPublic === false);
             if (isPrivate) {
-                const hasAccess = await checkUserHasAppAccess(database, userDoc, canonicalClientId);
+                const hasAccess = await checkUserHasAppAccess(database, preUserDoc, canonicalClientId);
                 if (!hasAccess) {
                     return c.json({
                         error: "invalid_grant",
@@ -251,6 +262,37 @@ export async function handleAuthorizationCodeGrant(
                     ? rawClientAlg
                     : "RS256";
 
+                // Resolve authorized protected claims once and reuse for both access token and ID token.
+                let requestDeps = {
+                    ...deps,
+                    preResolvedUserDoc: userDoc,
+                    preResolvedEligibilityChecked: true,
+                };
+                try {
+                    const runtimeProtected = resolveRuntimeProtectedDeps(database, deps);
+                    if (deps.preResolvedProtectedClaims) {
+                        requestDeps = { ...requestDeps, preResolvedProtectedClaims: deps.preResolvedProtectedClaims };
+                    } else if (runtimeProtected.accountKeyProvider && runtimeProtected.protectedProfileStore) {
+                        const preResolvedProtectedClaims = await resolveAuthorizedProtectedUserInfoClaims({
+                            store: runtimeProtected.protectedProfileStore,
+                            provider: runtimeProtected.accountKeyProvider,
+                            accountId: resolvedUserId,
+                            migrationMode: deps.migrationMode ?? "compat",
+                            userDoc,
+                            scopes: tokenData.scope || "openid",
+                            claims: {},
+                        });
+                        requestDeps = { ...requestDeps, preResolvedProtectedClaims };
+                    } else {
+                        await assertNoProtectedProfileWithoutProvider(runtimeProtected.protectedProfileStore, resolvedUserId);
+                    }
+                } catch (preflightErr) {
+                    await purgeTokensOnMintFailure(database, tokenData, familyId);
+                    const mapped = mapProtectedTokenError(c, preflightErr);
+                    if (mapped) return mapped;
+                    throw preflightErr;
+                }
+
                 let jwtAt: string | null = null;
                 let resignedIdToken = tokenData.id_token;
                 try {
@@ -264,13 +306,13 @@ export async function handleAuthorizationCodeGrant(
                         tokenVersion: expectedTokenVersion,
                         familyId: familyId || undefined,
                         signingAlg: clientSigningAlg,
-                    }, deps);
+                    }, requestDeps);
                     if (jwtAt && tokenData.id_token) {
                         resignedIdToken = await resignIdTokenWithNewAtHash(
                             tokenData.id_token,
                             jwtAt,
-                            buildCodeIdTokenClaimFilter(tokenData.scope || "openid", userDoc, deps),
-                            deps.getSigningKey,
+                            buildCodeIdTokenClaimFilter(tokenData.scope || "openid", userDoc, requestDeps),
+                            requestDeps.getSigningKey,
                             clientSigningAlg
                         );
                     }
@@ -299,23 +341,24 @@ export async function handleAuthorizationCodeGrant(
                     );
                 }
 
-                await database.collection("oauthAccessToken").insertOne({
-                    token: jwtAt,
-                    clientId: canonicalClientId,
-                    userId: resolvedUserId,
-                    familyId: familyId || undefined,
-                    expiresAt: new Date(Date.now() + (tokenData.expires_in || 900) * 1000),
-                    createdAt: new Date(),
-                    scopes: tokenData.scope ? tokenData.scope.split(/\s+/).filter(Boolean) : ["openid"],
-                    tokenVersion: expectedTokenVersion,
-                }).catch(() => {});
-
-                if (tokenData.refresh_token) {
-                    await database.collection("oauthRefreshToken").updateOne(
-                        { token: tokenData.refresh_token },
-                        { $set: { familyId: familyId || undefined, tokenVersion: expectedTokenVersion } }
-                    ).catch(() => {});
-                }
+                await Promise.all([
+                    database.collection("oauthAccessToken").insertOne({
+                        token: jwtAt,
+                        clientId: canonicalClientId,
+                        userId: resolvedUserId,
+                        familyId: familyId || undefined,
+                        expiresAt: new Date(Date.now() + (tokenData.expires_in || 900) * 1000),
+                        createdAt: new Date(),
+                        scopes: tokenData.scope ? tokenData.scope.split(/\s+/).filter(Boolean) : ["openid"],
+                        tokenVersion: expectedTokenVersion,
+                    }).catch(() => {}),
+                    tokenData.refresh_token
+                        ? database.collection("oauthRefreshToken").updateOne(
+                            { token: tokenData.refresh_token },
+                            { $set: { familyId: familyId || undefined, tokenVersion: expectedTokenVersion } }
+                        ).catch(() => {})
+                        : Promise.resolve(),
+                ]);
 
                 const tokenBarrierHook = getTokenBarrierHookForTesting();
                 if (tokenBarrierHook && resolvedUserId) {

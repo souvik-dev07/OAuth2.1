@@ -28,6 +28,8 @@ export interface MintJwtDeps extends ProtectedTokenClaimDeps {
     getDb?: () => Promise<any>;
     getSigningKey?: typeof getIdpSigningKey;
     resolveRole?: (database: any, userDoc: any, clientId: string) => Promise<{ role: string; scopedClientId: string | null }>;
+    preResolvedUserDoc?: any;
+    preResolvedEligibilityChecked?: boolean;
 }
 
 export interface TokenGrantDeps extends MintJwtDeps {
@@ -117,7 +119,7 @@ export async function mintJwtAccessToken(params: {
         if (ObjectId.isValid(params.userId) && String(params.userId).length === 24) {
             orConditions.push({ _id: new ObjectId(params.userId) });
         }
-        const userDoc = await database.collection("user").findOne({
+        const userDoc = deps.preResolvedUserDoc ?? await database.collection("user").findOne({
             $or: orConditions
         });
 
@@ -127,14 +129,16 @@ export async function mintJwtAccessToken(params: {
         const tokenIssuedAtSec = params.tokenIssuedAtSec ?? Math.floor(tokenIssuedAtMs / 1000);
         const tokenVersion = params.tokenVersion ?? (typeof userDoc?.tokenVersion === "number" ? userDoc.tokenVersion : 1);
 
-        const eligibility = await checkAccountEligibilityWithLedger(database, userDoc, {
-            tokenIssuedAtMs,
-            tokenIssuedAtSec,
-            tokenVersion,
-        });
-        if (!eligibility.eligible) {
-            console.warn(`[MINT_JWT_ACCESS_TOKEN] Denied token minting for ineligible account ${params.userId}: ${eligibility.reason}`);
-            return null;
+        if (!deps.preResolvedEligibilityChecked) {
+            const eligibility = await checkAccountEligibilityWithLedger(database, userDoc, {
+                tokenIssuedAtMs,
+                tokenIssuedAtSec,
+                tokenVersion,
+            });
+            if (!eligibility.eligible) {
+                console.warn(`[MINT_JWT_ACCESS_TOKEN] Denied token minting for ineligible account ${params.userId}: ${eligibility.reason}`);
+                return null;
+            }
         }
 
         const { role, scopedClientId } = await (deps.resolveRole ?? resolveUserRoleForClient)(database, userDoc, params.clientId);

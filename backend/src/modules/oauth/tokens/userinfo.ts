@@ -64,8 +64,8 @@ async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Respon
         const bearerToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
 
         // Inspect only the unverified protected header for verifier routing (claims remain untrusted until jwtVerify).
-        // PQC (ML-DSA-*) tokens are not supported by Better Auth's RS256-only JWKS verifier, so routing them directly
-        // avoids a guaranteed JWKSNoMatchingKey failure and redundant DB/JWKS work while preserving distributed rate limiting.
+        // PQC (ML-DSA-*) and SWYRA-issued at+jwt access tokens bypass Better Auth's opaque/JWKS lookup
+        // while still enforcing distributed rate limiting and full cryptographic + DB revocation checks below.
         let routedHeaderAlg: string | undefined;
         let routedKid: string | undefined;
         let skipBetterAuth = false;
@@ -74,7 +74,10 @@ async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Respon
                 const header = decodeProtectedHeader(bearerToken);
                 routedHeaderAlg = header.alg;
                 routedKid = header.kid;
-                if (typeof routedHeaderAlg === "string" && PQC_USERINFO_ALGS.has(routedHeaderAlg)) {
+                const isDirectJwt =
+                    (typeof routedHeaderAlg === "string" && PQC_USERINFO_ALGS.has(routedHeaderAlg)) ||
+                    (typeof header.typ === "string" && header.typ.toLowerCase() === "at+jwt" && typeof routedKid === "string");
+                if (isDirectJwt) {
                     skipBetterAuth = true;
                     let rateLimitPassed = false;
                     const rlRes = await pqcUserInfoRateLimit(c, async () => {
@@ -149,12 +152,33 @@ async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Respon
                         }
                         const database = await (deps.getDb ?? getDb)();
                         const userId = String(payload.sub);
-                        const userDoc = await database.collection("user").findOne({
-                            $or: [
-                                { id: userId },
-                                ...(ObjectId.isValid(userId) && userId.length === 24 ? [{ _id: new ObjectId(userId) }] : [])
-                            ]
-                        });
+                        const targetClientId = (payload.client_id || payload.azp || (typeof payload.aud === "string" ? payload.aud : payload.aud?.[0]) || "") as string;
+
+                        const queryClientId = c.req.query("client_id");
+                        if (queryClientId && queryClientId !== targetClientId) {
+                            return c.json(
+                                { error: "invalid_request", error_description: "Query client_id does not match authenticated token client" },
+                                400
+                            );
+                        }
+
+                        if (!targetClientId) {
+                            return c.json(
+                                { error: "invalid_token", error_description: "Token is missing required client audience" },
+                                401,
+                                { "WWW-Authenticate": 'Bearer error="invalid_token", error_description="Token is missing required client audience"' }
+                            );
+                        }
+
+                        const [userDoc, clientDoc] = await Promise.all([
+                            database.collection("user").findOne({
+                                $or: [
+                                    { id: userId },
+                                    ...(ObjectId.isValid(userId) && userId.length === 24 ? [{ _id: new ObjectId(userId) }] : [])
+                                ]
+                            }),
+                            (deps.resolveClient ?? resolveOAuthClient)(database, targetClientId),
+                        ]);
 
                         // Authoritative Account Eligibility Check
                         const tokenIssuedAtMs = typeof payload.iat_ms === "number"
@@ -174,25 +198,6 @@ async function runOAuthUserInfo(c: any, deps: UserInfoRouteDeps): Promise<Respon
                             );
                         }
 
-                        const targetClientId = (payload.client_id || payload.azp || (typeof payload.aud === "string" ? payload.aud : payload.aud?.[0]) || "") as string;
-
-                        const queryClientId = c.req.query("client_id");
-                        if (queryClientId && queryClientId !== targetClientId) {
-                            return c.json(
-                                { error: "invalid_request", error_description: "Query client_id does not match authenticated token client" },
-                                400
-                            );
-                        }
-
-                        if (!targetClientId) {
-                            return c.json(
-                                { error: "invalid_token", error_description: "Token is missing required client audience" },
-                                401,
-                                { "WWW-Authenticate": 'Bearer error="invalid_token", error_description="Token is missing required client audience"' }
-                            );
-                        }
-
-                        const clientDoc = await (deps.resolveClient ?? resolveOAuthClient)(database, targetClientId);
                         if (!clientDoc || clientDoc.disabled || clientDoc.isAmbiguous) {
                             return c.json(
                                 { error: "invalid_client", error_description: "Target client is disabled, ambiguous, or not found" },

@@ -82,6 +82,7 @@ export const SignIn: React.FC = () => {
       oauthParams.delete('prompt');
       oauthParams.delete('transaction_id');
       oauthParams.delete('selection_revision');
+      oauthParams.delete('has_accounts');
       return `/api/auth/oauth2/authorize?${oauthParams.toString()}`;
     }
 
@@ -144,7 +145,7 @@ export const SignIn: React.FC = () => {
   useEffect(() => {
     if (searchParams.get('prompt') === 'login') return;
     let active = true;
-    if (transactionId || callbackURL) {
+    if ((transactionId || callbackURL) && searchParams.get('has_accounts') !== '0') {
       apiFetch('/api/identity/accounts')
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
@@ -288,23 +289,22 @@ export const SignIn: React.FC = () => {
         (typeof headerEntryId === 'string' && headerEntryId.trim()) ||
         (typeof resData?.entryId === 'string' && resData.entryId.trim()) ||
         null;
+      if (authedEntryId) {
+        // Skip redundant GET /api/identity/accounts round-trip; /accounts/select
+        // strictly re-verifies browser proof, session, user, CAS revision, and access.
+        await selectEntryAndContinue(authedEntryId, selectionRevision);
+        return;
+      }
       const listRes = await apiFetch('/api/identity/accounts');
       const listJson = listRes.ok ? await listRes.json() : null;
       const activeList: BrowserAccountEntry[] = Array.isArray(listJson?.accounts)
         ? listJson.accounts.filter((a: BrowserAccountEntry) => a.status === 'active')
         : [];
-      const target = authedEntryId
-        ? activeList.find((a) => a.entryId === authedEntryId)
-        : undefined;
-      if (target) {
-        await selectEntryAndContinue(target.entryId, selectionRevision);
-        return;
-      }
-      if (!authedEntryId && activeList.length === 1) {
+      if (activeList.length === 1) {
         await selectEntryAndContinue(activeList[0].entryId, selectionRevision);
         return;
       }
-      if (activeList.length > 1 && !target) {
+      if (activeList.length > 1) {
         const msg = 'Select the account you want to continue with.';
         setChooserError(msg);
         setError(msg);

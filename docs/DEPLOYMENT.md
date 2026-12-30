@@ -109,3 +109,37 @@ Set measured latency/error/queue-age/cost SLOs and ownership before launch. No u
 ## 10. Release evidence
 
 Required: integration/docs checks, affected and full security suites, genuine browser/network flows, multi-process concurrency, real Redis/Mongo replica set, controlled mail delivery, key deletion/restore, migration from old schema, fresh self-host install, license/SBOM/secret review and private vulnerability disclosure process. Record exact SHA and blocked/skipped checks. Static checks and CI passing do not prove production secrets were rotated, DNS is configured, keys irrecoverable or live provider mail delivered.
+
+## 11. Hosting Portability (Vercel is Optional) and V2 Isolation Provisioning
+
+### Supported backend & frontend topologies
+
+| Topology | Backend API | Frontend SPA (`frontend/dist`) | Gateway / Ingress Notes |
+|---|---|---|---|
+| **Docker / Self-Hosted** | Standalone Node.js 24 (`npm --prefix backend run build:node`, `node dist/index.cjs`) | Static files behind Nginx, Caddy, or Traefik | Proxy `/api/*` and `/.well-known/*` to internal backend while injecting `x-gateway-secret`; set `TRUSTED_INGRESS_MODE=reverse_proxy` and exact `TRUSTED_PROXY_CIDRS` |
+| **AWS Lambda + SAM** | `npm --prefix backend run build` (`backend/template.yaml`, `--config-env <profile>`) | Separate HTTPS host (see below) | HTTP API v2 payload format 2.0; set `TRUSTED_INGRESS_MODE=aws_http_api` |
+| **AWS S3 + CloudFront** | AWS Lambda + API Gateway HTTP API v2 (or EC2/ECS/Fargate) | Upload `frontend/dist` to private S3 bucket fronted by CloudFront OAC | Route `/api/*` and `/.well-known/*` via CloudFront origin behavior to API Gateway with custom origin header `x-gateway-secret` (never expose secret to browser); SPA fallback `403/404 -> /index.html` (`200`) |
+| **Other HTTPS Static Hosts** (Netlify, Cloudflare Pages, self-hosted reverse proxy) | Standalone Node.js 24 or AWS Lambda | Built `frontend/dist` (`npm --prefix frontend run build:ui`) | Forward `/api/*` and `/.well-known/*` server-side with `x-gateway-secret`; set `FRONTEND_URL`, `WEBAUTHN_RP_ID`, and `WEBAUTHN_ALLOWED_ORIGINS` to the deployed HTTPS origin |
+
+### Development vs production configuration boundary
+
+| Variable | `swyra-auth-v2-dev` (`development-cloud`) | Production requirement |
+|---|---|---|
+| `DEPLOYMENT_ENVIRONMENT` | `development-cloud` (permits HTTPS loopback `FRONTEND_URL` & WebAuthn RP `localhost`) | `production` |
+| `TRUSTED_INGRESS_MODE` | `aws_http_api` | Match real ingress (`aws_http_api`, `reverse_proxy`, `cloudflare`, or `direct`) |
+| `ALLOW_DEV_CLIENTS_IN_PRODUCTION` | `true` (allows loopback consumer redirects in dev) | `false` |
+| `OPEN_APP_MEMBERSHIP_BYPASS_ENABLED` | `true` | Confirm policy explicitly before launch |
+| `ACCOUNT_KEY_PROVIDER` | `builtin` (with dedicated `ACCOUNT_KEY_MASTER_SECRET`) | `builtin`, `openbao`, or `aws_kms` with independent key backups and restore drill |
+| `IDENTITY_REGISTRATION_MODE` | `disabled` | `verified` only after live SMTP/Resend/webhook transport and mail worker are active |
+| `FRONTEND_URL` / `BETTER_AUTH_URL` | `https://localhost:5175` / API Gateway URL | Public HTTPS custom domains (non-loopback) |
+| `WEBAUTHN_RP_ID` / `WEBAUTHN_ALLOWED_ORIGINS` | `localhost` / `https://localhost:5175` | Public domain / exact HTTPS origins |
+
+### Credential isolation provisioning (mandatory before production)
+
+A distinct database name or Redis prefix alone is **not** credential isolation. Provision separate resources and least-privilege credentials for V2 before release:
+
+1. **MongoDB:** Create a dedicated Atlas/replica-set user restricted strictly to `readWrite` on the single V2 database (never `readWriteAnyDatabase` on `admin`). Confirm `listDatabases` fails and cross-DB reads fail.
+2. **Redis:** Provision a dedicated Redis/Valkey instance (TCP in the same region as the API to avoid HTTP REST tail latency) or separate Upstash database with its own URL, token, and `REDIS_KEY_PREFIX`.
+3. **Google OAuth:** Register a dedicated OAuth 2.0 client ID and secret with V2-only authorized redirect URIs.
+4. **Mail & Queue:** Enable `EnableAsyncMailWorker=true` in SAM (or run `mail-worker.cjs`) with dedicated SMTP/Resend credentials, verified sending domain (SPF/DKIM/DMARC), and `IDENTITY_REGISTRATION_MODE=verified`.
+5. **Secrets & Keys:** Maintain distinct `BETTER_AUTH_SECRET`, `INTERNAL_GATEWAY_SECRET`, `ACCOUNT_KEY_MASTER_SECRET`, and JWT signing keys stored outside Git, logs, and shell history.

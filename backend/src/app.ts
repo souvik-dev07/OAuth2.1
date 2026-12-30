@@ -79,12 +79,13 @@ app.use("*", async (c, next) => {
 	await next();
 });
 app.use("*", async (c, next) => {
-	const start = Date.now();
+	const start = performance.now();
 	await next();
-	const durationMs = Date.now() - start;
+	const durationMs = performance.now() - start;
+	c.header("Server-Timing", `app;dur=${durationMs.toFixed(1)}`);
 	const status = c.res?.status ?? 0;
 	console.log(
-		`${c.req.method} ${c.req.path} ${status} ${durationMs}ms`,
+		`${c.req.method} ${c.req.path} ${status} ${Math.round(durationMs)}ms`,
 	);
 });
 

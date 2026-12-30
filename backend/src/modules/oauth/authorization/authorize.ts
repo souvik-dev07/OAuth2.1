@@ -228,6 +228,10 @@ export async function handleOAuthAuthorize(c: any): Promise<Response> {
                     locUrl.searchParams.set("transaction_id", transactionId);
                     locUrl.searchParams.set("selection_revision", "0");
                     locUrl.searchParams.set("state", state);
+                    const rawProof = getCookie(c, getBrowserSessionCookieName());
+                    if (!rawProof || rawProof.trim().length < 16) {
+                        locUrl.searchParams.set("has_accounts", "0");
+                    }
                     if (!client.isPublic) {
                         locUrl.searchParams.set("is_public", "false");
                     }

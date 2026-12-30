@@ -26,6 +26,7 @@ import {
   handleRenewIdentityContext,
 } from "./contexts/contexts";
 import { handleClaimInvitation } from "./invitations/invitations";
+import { handleGetConsentContext } from "./consent/consent-context";
 import { handleBackupCodeRecovery, recoveryAccountRateLimit, recoveryIpRateLimit } from "../authentication/recovery/recovery";
 import {
   contextIssueIpRateLimit,
@@ -84,6 +85,7 @@ identity.get("/accounts", handleListBrowserAccounts);
 identity.post("/accounts/select", handleSelectBrowserAccount);
 identity.post("/accounts/sign-out", handleSignOutBrowserAccount);
 identity.post("/accounts/remove", handleRemoveBrowserAccount);
+identity.get("/consent/context", handleGetConsentContext);
 
 identity.post("/contexts", contextIssueIpRateLimit, handleIssueIdentityContext);
 identity.get("/contexts/me", handleGetOwnerContextMe);

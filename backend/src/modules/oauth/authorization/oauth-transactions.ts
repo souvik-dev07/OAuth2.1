@@ -74,7 +74,8 @@ export async function getOAuthTransaction(criteria: {
   transactionId?: string;
   state?: string;
 }): Promise<OAuthTransactionDoc | null> {
-  await ensureTtlIndexes();
+  // Read path skips ensureTtlIndexes() so cold Lambda containers do not run
+  // ~70 createIndex/createCollection round-trips during user account selection.
   const db = await getDb();
   const query: any = {
     status: "pending",
