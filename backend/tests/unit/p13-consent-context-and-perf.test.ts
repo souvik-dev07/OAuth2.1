@@ -431,6 +431,68 @@ try {
     }
   });
 
+  // 6b. Initially unbound ambient OAuth transaction becoming account-bound during authorization-code finalization
+  await test("unbound ambient consent becoming account-bound mid-finalization fails closed without adopting new identity", async () => {
+    await db.collection("oauthConsent").deleteMany({ clientId });
+    const verifier = crypto.randomBytes(32).toString("base64url");
+    const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+    const authAmb = await app.request(
+      `/api/auth/oauth2/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=openid+profile+email&state=st_amb_to_bound&code_challenge=${challenge}&code_challenge_method=S256`,
+      { headers: hdrs({ Cookie: ambCookieA }) }
+    );
+    assert.equal(authAmb.status, 302);
+    const ambLoc = new URL(authAmb.headers.get("location")!, "http://localhost:5174");
+    assert.ok(ambLoc.pathname.includes("/consent"));
+    const txId = ambLoc.searchParams.get("transaction_id")!;
+    const oauthQuery = ambLoc.searchParams.get("oauth_query") || ambLoc.search.slice(1);
+    assert.ok(txId);
+
+    const bobSetDoc = await db.collection("browser_session_sets").findOne({ "entries.entryId": entryB });
+    const bobEntry = bobSetDoc!.entries.find((e: any) => e.entryId === entryB);
+    const bobSessBefore = await db.collection("session").findOne({
+      $or: [{ id: bobEntry.sessionId }, ...(ObjectId.isValid(bobEntry.sessionId) ? [{ _id: new ObjectId(bobEntry.sessionId) }] : [])],
+    });
+    const bobLastCodeBefore = bobSessBefore?.lastCodeIssuedAt ?? null;
+
+    let boundToBob = false;
+    setTokenBarrierHookForTesting(async (stage, target) => {
+      if (!boundToBob && stage === "before_authorize_commit" && target === clientId) {
+        boundToBob = true;
+        await db.collection("oauth_transactions").updateOne(
+          { transactionId: txId, selectionRevision: 0 },
+          {
+            $set: {
+              browserSetId: bobSetDoc!.setId,
+              selectedEntryId: entryB,
+              selectedUserId: uB.id,
+              selectedSessionId: bobEntry.sessionId,
+              sessionVersion: bobEntry.tokenVersion ?? 1,
+              tokenVersion: bobEntry.tokenVersion ?? 1,
+              selectionRevision: 1,
+            },
+          }
+        );
+      }
+    });
+    try {
+      const res = await app.request("/api/auth/oauth2/consent", {
+        method: "POST",
+        headers: hdrs({ Cookie: ambCookieA }),
+        body: JSON.stringify({ accept: true, scope: "openid profile email", oauth_query: oauthQuery, transaction_id: txId }),
+      });
+      const resText = await res.clone().text();
+      assert.equal(boundToBob, true, "Barrier hook must have bound the transaction to Bob mid-finalization");
+      assert.ok(res.status === 401 || res.status === 409, `Expected 401/409 when unbound tx became bound mid-finalization, got ${res.status}: ${resText}`);
+      assert.equal(await db.collection("oauthAuthorizationCode").countDocuments({ transactionId: txId }), 0);
+      const txAfter = await db.collection("oauth_transactions").findOne({ transactionId: txId });
+      assert.equal(txAfter?.issuedCodeHash ?? null, null, "Must not stamp issuedCodeHash onto newly selected Bob transaction");
+      const bobSessAfter = await db.collection("session").findOne({ _id: bobSessBefore!._id });
+      assert.deepEqual(bobSessAfter?.lastCodeIssuedAt ?? null, bobLastCodeBefore, "Must not stamp lastCodeIssuedAt onto Bob's session");
+    } finally {
+      setTokenBarrierHookForTesting(null);
+    }
+  });
+
   // 7. Expired and revoked sessions rejected on both GET /consent/context and POST /oauth2/consent
   await test("expired and revoked bound sessions return 401 on context and consent", async () => {
     const { txId: txExp } = await startTx("st_exp");

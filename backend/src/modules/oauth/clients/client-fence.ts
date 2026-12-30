@@ -6,6 +6,7 @@ import { isAccountDeniedInLedger } from "../../../security/policies/account-elig
 import {
     type SelectedSessionIssuanceFence,
     commitSelectedSessionLinearization,
+    commitUnboundTransactionLinearization,
     resolveSessionFenceFromTransaction,
     resolveSessionFenceState,
 } from "../../identity/sessions/session-issuance-fence";
@@ -246,12 +247,14 @@ export async function finalizeAuthorizeCodeWithFence(
     if (!effectiveSessionFence && bindParams.transactionId) {
         try {
             const fenceState = await resolveSessionFenceState(database, bindParams.transactionId);
-            if (fenceState.status === "missing_or_revoked") {
+            if (fenceState.status !== "unbound_pending") {
                 await purgeAuthorizationCodeOnCommitFailure(database, bindParams.code);
                 return false;
             }
-            if (fenceState.status === "bound") {
-                effectiveSessionFence = fenceState.fence;
+            const ok = await commitUnboundTransactionLinearization(database, bindParams.transactionId, bindParams.code);
+            if (!ok) {
+                await purgeAuthorizationCodeOnCommitFailure(database, bindParams.code);
+                return false;
             }
         } catch {
             // Fail closed on DB failures during transaction fence verification.

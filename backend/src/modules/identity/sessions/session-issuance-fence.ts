@@ -58,6 +58,39 @@ export async function resolveSessionFenceFromTransaction(
   return state.status === "bound" ? state.fence : undefined;
 }
 
+/**
+ * Atomically fences an initially unbound ambient authorization decision so a concurrent
+ * account selection cannot bind the transaction after the authorization decision.
+ */
+export async function commitUnboundTransactionLinearization(
+  database: any,
+  transactionId: string,
+  code?: string
+): Promise<boolean> {
+  const now = new Date();
+  const txUpdateSet: Record<string, any> = { lastCodeIssuedAt: now };
+  if (code) txUpdateSet.issuedCodeHash = hashToken(code, "base64url");
+  const txUpdated = await database.collection("oauth_transactions").findOneAndUpdate(
+    {
+      transactionId,
+      status: "pending",
+      expiresAt: { $gt: now },
+      $and: [
+        { $or: [{ revokedAt: null }, { revokedAt: { $exists: false } }] },
+        { $or: [{ selectionRevision: 0 }, { selectionRevision: { $exists: false } }] },
+        { $or: [{ selectedEntryId: null }, { selectedEntryId: { $exists: false } }] },
+        { $or: [{ selectedSessionId: null }, { selectedSessionId: { $exists: false } }] },
+        { $or: [{ selectedUserId: null }, { selectedUserId: { $exists: false } }] },
+        { $or: [{ browserSetId: null }, { browserSetId: { $exists: false } }] },
+      ],
+    },
+    { $set: txUpdateSet },
+    { returnDocument: "after" }
+  );
+  const txDoc = txUpdated && (txUpdated.value !== undefined ? txUpdated.value : txUpdated);
+  return Boolean(txDoc);
+}
+
 export async function commitSelectedSessionLinearization(
   database: any,
   fence: SelectedSessionIssuanceFence,
